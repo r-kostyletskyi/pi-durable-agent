@@ -38,6 +38,7 @@ Rules the loader enforces, and why:
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | The extension's name is the folder's       | Reloading replaces by name; a name that drifts installs twice                                                         |
 | `coding-tools` is reserved                 | The core's tools are installed there; a folder would replace them                                                     |
+| A tool or section name has one owner       | The harness keeps the last one silently; an extension that changes another's uses `wraps`                             |
 | A folder without `server.ts` is skipped    | The server installs nothing for it, and `GET /api/extensions` does not list it. The browser still loads its `web.tsx` |
 | Names starting with `_` or `.` are skipped | A place to park a folder under construction                                                                           |
 | A failed folder keeps its last version     | A typo must not take a working feature away                                                                           |
@@ -199,9 +200,45 @@ data it receives, because it runs outside the page.
 
 `web.tsx` may also export `panels: [{ id, title, icon, component }]`. Each adds a button to the
 conversation header; the open panel sits to the right of the transcript (a full-screen overlay
-below `lg`). The component gets `{ session, onClose }`. `extensions/browser` is the example: its
+below `lg`). The component gets `{ session, onClose, expanded, setExpanded }`: a panel that draws its
+own control may ask to fill the conversation instead of the drawer, and the shell places it there
+(the same frame and box an extension's page takes) with the transcript and composer hidden and inert
+under it. The body stays mounted across the toggle, so a live view inside it keeps its state; Escape,
+closing the panel and changing session all return it to the drawer. The core draws no button of its
+own: a panel that does not ask never expands. `extensions/browser` is the example: its
 frames travel as base64 through an action that waits for the next one, as extensions have no
-routes of their own.
+routes of their own. A panel may add `badge`, a component that gets `StatusProps` and returns a
+number (or text) for a small count on the corner of its button, or `null` for none; the core draws
+the pill and hides it when the component returns nothing. `extensions/notes` is the example.
+
+### Pages
+
+`web.tsx` may also export `pages: [{ id, title, icon, component, badge? }]`. Each adds a button to the
+conversation header; it opens the page in place of the conversation — the transcript and composer
+make way for a frame with the page's title and a close button; a sub-location adds a back arrow to
+its parent. The page's body fills the rest. The sidebar, an extension's panel and the status bar
+stay as they are. The transcript and composer stay mounted out of sight, so a draft, a scroll
+position and a running answer survive the visit.
+
+- **The address carries it**: `/?session=N&page=<folder>:<id>&sub=<sub>`. Opening a page adds a
+  history step, so browser Back and the phone's back gesture return to the conversation. The page's
+  own `navigate(sub)` adds a step the same way, so Back walks its sub-locations. Session links
+  (`/?session=N`, the sidebar, Home) drop the page; a deep link opens it directly.
+- **The component** gets `PageProps`: `session` (never null — a page exists inside one session),
+  `sub` (its own place from the address, undefined at the root), `navigate(sub)` and `close(focus?)`
+  (back to the conversation; `close("composer")` asks the shell to put the caret there).
+- **The frame owns the way out.** Close always returns to the conversation. The back arrow appears
+  only when the address has a sub-location, and goes to its parent — the sub without its last
+  segment, or the page root. That step uses the history entry behind it only when that entry is the
+  parent; from a deep link it replaces its own entry instead of leaving the app. The frame focuses
+  its title on entry unless the page's body claimed the keyboard (a detail's heading, a review
+  layer), and closing restores focus to the header button that opened the page, or to the composer
+  after `close("composer")`.
+- **The body does not scroll for you.** The frame fills the area and clips; the page's component
+  owns its one scroll, so a page with two views keeps each view's position.
+- **A badge** works as a panel's does: a component fed `StatusProps`, returning a count or nothing.
+- `extensions/git-history` is the example: the history list and a commit's detail are two
+  sub-locations of one page.
 
 ### Tool icons
 
@@ -209,13 +246,49 @@ routes of their own.
 `icon` a lucide icon. The transcript marks that tool's finished steps with it; a tool without one
 gets a wrench. The core's own tools (`bash`, `read`, `edit`, …) keep the core's icons.
 
+### Tool argument views
+
+`web.tsx` may export `toolViews: [{ id, args }]`: `id` is the name of a tool the folder
+registers, `args` gets the arguments the model sent (unchecked, so read them with a type check) and
+returns what the transcript shows in place of their JSON; `null` keeps the JSON. The tool's output
+below is unchanged. `extensions/codemode` shows its `code` argument as highlighted JavaScript.
+
 ### Session menu items
 
-`web.tsx` may export `sessionMenu: [{ id, label, icon, run }]`. Each item sits at the top of a
-session row's menu, above Rename, Archive and Delete, with a separator. `run(sessionId)` is the
+`web.tsx` may export `sessionMenu: [{ id, label, icon, run, submenu? }]`. Each item sits at the top
+of a session row's menu, above Rename, Archive and Delete, with a separator. `run(sessionId)` is the
 whole behaviour: the item's label is the toast while it runs, a rejection becomes a toast with its
 message, and the list is re-read afterwards, so an item that names the session shows the new name
 by itself. `extensions/auto-session-name` is the example.
+
+`submenu` takes the place of `run`: the core wraps the component in a Radix `DropdownMenuSub`, so
+the extension supplies rows (`DropdownMenuItem` from `@/components/ui/dropdown-menu`) and nothing
+else, and gets `session`. A row whose `onSelect` calls `preventDefault()` keeps the submenu open, so
+one visit can set several things; the submenu is mounted only while it is open. `extensions/tags`
+puts its tags on and off this way.
+
+### Marks on session rows
+
+`web.tsx` may export `sessionRow: [{ id, component }]`. The component draws inside a session row's
+link, between the title and the time, in the sidebar's list and on the home page, wrapped in an error
+boundary and given `session`. It is part of the row: no box, border or background of its own, and it
+truncates what it says rather than pushing the title out. `extensions/tags` draws its tag chips
+there, reading the store shared with its settings form, so a tag made in the Extensions dialog shows
+on the rows at once.
+
+### Filters in the session list
+
+`web.tsx` may export `sessionFilter: [{ id, component }]`. The component is drawn in the sidebar
+between the folder scope and the new-session button, inside an error boundary, and draws the whole
+control itself, margins included; the extension that has nothing to filter by draws nothing. It gets
+`setMatch(match)`: the predicate the list keeps, or `null` for every session. Call it from an effect
+or a handler, never while rendering, and only when the answer moved — a new function re-renders the
+list and every row.
+
+The folder scope, the fuzzy search and the archive switch still apply on top, and the counts in the
+folder menu stay as they were: a filter narrows the list, it does not re-count the folders.
+`extensions/tags` draws one chip per tag there, and keeps every session that carries at least one
+chosen tag.
 
 ### Options in the new-session picker
 
@@ -238,22 +311,24 @@ knowing what a worktree is (see [Git worktrees](#git-worktrees)).
 
 `host` is what an extension knows about the process. It grows only when a feature needs more:
 
-| Member                  | Is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                  | The folder's name; use it as the extension's name                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `cwd`                   | The folder the app was started in                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `dataDir`               | Where the app keeps its state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `log`                   | One line to the server's output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `onDispose`             | Registers cleanup for the timers and subscriptions this version holds. It runs once: after a newer version is installed, when the folder is removed, or when the server stops. A disposer that throws is logged; the others still run                                                                                                                                                                                                                                                                                     |
-| `onCommit`              | Registers a listener `(view: CommitView) => void \| Promise<void>` called after every commit of every conversation, with `{ session: { id, cwd, owner? }, entries, busy }`; `owner` is the id of the session that started this one (a task-owned conversation), absent for a session a person created. It is removed when this version is replaced, turned off or deleted; a throw is logged without data                                                                                                                 |
-| `sessionRequest`        | `(session) => Promise<{ model, messages, send } \| undefined>`: the conversation's model, the messages its next request would send, and one request on top through the same model runtime, on the hour-long cache. `send(messages, signal, options?)` takes `{ systemPrompt, maxTokens, cacheRetention, sessionId, reasoning }` for a request of its own — the messages you pass are what is sent, not the conversation's. For work that reuses the cache and adds nothing to the transcript; see [Keep warm](#keep-warm) |
-| `sessionTitle`          | `(session) => Promise<string \| null>`: the name the sidebar shows — the one set by hand from `app.title`, else the conversation's first question — or null while it has neither. Titles belong to the core, so an extension that names a conversation in its own UI asks instead of guessing                                                                                                                                                                                                                             |
-| `sessionName`           | `(session) => Promise<string \| null>`: the name someone gave it, by hand or through an extension, without the first question the sidebar falls back to. This is the "is it named yet?" question; `sessionTitle` is the "what do I show?" one                                                                                                                                                                                                                                                                             |
-| `sessionOwner`          | `(session) => Promise<number \| undefined>`: the conversation that owns this one, a subagent's parent, from its immutable record; undefined for a session a person started. For an extension that treats a top-level session and a worker differently                                                                                                                                                                                                                                                                     |
-| `setSessionTitle`       | `(session, title) => Promise<void>`: names the conversation for every browser, and an empty title goes back to the first question. The list is sent to the browsers at once, because a title is a document and no commit carries it                                                                                                                                                                                                                                                                                       |
-| `readDoc`               | `(doc, session) => Promise<value>`: the current value of a conversation document, or its initial value while that conversation has none. It is for the places a tool call's `api.snapshot` does not reach, a commit listener and an action. The extension passes its own `defineDoc` token. It only reads: it creates no document and moves no revision                                                                                                                                                                   |
-| `notifySessionChanged`  | `(session) => void`: says that something about the session changed which its own commits do not show, such as a conversation this extension started for it. Within 250 ms the server sends that session's `live` event again with a new `revision`, and a web component reads it as `session.revision` in `StatusProps`. Many calls in the window make one event                                                                                                                                                          |
-| `registerModelProvider` | `(provider: Provider) => () => void`: puts a pi-ai provider in the catalog and in front of the model picker, and returns how to take it out. The registration goes with this extension version                                                                                                                                                                                                                                                                                                                            |
+| Member                  | Is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                  | The folder's name; use it as the extension's name                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `cwd`                   | The folder the app was started in                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `dataDir`               | Where the app keeps its state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `log`                   | One line to the server's output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `onDispose`             | Registers cleanup for the timers and subscriptions this version holds. It runs once: after a newer version is installed or the folder is removed and the tool calls, actions and HTTP requests this version had running have ended, or at once when the server stops. A disposer that throws is logged; the others still run                                                                                                                                                                                                                                                                                                                                                 |
+| `onCommit`              | Registers a listener `(view: CommitView) => void \| Promise<void>` called after every commit of every conversation, with `{ session: { id, cwd, owner? }, entries, busy }`; `owner` is the id of the session that started this one (a task-owned conversation), absent for a session a person created. It is removed when this version is replaced, turned off or deleted; a throw is logged without data                                                                                                                                                                                                                                                                    |
+| `sessionRequest`        | `(session) => Promise<{ model, messages, send } \| undefined>`: the conversation's model, the messages its next request would send, and one request on top through the same model runtime, on the hour-long cache. `send(messages, signal, options?)` takes `{ systemPrompt, maxTokens, cacheRetention, sessionId, reasoning }` for a request of its own — the messages you pass are what is sent, not the conversation's. For work that reuses the cache and adds nothing to the transcript; see [Keep warm](#keep-warm)                                                                                                                                                    |
+| `sessionTitle`          | `(session) => Promise<string \| null>`: the name the sidebar shows — the one set by hand from `app.title`, else the conversation's first question — or null while it has neither. Titles belong to the core, so an extension that names a conversation in its own UI asks instead of guessing                                                                                                                                                                                                                                                                                                                                                                                |
+| `sessionName`           | `(session) => Promise<string \| null>`: the name someone gave it, by hand or through an extension, without the first question the sidebar falls back to. This is the "is it named yet?" question; `sessionTitle` is the "what do I show?" one                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `sessionOwner`          | `(session) => Promise<number \| undefined>`: the conversation that owns this one, a subagent's parent, from its immutable record; undefined for a session a person started. For an extension that treats a top-level session and a worker differently                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `setSessionTitle`       | `(session, title) => Promise<void>`: names the conversation for every browser, and an empty title goes back to the first question. The list is sent to the browsers at once, because a title is a document and no commit carries it                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `readDoc`               | `(doc, session) => Promise<value>`: the current value of a conversation document, or its initial value while that conversation has none. It is for the places a tool call's `api.snapshot` does not reach, a commit listener and an action. The extension passes its own `defineDoc` token. It only reads: it creates no document and moves no revision                                                                                                                                                                                                                                                                                                                      |
+| `notifySessionChanged`  | `(session) => void`: says that something about the session changed which its own commits do not show, such as a conversation this extension started for it. Within 250 ms the server sends that session's `live` event again with a new `revision`, and a web component reads it as `session.revision` in `StatusProps`. Many calls in the window make one event                                                                                                                                                                                                                                                                                                             |
+| `notify`                | `(notice: { level: "success" \| "error", message, session?, description? }) => void`: a toast in every open browser tab. With `session` it is that session's own toast, top right for six seconds, and it rides the session list stream, which every tab holds whether or not it shows a session: `message` is the session's title, `description` the line under it, a click opens the session, and a tab already showing that session stays silent, since its transcript shows what happened. Without `session` it is the plain notice the loader sends, in the bottom centre, on the conversation streams a tab showing a session holds. A throw is the caller's to handle |
+| `registerModelProvider` | `(provider: Provider) => () => void`: puts a pi-ai provider in the catalog and in front of the model picker, and returns how to take it out. The registration goes with this extension version                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `folderGroup`           | `(resolve: (cwd) => Promise<string \| undefined>) => void`: says which folder a session's folder is shown under in the sidebar's folder menu, such as the repository a worktree belongs to; undefined leaves it a folder of its own, and a throw counts the same. The first answer in folder order wins. It goes with this extension version, and the list is sent again when it changes                                                                                                                                                                                                                                                                                     |
 
 For `sessionRequest.send`, omitted `reasoning` inherits the session's thinking level; `"off"`
 explicitly disables thinking for that request.
@@ -284,8 +359,13 @@ Disposers follow the version that registered them:
 - **Installs nothing** (the default export returns `undefined`): the old version is uninstalled and
   its disposers run. The disposers of the new run are kept, not run: the module did run and holds
   what it registered, so they run on the next reload, removal, or stop.
-- **Stop:** `Extensions.dispose()` stops the watcher and runs every disposer. `server/main.ts` calls
-  it on SIGINT and SIGTERM.
+- **Running calls:** a replaced or removed version's disposers wait for the tool calls, actions and
+  HTTP requests of that version that are still running, then run once. There is no timeout, so a
+  call that never ends keeps the old version's resources. Hooks are not counted (a pause parks one
+  until its disposer lets it go), and neither are provider fetch wrappers and request shapers that
+  an in-flight model request already holds.
+- **Stop:** `Extensions.dispose()` stops the watcher and runs every disposer at once, without
+  waiting for running calls. `server/main.ts` calls it on SIGINT and SIGTERM.
 
 ```bash
 curl -s http://127.0.0.1:8788/api/extensions
@@ -404,9 +484,9 @@ Deleting the folder is the whole removal, tests included.
 
 ## Not built
 
-The browser has no panel or drawer that an extension can fill. Only status items and settings
-sections exist. They wait for a real user: the
-first extension that needs one (such as `files`) defines it.
+The browser has no extension-owned routes or URL space of its own. A page is a slot in the shell:
+its `sub` is a location inside that page, and the extension decides what it means. Anything that
+needs its own HTTP endpoints uses the raw HTTP seam ([Raw HTTP and composer drafts](#raw-http-and-composer-drafts)).
 
 ## Header items and Git statistics
 
@@ -863,7 +943,9 @@ in, and returns that model's answer followed by `## Sources` and a `Searched wit
 
 `extensions/web-fetch` gives Pi `fetch_content`: one `url`, and `offset` to read on. It returns
 `# <title>`, `URL: <final URL>` and the page as Markdown, at most 40 000 characters a call, with a
-note saying which `offset` continues it.
+note saying which `offset` continues it. A call is also kept under the harness's 50 KiB and 2000
+lines (the tool declares them), so multibyte or many-line pages return fewer characters, and the
+note's `offset` is always where the next call starts.
 
 - HTML goes through linkedom, Readability and Turndown (the path of `pi-web-access`'s `extract.ts`);
   links are made absolute first, and inline `data:` images are replaced by their alt text. A page
@@ -876,6 +958,22 @@ note saying which `offset` continues it.
 - There is no guard against private addresses: the agent has `bash` and `curl` on the same machine,
   so refusing them here would protect nothing.
 - The name `fetch_content` is the one `pi-web-access` uses, for the same reason as `web_search`.
+
+## Code mode
+
+`extensions/codemode` installs Pi Durable's own `codemode` extension next to every other tool: the
+model writes a JavaScript script that calls its tools as `await tools.<name>(args)` in a QuickJS
+sandbox (`@earendil-works/pi-codemode`, 256 MiB), and only the script's output reaches it. The
+model keeps all its tools as well; `modelTools` is not set.
+
+- A script survives a restart: it resumes where it was, without repeating finished calls.
+- The extension's name is `codemode`, as the folder's, so no renaming was needed.
+- The sandbox is closed when a version is replaced or the folder goes, once its running script
+  finishes on it, and at once when the server stops. A script a restart interrupts is not failed: it
+  replays on the next process's sandbox.
+- `pi-codemode` is a direct dependency, pinned to the version `pi-durable` uses.
+- Its `web.tsx` contributes a `toolViews` entry, so a call's `code` shows as highlighted JavaScript
+  instead of JSON with escaped newlines.
 
 ## Git worktrees
 
@@ -904,6 +1002,11 @@ on each other's files.
   would be standing in the folder being deleted. The branch is kept, and so is its commits; a
   worktree with changes git would lose is **refused**, with git's own words shown in the dialog, and
   nothing is removed. A worktree someone made elsewhere is shown the same way, without the ×.
+- **In the sidebar,** a worktree's sessions appear under their repository's folder in the folder
+  menu, read through `folderGroup` and `mainCheckoutOf`; the answer is kept per folder until the
+  extension reloads. A worktree this server made is remembered in `git-worktree.json` under the
+  data folder as it is made, so its sessions stay under the repository after the worktree is gone
+  and git has forgotten it. Turning `git-worktree` off makes them folders of their own again.
 - **When the worktree is deleted under the session**, nothing of the session is lost: its row keeps
   the folder it was created in, the transcript stays readable, and the stream keeps working. What
   ends is the work: every tool call answers `Working directory does not exist: <folder>`. Deleting
@@ -912,9 +1015,25 @@ on each other's files.
   read through the `state` action of `git-worktree`, again whenever the session's run state
   changes, so a worktree deleted while the app is open shows red at the next message, not at once.
 
+## Notes
+
+`extensions/notes` is a personal Markdown scratchpad per repository, in the Notes panel (Edit and
+Preview, saved as you type). The agent never sees it: the extension has no tools, prompt sections or
+hooks.
+
+- **One note per repository.** The key is the main worktree found through `git rev-parse
+  --git-common-dir`, so every worktree and subfolder of a repository shares one note; a folder outside
+  git uses itself. A session without a folder has no note.
+- **Where it lives.** `notes/<repository-name>-<hash of its path>.md` in the data directory — never
+  in the project, so it is never committed. A missing file is an empty note.
+- **Conflicts.** `write` carries the content hash it was based on and is refused when the file has
+  changed since (another tab or device). The panel then offers to load the newer text or overwrite
+  it with yours. A panel with no unsaved edits re-reads the note when the window gets focus.
+- **The badge** on the panel button counts the open checkboxes (`- [ ]`, `* [ ]`) of the note.
+
 ## Hotkeys
 
-`extensions/hotkeys` binds keys to the shell's commands (`session.new`, `folder.pick`, from `@/sdk/commands.ts`) and to stepping through the sidebar's sessions; the defaults and `data/hotkeys.json` are described in its `lib.ts`. Keys bind by physical position (`event.code`), so a binding works on any keyboard layout.
+`extensions/hotkeys` binds keys to the shell's commands (`session.new`, `folder.pick`, from `@/sdk/commands.ts`) and to stepping through the sidebar's sessions; the defaults and `data/hotkeys.json` are described in its `lib.ts`. Keys bind by physical position (`event.code`), so a binding works on any keyboard layout. A field keeps the keys typed into it; a field inside `[data-shell-keys]` — the composer's textarea carries it — keeps only its typing, and the shell's keys (the session arrows) still reach it.
 
 ## Personal
 
@@ -971,10 +1090,13 @@ and the project's instruction files.
 - **`/skill:name` always works.** The `/` list and the expansion of `/skill:name` are the core's
   (`server/skills.ts`) and ignore the mode: explicit use is allowed for every skill.
 - **Same rule as before for the reader.** The section needs a `read` or `bash` tool; without one it
-  renders nothing, `Always` skills included. Top-level sessions only: for a conversation that has an
-  owner (a subagent's) the section renders nothing, and a subagent gets what its profile names
-  instead — each skill in `skills:` of its Markdown profile, preloaded in full, regardless of mode
-  ([subagents README](../extensions/subagents/README.md#skills)).
+  renders nothing, `Always` skills included.
+- **Subagents.** The section renders for every conversation, a subagent's included. The `subagents`
+  extension wraps it by profile (`skills:` of its Markdown profile): absent lists every skill, as
+  this section does for a top-level session; `none` or an empty list lists none; names list only
+  those skills, in Pi's listing format whatever their mode (a skill with
+  `disable-model-invocation: true` is never listed). A named skill the folder lacks fails the
+  spawn ([subagents README](../extensions/subagents/README.md#skills)).
 - **Which folder.** The `list` action reads the skills of the calling session's folder, or the app's
   folder when it is called from none. The core's search order is unchanged (`~/.pi/agent/skills`,
   `<cwd>/.pi/skills`, `<cwd>/.agents/skills`, `~/.agents/skills`; the first skill of a name wins).
@@ -1010,3 +1132,94 @@ the `learning` prompt section.
   the quiz posts the answers to the page around it, which sends them to the session as a message.
 - **Subagents do not get it.** Both sections ask `host.sessionOwner` and render nothing for a
   conversation that has an owner; `suggest_lesson` is refused there and in a lesson session.
+
+## Image limit
+
+`extensions/image-limit` shrinks an image that a provider would refuse, before each request leaves:
+its `GenerationTask.beforeRequest` hook walks the whole model context, so an attachment, an image a
+tool returned and an image already committed all pass through it. The case it answers is Anthropic's
+"At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels":
+an image that breaks a request stays in the history it came from, so every later turn fails too,
+until the session is abandoned.
+
+- **2000 px on the longest side**, the cap both providers use when a request carries more than one
+  image. Resizing is `resizeImage` from `@earendil-works/pi-coding-agent` — Photon in a worker, the
+  same code an image read by `files` already goes through — so no new dependency.
+- **Only an image over the limit is touched.** Everything else goes byte-identical, which is what
+  keeps the provider's prompt cache holding across turns; the decision is made on the dimensions the
+  decoder reports, not on encoded size. The library encodes PNG first and falls back to JPEG only
+  when a photo will not fit under its 4.5 MB cap, so an image with transparency stays PNG, and a
+  result also stays under the provider's 5 MB per-image limit. An image under 2000 px that is over
+  that 5 MB is left alone: a different limit, and not the one this answers.
+- **One decode per image.** Sized images are remembered by MIME type, payload length and a hash of
+  the payload — 128 of them, oldest evicted, cleared in `host.onDispose` — and a second request that
+  carries an image while it is being resized waits on the same work instead of starting a second
+  decode. The same image always leaves as the same bytes.
+- **It fails open.** An image the decoder cannot read, or one the encoder cannot get under the limit,
+  goes as it is: a shrinking pass never drops a part and never fails the request.
+- **The transcript is not rewritten.** The hook returns replacement messages for that request only,
+  so the conversation keeps the pixels the person sent, and compaction reads them as text anyway.
+- **Nothing to configure and no restart.** It is a hook like any other, installed and removed live;
+  turn it off in the Extensions dialog to send images exactly as they are.
+
+## Bash timeout
+
+`extensions/bash-timeout` puts two timers on every `bash` call, so a command that hangs cannot hold a
+conversation, a subagent or a nested call forever: an **idle guard** keyed to progress, and a
+**ceiling** keyed to wall clock. The idle guard catches the stuck command in seconds; the ceiling is
+the backstop for one that prints forever without finishing.
+
+The ceiling. A `beforeTool` hook sets the call's `timeout` (seconds) to the limit when the model gave
+none, an invalid one or a longer one; a shorter one is kept. The hook runs before intent, so the
+recorded call carries the limit.
+
+- **Who stops it.** Pi-durable's `NodeExecutionEnv`: on timeout it kills the command's process group
+  and the model gets `Command timed out after N seconds` with the output printed so far. The ceiling
+  adds no timer of its own.
+- **Whose clock it was.** pi's message gives the seconds but not whose: read plainly, an agent's
+  shared limit is indistinguishable from a timeout the model chose. When the limit is what applied,
+  `afterTool` adds one sentence to that message — the agent's shared bash limit (10 min), not a
+  timeout it asked for; the command was killed, not finished; split it into smaller steps or narrow
+  its scope. A timeout the model set for itself keeps pi's bare message, because that one really was
+  its own.
+- **Everyone hears about it.** A timeout the limit caused is said in every open browser tab, the
+  home page included, as the session's own toast, the shape a finished run has: the session's
+  title, `Bash timed out after 5 min · sleep 91; echo done · pi-durable-agent` under it, top-right
+  for six seconds, a click opens that session. The tab showing the session now stays silent,
+  because the red tool row is already there. A timeout the model asked for itself, being shorter
+  than the limit, is the model's own choice and is not reported; neither is any other error.
+  `beforeTool` records the whole decision — the limit in seconds, or that the model's own timeout
+  stays — in the call's task, and `afterTool` reads that same answer back, so a resumed attempt
+  cannot run on one timeout and be reported as another, and only the extension's own timeout counts.
+- **The limit.** Whole minutes, 1 to 120, default 10, in `bash-timeout.json` in the data directory
+  (`{ "minutes": 10 }`; a missing or broken file means the default). The row in the Extensions dialog
+  expands (`details.tsx`) to the input. The file is read on every call, so a change applies to the
+  next command; a command already running keeps the timeout it started with.
+
+The idle guard. A wrap on the tool itself (`wrapTool`, `idleGuard`): if the command prints nothing,
+on either stream, for `IDLE_SECONDS` (120, a constant in `refs.ts`, not a setting), the wrap cancels
+a child of the call's context. `@earendil-works/chord`'s `withCancel` gives that child, so the
+environment kills the command's process group and the caller's own Stop still reaches it.
+
+- **It observes instead of rewriting.** The wrap proxies `api.output` to stamp the last activity and
+  forwards the chunk and its `skipped` count unchanged, so the output window, the spill file and the
+  retained tail stay pi's, and the model keeps whatever the command had already printed.
+- **What the model reads.** One error diagnostic, code `bash_idle`: `No output for 120s, so the
+  command was killed. Retry with a command that prints progress, or find out why it is silent.` The
+  verdict travels in the result, so `afterTool` recognises it without a memo — which is also why the
+  idle branch runs before the ceiling's memo check: a call the model gave its own shorter timeout is
+  never touched by the ceiling, and the idle guard kills it anyway.
+- **Everyone hears about it.** An idle kill is said in every open browser tab the way the ceiling's
+  is: `Bash idle for 2 min · pnpm test · pi-durable-agent`, the same toast, the same suppression in
+  the tab already showing that session. The wait is read back from the kill itself, so an
+  `IDLE_SECONDS` edited below a minute is named in seconds instead of rounding to `0 min`.
+- **What is left alone.** A normal end, the ceiling's timeout and the caller's abort are rethrown
+  untouched. The environment reports a timeout ahead of an abort, so a command that hits both stays a
+  timeout — the right precedence, and never two notices for one call. No opt-out: a per-call exception
+  would turn "stuck" back into "ten minutes stuck".
+- **No false alarm on Stop.** Only an abort while the caller's own signal is still live counts as a
+  hang; pressing Stop is not reported.
+- **The cost.** Output is an imperfect measure of progress: a step that is legitimately silent for two
+  minutes — a buffered compile, a slow pull — is killed. The kill is recoverable, the model sees the
+  output so far and is told why, and 120 s is deliberately generous. A command printing steadily while
+  stuck satisfies the idle guard; only the ceiling stops that, which is why both timers stay.

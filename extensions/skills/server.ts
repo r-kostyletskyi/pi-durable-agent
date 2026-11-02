@@ -3,7 +3,8 @@
  * (listed with its description; the model decides) or `always` (its whole body is in the system
  * prompt). The choices live in `skills.json` in the data folder and are read on every prompt build, so
  * a change in Settings applies to the next request. `/skill:name` works for every skill in every mode.
- * Top-level sessions only: a subagent gets exactly the skills its profile names, preloaded in full.
+ * A subagent's profile narrows this listing: the subagents extension wraps the section so that a
+ * child lists only the skills its profile names (or none).
  */
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -104,11 +105,6 @@ export default function skillsExtension(host: Host) {
             section(
                 "skills",
                 async (input) => {
-                    // A subagent's conversation has an owner; it gets the skills its profile names, not this list.
-                    if ((await host.sessionOwner(Number(input.conversationId))) !== undefined) {
-                        return undefined;
-                    }
-
                     const names = new Set((input.agent.tools ?? []).map((tool) => tool.name));
                     // A skill is loaded by reading its file: without a tool that can, offer none.
                     const reader = (["read", "bash"] as const).find((name) => names.has(name));

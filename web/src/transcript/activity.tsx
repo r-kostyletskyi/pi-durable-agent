@@ -21,7 +21,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
-import { type FolderToolIcon, useToolIcons } from "../extensions.ts";
+import {
+    type FolderToolIcon,
+    type FolderToolView,
+    useToolIcons,
+    useToolViews,
+} from "../extensions.ts";
 import { langOfPath } from "../lib/highlight.ts";
 import {
     argOf,
@@ -92,6 +97,9 @@ const MARK_TONES = {
     stopped: "bg-raised text-faint",
 } as const;
 
+/** Once done, these wear the warn tone instead of the done one: the eye catches a call that changed a file. */
+const WARN_TOOLS = new Set(["write", "edit", "skill"]);
+
 /** What kind of core call a step is, as its mark's icon: the tone says how it went. Extensions bring their own. */
 const TOOL_ICONS: Record<string, LucideIcon> = {
     bash: Terminal,
@@ -115,6 +123,7 @@ function SkillBadge({ name }: { name: string }) {
 }
 
 type ExtensionIcons = readonly FolderToolIcon[];
+type ExtensionViews = readonly FolderToolView[];
 
 /** How a step went, in a circle on the timeline's rule; the canvas ring cuts the rule around it. */
 function Mark({
@@ -153,7 +162,9 @@ function Mark({
                 {...(label === undefined ? {} : { "aria-label": label, role: "img" })}
                 className={cn(
                     "grid size-[19px] place-items-center rounded-full",
-                    tone === "done" && tool === "skill" ? "bg-warn/15 text-warn" : MARK_TONES[tone],
+                    tone === "done" && tool !== undefined && WARN_TOOLS.has(tool)
+                        ? "bg-warn/15 text-warn"
+                        : MARK_TONES[tone],
                 )}
             >
                 {tone === "pending" || tone === "running" ? (
@@ -195,11 +206,22 @@ function ThoughtBody({ text }: { text: string }) {
     );
 }
 
-/** What an open step shows: an edit's diff, a write's file, or else its arguments and output. */
-function StepBody({ step }: { step: Extract<Step, { kind: "tool" }> }) {
+/** What an open step shows: an edit's diff, a written or read file, or else its arguments and output. */
+function StepBody({
+    step,
+    views,
+}: {
+    step: Extract<Step, { kind: "tool" }>;
+    views: ExtensionViews;
+}) {
     const output = step.result?.text.trim() ?? "";
     const path = argOf(step.args, "path");
-    const content = step.name === "write" ? argOf(step.args, "content") : undefined;
+    const content =
+        step.name === "write"
+            ? argOf(step.args, "content")
+            : step.name === "read" && output !== ""
+              ? output
+              : undefined;
     const failed = step.status === "error";
 
     if (!failed && step.result?.diff !== undefined) {
@@ -224,7 +246,9 @@ function StepBody({ step }: { step: Extract<Step, { kind: "tool" }> }) {
 
     return (
         <>
-            <Pre>{argsText(step.name, step.args)}</Pre>
+            {views.find((view) => view.id === step.name)?.args(step.args) ?? (
+                <Pre>{argsText(step.name, step.args)}</Pre>
+            )}
             {output === "" ? null : (
                 <Pre {...(failed ? { tone: "danger" as const } : {})}>{output}</Pre>
             )}
@@ -264,7 +288,15 @@ function GroupImages({ steps }: { steps: Step[] }) {
     );
 }
 
-function StepRow({ step, icons }: { step: Step; icons: ExtensionIcons }) {
+function StepRow({
+    step,
+    icons,
+    views,
+}: {
+    step: Step;
+    icons: ExtensionIcons;
+    views: ExtensionViews;
+}) {
     if (step.kind === "thinking") {
         return (
             <Collapsible>
@@ -331,7 +363,7 @@ function StepRow({ step, icons }: { step: Step; icons: ExtensionIcons }) {
                 )}
             </CollapsibleTrigger>
             <CollapsibleContent className={STEP_BODY}>
-                <StepBody step={step} />
+                <StepBody step={step} views={views} />
             </CollapsibleContent>
         </Collapsible>
     );
@@ -344,6 +376,7 @@ function StepRow({ step, icons }: { step: Step; icons: ExtensionIcons }) {
 export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity" }> }) {
     const now = useNow(item.live);
     const icons = useToolIcons();
+    const views = useToolViews();
     const last = item.steps.at(-1);
     const thinking = item.live && last?.kind === "thinking" && last.streaming;
     const failed = item.steps.filter(
@@ -388,7 +421,7 @@ export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity"
                                 className="bg-edge absolute top-5 bottom-5 left-[22px] w-px"
                             />
                             {item.steps.map((step) => (
-                                <StepRow key={step.key} step={step} icons={icons} />
+                                <StepRow key={step.key} step={step} icons={icons} views={views} />
                             ))}
                         </div>
                     ) : (

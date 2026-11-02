@@ -22,7 +22,7 @@ export function FileTree({
     const branches = useMemo(() => treeOf(files), [files]);
     const [folded, setFolded] = useState<Record<string, boolean>>({});
     return (
-        <nav aria-label="Changed files" className="text-meta h-full overflow-auto py-1">
+        <nav aria-label="Changed files" className="text-meta min-h-0 flex-1 overflow-auto py-1">
             <Rows
                 branches={branches}
                 depth={0}

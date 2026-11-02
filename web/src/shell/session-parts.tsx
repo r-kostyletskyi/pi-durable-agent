@@ -1,36 +1,12 @@
 import type { ReactNode } from "react";
 
+import { ago, DAY, MINUTE } from "@/lib/time.ts";
+
 import type { SessionSummary } from "../../../shared/protocol.ts";
+import { useSessionRows } from "../extensions.ts";
+import { ItemBoundary } from "../ui/item-boundary.tsx";
 
-export const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-export const DAY = 24 * HOUR;
-
-// Building a formatter costs far more than formatting with one, and a list asks once per row.
-const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
-/** Elapsed time as one short unit: "now", "5m", "2h", "3d"; a date past a week. */
-export function ago(at: number, now: number): string {
-    const elapsed = Math.max(0, now - at);
-
-    if (elapsed < MINUTE) {
-        return "now";
-    }
-
-    if (elapsed < HOUR) {
-        return `${String(Math.floor(elapsed / MINUTE))}m`;
-    }
-
-    if (elapsed < DAY) {
-        return `${String(Math.floor(elapsed / HOUR))}h`;
-    }
-
-    if (elapsed < 7 * DAY) {
-        return `${String(Math.floor(elapsed / DAY))}d`;
-    }
-
-    return SHORT_DATE.format(at);
-}
+export { ago, DAY, MINUTE };
 
 export function folderName(cwd: string | null): string {
     if (cwd === null || cwd === "") {
@@ -74,6 +50,17 @@ export function StateMark({ session, working = 0 }: { session: SessionSummary; w
             }`}
         />
     );
+}
+
+/** The marks extensions draw on a session row, between the title and the time; nothing when none does. */
+export function SessionMarks({ session }: { session: SessionSummary }) {
+    const marks = useSessionRows();
+
+    return marks.map(({ folder, id, component: Mark }) => (
+        <ItemBoundary key={`${folder}:${id}`} name={`${folder}:${id}`}>
+            <Mark session={session} />
+        </ItemBoundary>
+    ));
 }
 
 /**

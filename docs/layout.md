@@ -1,6 +1,6 @@
 # Layout
 
-Three floating panels with a gap between them, on a darker page, and one status bar underneath. This
+Floating panels with a gap between them, on a darker page, and one status bar underneath. This
 is the shape we settled on after the mockup: cards with gaps, not flush columns — the gaps are what
 tell a panel from the page.
 
@@ -8,15 +8,15 @@ tell a panel from the page.
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ page: bg-sunken, 8px padding, 8px gaps                                       │
 │ ┌────────────────┐ ┌───────────────────────────────────────┐ ┌────────────┐  │
-│ │ Sessions       │ │ Session name            ⎇ branch  ⚙   │ │ Settings   │  │
-│ │ 264px, drag    │ ├───────────────────────────────────────┤ │ 360px      │  │
-│ │ folder pill    │ │ transcript  (the only scroller)        │ │ closed by  │  │
-│ │ list of rows   │ │                                        │ │ default    │  │
+│ │ Sessions       │ │ Session name            ⎇ branch       │ │ (Settings  │  │
+│ │ 264px, drag    │ ├───────────────────────────────────────┤ │ sheet over │  │
+│ │ folder pill    │ │ transcript  (the only scroller)        │ │ the app,   │  │
+│ │ list of rows   │ │                                        │ │ 360px)     │  │
 │ │                │ ├───────────────────────────────────────┤ │            │  │
 │ │                │ │ composer                               │ │            │  │
 │ └────────────────┘ └───────────────────────────────────────┘ └────────────┘  │
 │ ┌──────────────────────────────────────────────────────────────────────────┐ │
-│ │ ● ready  ~/project  ⎇ main          model            ↑in ↓out · $cost   │ │
+│ │ ● ready  ~/project  ⎇ main          model            ↑in ↓out · $cost ⚙ │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -38,7 +38,9 @@ pushes already send. See [sessions-live.md](sessions-live.md).
 - **Top**: the app icon at the left edge, which goes home, `Sessions`, the collapse button at the
   right edge, and a pill with the folder the conversation
   works in; on the home page, the folder of the last session opened. The pill opens a list of the folders
-  that sessions use, with the session count of each; choosing one opens its latest session. The
+  that sessions use, with the session count of each; choosing one opens its latest session. A folder
+  that is a git worktree is listed under the folder it belongs to, and choosing that folder shows
+  its worktrees' sessions too. The
   `+` (new session) button opens `FolderPicker`: it browses the server's folders (hidden ones
   optional), lists recent folders and favourites (kept through `/api/favourites`), and creates a
   session in the folder you open.
@@ -81,9 +83,24 @@ pushes already send. See [sessions-live.md](sessions-live.md).
 ## Conversation
 
 - **Header**: the session title, the `title` slot in a small line under it (the branch badge of
-  `extensions/git-branch`, from `sm`, and the worktree badge of `extensions/git-worktree`), and the
-  settings gear. The folder is the sidebar's. The mockup's other three
+  `extensions/git-branch`, from `sm`, and the worktree badge of `extensions/git-worktree`). The folder is the sidebar's. The mockup's other three
   buttons (file browser, web, subagents) arrive with their extensions and take this same row.
+- **A panel may fill the conversation**: the right drawer becomes the same box a page takes —
+  everything but the sidebar and the status bar — while the transcript and composer stay mounted
+  behind it, hidden and inert, and the panel itself stays mounted too, so a live browser view inside
+  it is not reloaded by the move. It is a mode of the panel, not a route: the address does not carry
+  it, Escape, the panel's own button, closing the panel and switching session all return it to the
+  drawer. The button is the panel's own, drawn in its toolbar from `lg` up; below that the drawer
+  already covers the screen.
+- **A page replaces the conversation**: an extension's page fills the conversation column in place
+  of the transcript and composer, with its own header row: the page's title, a close button that
+  always returns to the conversation, and — only inside a sub-location — a back arrow to its parent.
+  The sidebar, the right panel and the status bar stay. The transcript and composer stay mounted
+  behind it, so a draft, the scroll position and a running answer survive. `?page=` in the address is
+  the page and `&sub=` its own place inside it; Back returns to the conversation. The frame focuses
+  its title on arrival, the page's own layer takes focus when it shows a detail, and closing returns
+  focus to the button that opened it (or the composer after a review adds a draft). The page's body
+  does not scroll by itself: the page owns its one scroll.
 - **Transcript**: the one scroll container, centred at `max-w-[46rem]`.
     - **What is loaded**: the event stream carries the active view, which starts at the newest
       compaction; the entries before it are asked for as the reader scrolls up. Within 240px of the
@@ -164,14 +181,19 @@ pushes already send. See [sessions-live.md](sessions-live.md).
 
 ## Settings
 
-A panel on the right. Its top block, Session (model, folder), is always visible. Below it, extension
-sections sit under group headings (Agent, Device, Other) as accordion rows, closed by default; open
-rows are kept per device ([extensions.md](extensions.md)). A section can be split into
-subsections: its open row then lists them as indented accordion rows of their own. Under them is a footer row with two icon buttons: a puzzle
-("Extensions") that opens a modal to turn extensions on and off ([extensions.md](extensions.md)),
-and a palette ("Appearance: theme") that opens a modal with one card per flavour
-([theme.md](theme.md)). Both modals are full screen below `sm` and a centred card from `sm` up;
-their content scrolls.
+The gear at the right end of the status bar opens a sheet from the right edge, over the app: the
+sidebar and the conversation keep their width, a scrim (`sunken` at 40%) dims them, and a click on
+the scrim, `Esc` or the close button closes it, and focus returns to the gear. The gear stays
+raised while the sheet is open. The sheet is 360px wide and stops above the status bar from `sm` up;
+below `sm` it fills the screen inside the 8px gaps. It is a Radix dialog that is unmounted when
+closed, so its sections read afresh at each open. Under the Session block (model, folder), extension
+sections sit under group headings (Agent, Device, Other) as accordion rows, closed by default; the
+rows left open are kept per device ([extensions.md](extensions.md)). A section can be split into
+subsections: its open row then lists them as indented accordion rows of their own. Under them is a
+footer row with two icon buttons: a puzzle ("Extensions") that opens a modal to turn extensions on and off
+([extensions.md](extensions.md)), and a palette ("Appearance: theme") that opens a modal with one
+card per flavour ([theme.md](theme.md)). Both modals are full screen below `sm` and a centred card
+from `sm` up; their content scrolls.
 
 ## Status bar
 

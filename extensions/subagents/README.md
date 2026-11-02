@@ -75,12 +75,12 @@ All four tools operate on agents started by the **current parent conversation**.
 can have an agent with the same name; names are not process-wide identifiers. Names and profile
 names are case-sensitive; leading and trailing whitespace in tool arguments is trimmed.
 
-| Tool           | Arguments                                                | Effect                                                                                                           |
-| -------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `agent_spawn`  | `agent: string`, `task: string`, optional `name: string` | Creates a child conversation and schedules the task. Returns after scheduling, not after the answer.             |
-| `agent_send`   | `name: string`, `message: string`                        | Submits a steering message to a working child, or starts another run in an idle child with its previous context. |
-| `agent_stop`   | `name: string`                                           | Aborts that child's current run. Keeps the conversation and its name for a later send.                           |
-| `agent_status` | Optional `name: string`                                  | Lists agents and their working/idle state, or returns one agent's state and latest text preview. Read-only.      |
+| Tool           | Arguments                                                | Effect                                                                                                                        |
+| -------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `agent_spawn`  | `agent: string`, `task: string`, optional `name: string` | Creates a child conversation and schedules the task. Returns after scheduling, not after the answer.                          |
+| `agent_send`   | `name: string`, `message: string`                        | Submits a steering message to a working child, or starts another run in an idle child with its previous context.              |
+| `agent_stop`   | `name: string`                                           | Aborts that child's current run and cancels messages not yet delivered. Keeps the conversation and its name for a later send. |
+| `agent_status` | Optional `name: string`                                  | Lists agents and their working/idle state, or returns one agent's state and latest text preview. Read-only.                   |
 
 ### Spawn and naming
 
@@ -136,22 +136,25 @@ skipped; they do not prevent other profiles from loading.
 
 ### Frontmatter
 
-| Field         | Required      | Current meaning                                                                                         |
-| ------------- | ------------- | ------------------------------------------------------------------------------------------------------- |
-| `name`        | Yes           | Non-empty string used to select the profile and stored with the agent.                                  |
-| `description` | Yes           | Non-empty string shown with the name in the orchestrator's profile list.                                |
-| `tools`       | No            | Comma-separated names or a YAML list; an allowlist intersected with the parent's tools.                 |
-| `model`       | Yes, at spawn | Exact `provider/modelId`; must be available and authenticated.                                          |
-| `thinking`    | No            | Supported string level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; omitted means `off`. |
-| `skills`      | No            | Comma-separated names or a YAML list of skills preloaded in full; absent, empty or `none` means none.   |
+| Field           | Required      | Current meaning                                                                                         |
+| --------------- | ------------- | ------------------------------------------------------------------------------------------------------- |
+| `name`          | Yes           | Non-empty string used to select the profile and stored with the agent.                                  |
+| `description`   | Yes           | Non-empty string shown with the name in the orchestrator's profile list.                                |
+| `tools`         | No            | Comma-separated names or a YAML list; an allowlist intersected with the parent's tools.                 |
+| `model`         | Yes, at spawn | Exact `provider/modelId`; must be available and authenticated.                                          |
+| `thinking`      | No            | Supported string level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; omitted means `off`. |
+| `skills`        | No            | `none` or an empty list lists no skills; names list only those skills; omitted lists every skill.       |
+| `system-prompt` | No            | `replace` drops the `rules` section, as Pi's base prompt; anything else keeps it.                       |
 
 The Markdown body becomes the child's instructions followed by the extension's agent protocol.
-Unknown frontmatter fields are ignored. In particular, `system-prompt: replace` does not replace
-the system prompt.
+Unknown frontmatter fields are ignored. As in Pi, `system-prompt: replace` replaces only the base
+rules: project instructions stay, and `skills` decides the skills listing.
 
 ### Skills
 
-`skills` names the skills the child starts with, and they are the only skills it has:
+`skills` decides which skills the child is told about. The child never gets a skill's text in its
+instructions: it sees the same `<available_skills>` listing a top-level session sees, and loads a
+skill by reading its file.
 
 ```yaml
 skills: tdd, pr
@@ -161,22 +164,21 @@ skills:
     - pr
 ```
 
-- **Syntax.** A comma-separated string or a YAML list; names are trimmed, empty ones dropped,
-  repeats removed, the order kept. Absent, empty, the string `none` and any other kind of value
-  (a number, a map) all mean no skills.
-- **Preloaded in full.** At spawn each named skill is read from the folder the profile was read from
-  (the parent's folder, or `host.cwd`), searched in the core's usual order, and written as the same
-  `<skill>` block `/skill:name` produces. The child's instructions are the profile body, the skill
-  blocks in the order named, then the agent protocol; with no skills there is no extra blank section.
-- **Spawn fails on a name it cannot resolve.** A skill that is not found, or whose file cannot be
-  read, makes `agent_spawn` return an error naming the profile, the missing skills and the skills
-  that exist. No conversation or task is created.
-- **Modes do not apply.** The Manual / Auto / Always choice of the `skills` extension decides what a
-  top-level session is told; a profile is explicit, so a `manual` skill can be named and an `auto` one
-  is not loaded unless named.
-- **No general list.** The `skills` prompt section renders nothing for a conversation that has an
-  owner, so a subagent never sees the list of skills and cannot load others by itself; a skill meant
-  for the user, such as `teach`, never reaches a subagent unless a profile names it.
+- **Syntax.** A comma-separated string or a YAML list; names are trimmed and empty ones dropped.
+- **Absent lists every skill**, as in Pi. `none`, an empty value or an empty list lists none. Names
+  list only those skills.
+- **Listing, not preloading.** A child's `skills` section is the parent's section, narrowed by the
+  `subagents` extension to the named skills; it is left out when the child has neither a `read`
+  nor a `bash` tool, or when no skill is left.
+- **Spawn fails on a name it cannot resolve.** A skill that is not found makes `agent_spawn` return
+  an error naming the profile, the missing skills and the skills that exist, searched from the
+  folder the profile was read from. No conversation or task is created.
+- **Modes.** The Manual / Auto / Always choice of the `skills` extension decides what a profile
+  without `skills:` sees. A named skill is listed whatever its mode, except that, as in Pi, a skill
+  with `disable-model-invocation: true` is never listed.
+- **Settings.** The profiles list shows the named skills as chips, or "all skills" when the line is
+  absent. **Skills** opens a picker; saving writes an explicit list, or `skills: none` when nothing
+  is ticked.
 
 The tool list can also be written as:
 
@@ -188,10 +190,12 @@ tools:
 
 Important details:
 
-- Absent, empty, or unusable `tools` keeps the parent's tool set, except this extension's own
-  tools. An empty list does **not** mean "no tools".
+- An absent `tools` key keeps the parent's tool set, except this extension's own tools. An empty
+  list (`tools: []`, a bare `tools:`, or `tools: ""`) gives the child no tools.
+- A `tools` value that is not a list of names or a comma-separated string makes the profile
+  invalid: `agent_spawn` returns an error and starts no agent.
 - With a non-empty list, only tools the parent actually has survive. Unknown names are silently
-  dropped; a list containing only unknown names can leave the child with no tools.
+  dropped; a list containing only unknown names leaves the child with no tools.
 - `model` is required at spawn. The provider and model ID must match exactly; there is no fuzzy
   matching, provider mapping, or fallback to the parent's model.
 - A missing, malformed, unknown, or unauthenticated model returns a tool error before creating
@@ -210,10 +214,11 @@ Important details:
 
 ### Choosing a profile's skills
 
-Under a profile's model line the list shows its skills as small chips, and a **Skills** button beside
-**Change** opens a dialog with one checkbox per skill (name and one-line description; a filter box
-appears above eight). **OK** writes the ticked skills with the `setSkills` action as one
-`skills: a, b` line, or removes the line when none is ticked; **Cancel** discards. The picker is fed by
+Under a profile's model line the list shows its skills as small chips, or "all skills" when the
+profile has no `skills:` line. A **Skills** button beside **Change** opens a dialog with one
+checkbox per skill (name and one-line description; a filter box appears above eight; every skill
+starts ticked for a profile without the line). **OK** writes the ticked skills with the `setSkills`
+action as one `skills: a, b` line, or `skills: none` when none is ticked; **Cancel** discards. The picker is fed by
 `skillNames`, the skills of `host.cwd` by name, and `setSkills` refuses a name outside that list.
 `profile-model.ts` keeps its guarantees (one line, no other byte, atomic write); a `skills` written as
 a multi-line YAML list is refused with "edit it by hand" instead of being rewritten.
@@ -225,8 +230,8 @@ Markdown names, and a **Change model** button that opens the composer's own mode
 here offers the same `scoped` and `all` tabs, scoped first, from the same `enabledModels` the
 composer reads; a menu with nothing scoped lists the catalog. The chosen model and level are
 written by the `setModel` action into the profile's frontmatter, so the next `agent_spawn` uses
-them; an agent already running keeps what it started with. **Use default** removes both lines,
-which leaves the profile without a model, and `agent_spawn` then refuses it.
+them; an agent already running keeps what it started with. There is no "default": a profile
+without a model cannot spawn, so the dialog only changes a model, never removes it.
 
 - The "+" that adds a model to `enabledModels` and **Make default** belong to the composer's
   session, so this menu leaves them out; it writes a profile, not a setting.
@@ -256,11 +261,11 @@ instructions and optional tool allowlist. The parent's model and thinking are ne
 relevant paths, constraints, expected output, and whether edits are permitted. Include the check to
 run for an implementation task. A follow-up through `agent_send` keeps the child's own context.
 
-Other installed prompt sections still apply, such as project instructions, and the profile body does
-not replace them. The exception is skills: a child gets exactly the skills its profile names, never
-the list a top-level session gets. The `subagents` extension
-itself is removed from the child by name, so the child has neither these four tools nor the
-orchestrator's `agents` prompt section. Recursive delegation is not supported.
+Other installed prompt sections still apply: project instructions and, when the tools permit
+reading them, the skills its `skills` field allows. The profile body replaces only `rules`, and only
+with `system-prompt: replace`. The `subagents` extension stays selected in the child for its `rules`
+and `skills` wraps, but the child gets none of these four tools and an empty `agents` section: its
+`subagents.child` document marks it. Recursive delegation is not supported.
 
 **This is not a sandbox.** A child uses the same machine permissions as the parent, and the same
 working directory unless `agent_spawn` is given `cwd`, an absolute folder such as a worktree, in
@@ -418,20 +423,20 @@ child process is created here.
 
 ### File map
 
-| File                 | Responsibility                                                                                                                    |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `profiles.ts`        | Profile discovery, frontmatter parsing (including `skills`), and precedence.                                                      |
-| `server.ts`          | Four tools, `agents` prompt section, durable agent document, anchor and reporter tasks.                                           |
-| `refs.ts`            | The `strip`, `agents`, `profiles` and `setModel` action refs and their types, shared by `server.ts`, `web.tsx` and `details.tsx`. |
-| `profile-model.ts`   | Writes `model:`, `thinking:` and `skills:` into a profile's frontmatter, and nothing else. Tested in `profile-model.test.ts`.     |
-| `profile-models.tsx` | The profiles list (Settings and Extensions dialog): model, skill chips, **Change** and **Skills** buttons.                        |
-| `skills-dialog.tsx`  | The checkbox list of skills a profile preloads, with a filter box above eight.                                                    |
-| `details.tsx`        | The profiles list in the Extensions dialog, with the model menu and **Use default**.                                              |
-| `area.ts`            | Pure helpers for the area: parent, order, "ago", counts. Tested in `area.test.ts`.                                                |
-| `web.tsx`            | Bot icons, the strip, the agents area, the status count and the popover marker.                                                   |
-| `server.test.ts`     | Real-Harness integration tests with a faux model and disposable SQLite storage.                                                   |
-| `README.md`          | Current usage, behavior, constraints, and maintenance guide.                                                                      |
-| `HANDOFF.md`         | Remaining proposals and historical implementation/verification context.                                                           |
+| File                 | Responsibility                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `profiles.ts`        | Profile discovery, frontmatter parsing, and precedence.                                                                                                      |
+| `server.ts`          | Four tools, `agents` prompt section, durable agent document, anchor and reporter tasks.                                                                      |
+| `refs.ts`            | The `strip`, `agents`, `profiles`, `setModel`, `setSkills` and `skillNames` action refs and their types, shared by `server.ts`, `web.tsx` and `details.tsx`. |
+| `profile-model.ts`   | Writes `model:`, `thinking:` and `skills:` into a profile's frontmatter, and nothing else. Tested in `profile-model.test.ts`.                                |
+| `profile-models.tsx` | The profiles list (Settings and Extensions dialog): model, skill chips, **Change** and **Skills** buttons.                                                   |
+| `skills-dialog.tsx`  | The checkbox list of skills a profile lists, with a filter box above eight.                                                                                  |
+| `details.tsx`        | The profiles list in the Extensions dialog, with the model menu and **Use default**.                                                                         |
+| `area.ts`            | Pure helpers for the area: parent, order, "ago", counts. Tested in `area.test.ts`.                                                                           |
+| `web.tsx`            | Bot icons, the strip, the agents area, the status count and the popover marker.                                                                              |
+| `server.test.ts`     | Real-Harness integration tests with a faux model and disposable SQLite storage.                                                                              |
+| `README.md`          | Current usage, behavior, constraints, and maintenance guide.                                                                                                 |
+| `HANDOFF.md`         | Remaining proposals and historical implementation/verification context.                                                                                      |
 
 ### Parent document
 
@@ -540,7 +545,7 @@ setup. A successful test run is not evidence that the owner's production bundle 
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile missing from the prompt / unknown profile error | Required `name` and `description`, readable `.md` file, the session's cwd, nearest project-directory precedence, and `PI_CODING_AGENT_DIR`. Invalid profiles are skipped silently.      |
 | Spawn rejects a profile's model or thinking             | Read the tool error and fix the Markdown profile or provider/auth setup. `model` is required; thinking must be supported (`off` when omitted). There is no fallback or inline override. |
-| Child has too many or too few tools                     | Empty lists inherit; non-empty lists intersect exact parent tool names. Editing the profile does not reconfigure an existing child.                                                     |
+| Child has too many or too few tools                     | An absent `tools` key inherits; any list, even empty, intersects exact parent tool names. Editing the profile does not reconfigure an existing child.                                   |
 | Spawn says the name exists                              | Continue it with `agent_send`, or choose a fresh name; session titles and tool names are separate.                                                                                      |
 | A model set in the dialog is not used                   | The profile edits apply to the next spawn, not to a running agent. Check the row's model and that `agent_spawn` names the profile you changed.                                          |
 | No report after typing in the child                     | Direct input creates no reporter. Send through the parent when a report is required.                                                                                                    |

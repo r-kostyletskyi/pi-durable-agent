@@ -1,5 +1,5 @@
 import { ArrowUp, Check, ChevronDown, Paperclip, Sparkles, Square } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 
@@ -24,6 +24,7 @@ import {
     removeComposerQuote,
     setComposerDraft,
     subscribeComposerDraft,
+    subscribeComposerFocus,
     subscribeComposerQuotes,
 } from "../sdk/composer.ts";
 import type { StatusProps } from "../sdk/types.ts";
@@ -159,7 +160,7 @@ function pendingOf(file: ClientAttachment): Pending {
     };
 }
 
-export function Composer({
+export const Composer = memo(function Composer({
     sessionId,
     session,
     busy,
@@ -206,6 +207,10 @@ export function Composer({
     useEffect(() => {
         field.current?.focus({ preventScroll: true });
     }, []);
+    useEffect(
+        () => subscribeComposerFocus(() => field.current?.focus({ preventScroll: true })),
+        [],
+    );
     const sentListeners = useRef(new Set<() => void>());
     const onSent = useCallback((listener: () => void) => {
         sentListeners.current.add(listener);
@@ -566,6 +571,8 @@ export function Composer({
                     <textarea
                         rows={2}
                         ref={field}
+                        // Opted in: the shell's keys, the session arrows among them, work while typing here.
+                        data-shell-keys
                         value={text}
                         placeholder={
                             busy && how !== undefined
@@ -828,4 +835,4 @@ export function Composer({
             </div>
         </div>
     );
-}
+});

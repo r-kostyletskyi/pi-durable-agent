@@ -225,7 +225,10 @@ function hostOf(options: {
         },
         readDoc: (doc) => Promise.resolve(doc.definition.initial()),
         setSessionMark: () => undefined,
+        toolOwner: () => undefined,
+        folderGroup: () => undefined,
         notifySessionChanged: () => undefined,
+        notify: () => undefined,
         sessionRequest: () =>
             Promise.resolve({
                 model: options.model ?? model,

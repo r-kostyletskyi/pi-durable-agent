@@ -104,15 +104,45 @@ export type SettingsSection = {
       }
 );
 
-export type PanelProps = StatusProps & { onClose: () => void };
+export type PanelProps = StatusProps & {
+    onClose: () => void;
+    /** The shell has placed this panel over the conversation instead of in the drawer. */
+    expanded: boolean;
+    /** A panel that chooses to fill the conversation asks for it here; the shell does the placing. */
+    setExpanded: (value: boolean) => void;
+};
 
 /** A side panel: a button in the conversation header opens it to the right of the transcript. */
 export type PanelItem = {
     id: string;
     title: string;
     icon: ReactNode;
+    /** A count on the button's corner: return the number (or text), or null for none. Needs only a session. */
+    badge?: ComponentType<StatusProps>;
     /** A plain function component: a `memo` or `forwardRef` object is rejected. */
     component: ComponentType<PanelProps>;
+};
+
+export type PageProps = {
+    /** The open conversation: a page is reached inside one, so it is never null. */
+    session: NonNullable<StatusProps["session"]>;
+    /** The page's own place from the address (`&sub=`), undefined at its root. */
+    sub: string | undefined;
+    /** Moves the page to another sub-location, adding a history step so Back returns. */
+    navigate: (sub: string | undefined) => void;
+    /** Back to the conversation. `composer` asks the shell to put the caret in the composer. */
+    close: (focus?: "composer") => void;
+};
+
+/** A page an extension puts in place of the conversation: a header button opens it at `?page=` in the address. */
+export type PageItem = {
+    id: string;
+    title: string;
+    icon: ReactNode;
+    /** A count on the button's corner: return the number (or text), or null for none. Needs only a session. */
+    badge?: ComponentType<StatusProps>;
+    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+    component: ComponentType<PageProps>;
 };
 
 export type HeaderItem = {
@@ -202,14 +232,58 @@ export type StatusRowItem = {
     submenu?: ComponentType<StatusRowProps>;
 };
 
+/** What the sidebar hands a filter: the way to say which sessions the list keeps. */
+export type SessionFilterProps = {
+    /**
+     * The sessions the list keeps, or `null` for all of them. Call it from an effect or a handler,
+     * never while rendering; a new function wakes the list, so call it only when the answer moved.
+     */
+    setMatch: (match: ((session: SessionSummary) => boolean) | null) => void;
+};
+
+/**
+ * A filter an extension adds to the sidebar's list. Its component draws the whole control, with its
+ * own margins, and sits between the folder scope and the new-session button; nothing is drawn when
+ * the extension has nothing to filter by.
+ */
+export type SessionFilterItem = {
+    id: string;
+    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+    component: ComponentType<SessionFilterProps>;
+};
+
+/** One session, as a row's menu submenu and a row's marks both see it. */
+export type SessionItemProps = {
+    session: SessionSummary;
+};
+
 /** One item an extension adds to a session row's menu, above the core's own. */
 export type SessionMenuItem = {
     id: string;
     /** A fixed label, or one read off the row: a command that turns into its own undo. */
     label: string | ((session: SessionSummary) => string);
     icon?: ReactNode | ((session: SessionSummary) => ReactNode);
-    /** Runs for one session; its label stands in a toast while it runs, and the failure's message after. */
-    run: (session: number) => Promise<void>;
+    /**
+     * Runs for one session; its label stands in a toast while it runs, and the failure's message after.
+     * Left out by an item that only opens `submenu`.
+     */
+    run?: (session: number) => Promise<void>;
+    /**
+     * A submenu this item opens instead of running: the core renders a Radix submenu around the
+     * component, so it supplies rows (`DropdownMenuItem`) and nothing else. A row that calls
+     * `preventDefault()` in its `onSelect` keeps the submenu open. Mounted only while it is open.
+     */
+    submenu?: ComponentType<SessionItemProps>;
+};
+
+/**
+ * A mark an extension draws on a session row, between the title and the time. It is part of the row:
+ * no box, border or background of its own, and small enough that the row keeps its height.
+ */
+export type SessionRowItem = {
+    id: string;
+    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+    component: ComponentType<SessionItemProps>;
 };
 
 /** The mark of a tool the extension registers, on that tool's steps in the transcript. */
@@ -217,6 +291,14 @@ export type ToolIcon = {
     /** The tool's name, as the model calls it. */
     id: string;
     icon: LucideIcon;
+};
+
+/** How the transcript shows the arguments of a tool the extension registers, in place of their JSON. */
+export type ToolView = {
+    /** The tool's name, as the model calls it. */
+    id: string;
+    /** The arguments as the model sent them, unchecked; `null` leaves the JSON in place. */
+    args: (args: unknown) => ReactNode;
 };
 
 /** What a folder's `web.tsx` default-exports. */
@@ -230,8 +312,12 @@ export type WebExtension = {
     statusRow?: StatusRowItem[];
     settings?: SettingsSection[];
     panels?: PanelItem[];
+    pages?: PageItem[];
     tools?: ToolIcon[];
+    toolViews?: ToolView[];
     sessionMenu?: SessionMenuItem[];
+    sessionRow?: SessionRowItem[];
+    sessionFilter?: SessionFilterItem[];
 };
 
 /** A details.tsx component in the Extensions dialog, also available while disabled. */

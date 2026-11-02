@@ -89,7 +89,10 @@ void describe("sessionsEventOf", () => {
     void it("reads the rows and the gone ids a `rows` frame carries", () => {
         const event = sessionsEventOf({
             type: "rows",
-            rows: [{ id: 7, title: "seven" }],
+            rows: [
+                { id: 7, title: "seven" },
+                { id: 8, cwd: "/work/side", under: "/work" },
+            ],
             gone: [3, "not an id"],
         });
 
@@ -98,8 +101,11 @@ void describe("sessionsEventOf", () => {
         }
 
         assert.deepEqual(
-            event.rows.map((entry) => [entry.id, entry.title]),
-            [[7, "seven"]],
+            event.rows.map((entry) => [entry.id, entry.title, entry.under]),
+            [
+                [7, "seven", undefined],
+                [8, null, "/work"],
+            ],
         );
         assert.deepEqual(event.gone, [3], "an id that is not a number drops nothing");
     });
@@ -115,5 +121,35 @@ void describe("sessionsEventOf", () => {
             event.sessions.map((entry) => entry.id),
             [4],
         );
+    });
+
+    void it("reads a notice frame as a notice, and never as a list that would wipe the sidebar", () => {
+        const event = sessionsEventOf({
+            type: "extension-notice",
+            notice: {
+                level: "error",
+                message: "Fix the login bug",
+                session: 4,
+                description: "Bash timed out after 1 min · sleep 91 · pi",
+                extra: "dropped",
+            },
+        });
+
+        if (event.type !== "extension-notice") {
+            assert.fail("a notice stays one");
+        }
+
+        assert.deepEqual(event.notice, {
+            level: "error",
+            message: "Fix the login bug",
+            session: 4,
+            description: "Bash timed out after 1 min · sleep 91 · pi",
+        });
+    });
+
+    void it("reads a notice it cannot use as a frame that changes nothing", () => {
+        const event = sessionsEventOf({ type: "extension-notice", notice: { message: 4 } });
+
+        assert.deepEqual(event, { type: "rows", rows: [], gone: [] });
     });
 });

@@ -32,6 +32,12 @@ import type { ClientStatus, ExtensionNotice } from "../shared/protocol.ts";
 import { writeJsonFile } from "./atomic-write.ts";
 import type { FetchWrapper, RequestShaper, ResolveModelAuth } from "./model-requests.ts";
 
+/**
+ * Given a session's folder, the folder it belongs under in the sidebar's folder menu, or undefined
+ * for a folder of its own.
+ */
+export type FolderGroup = (cwd: string) => Promise<string | undefined>;
+
 /** What an extension's `server.ts` receives. It grows only when a feature needs more. */
 export type Host = {
     readonly name: string;
@@ -40,7 +46,8 @@ export type Host = {
     readonly log: (message: string) => void;
     /**
      * Registers cleanup for what this version holds (timers, subscriptions). It runs once, after a
-     * newer version replaced this one, when the folder goes, or when the server stops.
+     * newer version replaced this one or the folder went and the tool calls, actions and HTTP
+     * requests this version had running have finished; or at once when the server stops.
      */
     readonly onDispose: (dispose: Disposer) => void;
     /**
@@ -50,6 +57,12 @@ export type Host = {
      * version that loads later is first called with the newest view of each session, as a baseline.
      */
     readonly onCommit: (listener: CommitListener) => void;
+    /**
+     * Says which folder a session's folder is shown under in the sidebar's folder menu, such as the
+     * repository a worktree belongs to; undefined leaves it a folder of its own. A throw or
+     * rejection counts as "a folder of its own". It goes with this extension version.
+     */
+    readonly folderGroup: (resolve: FolderGroup) => void;
     /** Shapes provider payloads; removed with this extension version. */
     readonly shapeModelRequests: (shape: RequestShaper) => void;
     /** Wraps the resolved HTTP transport; never retain or log authorization headers. */
@@ -63,6 +76,8 @@ export type Host = {
     readonly resolveModelAuth: ResolveModelAuth;
     /** The context window of a model in the catalog, in tokens. */
     readonly contextWindow: (provider: string, modelId: string) => number | undefined;
+    /** The installed extension whose tools include `tool`; undefined for core tools and unknown names. */
+    readonly toolOwner: (tool: string) => string | undefined;
     /**
      * What one conversation would send next and one request on top of it, for keeping its provider
      * cache warm without adding to its transcript. Undefined for a session the server does not know.
@@ -105,6 +120,11 @@ export type Host = {
      * moment, through `session.revision`; many calls in that moment make one change.
      */
     readonly notifySessionChanged: (session: number) => void;
+    /**
+     * Shows a notice in every open browser, whatever session it shows. With `session` it is that
+     * session's own toast, whose title opens it; a browser showing that session now stays silent.
+     */
+    readonly notify: (notice: ExtensionNotice) => void;
 };
 
 /** What one request on top of a conversation may ask for beyond its own messages. */
@@ -354,6 +374,10 @@ function metaOf(folder: string, value: unknown): ExtensionMeta {
     return { title, description };
 }
 
+function newVersion(): Version {
+    return { disposers: [], active: 0, finish: undefined };
+}
+
 function isExtension(value: unknown): value is Extension {
     if (typeof value !== "object" || value === null) {
         return false;
@@ -363,6 +387,14 @@ function isExtension(value: unknown): value is Extension {
 
     return typeof name === "string" && name !== "";
 }
+
+/** One build of a folder: what it must clean up, and how many of its calls are still running. */
+type Version = {
+    readonly disposers: Disposer[];
+    active: number;
+    /** Set while the version is replaced or removed but still has calls running; runs its disposers once and always returns that run. */
+    finish: (() => Promise<void>) | undefined;
+};
 
 export class Extensions {
     readonly #registry: Registry;
@@ -377,12 +409,16 @@ export class Extensions {
     readonly #actions = new Map<string, ReadonlyMap<string, Action>>();
     readonly #http = new Map<string, HttpHandler>();
     readonly #listeners = new Set<() => void>();
-    /** Per folder, the disposers of the version that is live now. */
-    readonly #disposers = new Map<string, Disposer[]>();
+    /** Per folder, the version that is live now. */
+    readonly #disposers = new Map<string, Version>();
+    /** Versions that were replaced or removed and wait for their running calls to end. */
+    readonly #draining = new Set<Version>();
     /** The newest view of each session: a listener that arrives later starts from it. */
     readonly #lastViews = new Map<number, CommitView>();
     /** Per folder, the commit listeners of the version that is live now. */
     readonly #commits = new Map<string, CommitListener[]>();
+    /** Per folder, the folder resolvers of the version that is live now. */
+    readonly #groups = new Map<string, readonly FolderGroup[]>();
 
     readonly #shapers = new Set<RequestShaper>();
     readonly #fetchWrappers = new Set<FetchWrapper>();
@@ -546,6 +582,25 @@ export class Extensions {
         return undefined;
     }
 
+    /** The folder `cwd` is shown under, from the first installed folder that answers one; undefined for a folder of its own. */
+    async groupOf(cwd: string): Promise<string | undefined> {
+        for (const folder of [...this.#groups.keys()].sort()) {
+            for (const resolve of this.#groups.get(folder) ?? []) {
+                try {
+                    const under = await resolve(cwd);
+
+                    if (under !== undefined) {
+                        return under;
+                    }
+                } catch {
+                    // A resolver that throws leaves the folder to the others, or to itself.
+                }
+            }
+        }
+
+        return undefined;
+    }
+
     /** Runs one action of an installed folder. Throws `ActionNotFound` when either is missing. */
     async call(extension: string, action: string, call: ActionCall): Promise<unknown> {
         const actions = this.#actions.get(extension);
@@ -663,10 +718,14 @@ export class Extensions {
 
         this.#http.clear();
         this.#commits.clear();
+        this.#groups.clear();
         this.#lastViews.clear();
 
         for (const folder of [...this.#disposers.keys()]) {
-            await this.#release(folder);
+            await this.#release(folder, false);
+        }
+        for (const version of [...this.#draining]) {
+            await version.finish?.();
         }
     }
 
@@ -687,21 +746,24 @@ export class Extensions {
             }
             const loaded = this.#disposers.has(folder);
 
-            const attempt: Disposer[] = [];
+            const attempt = newVersion();
             const commits: CommitListener[] = [];
-            const providers: (() => void)[] = [];
+            const groups: FolderGroup[] = [];
+            const activations: (() => void)[] = [];
 
             try {
-                const built = await this.#build(folder, attempt, commits, providers);
+                const built = await this.#build(folder, attempt, commits, groups, activations);
 
                 if (built === "disabled") {
                     this.#drop(folder, "disabled");
                 } else if (built === undefined) {
                     // The module ran, so what it registered is live: it replaces the old version's.
                     this.#drop(folder, "installs nothing");
+                    for (const activate of activations) {
+                        activate();
+                    }
                 } else {
-                    this.#registry.install(built.extension);
-                    this.#installed.set(folder, built.extension);
+                    this.#install(folder, built.extension, activations);
                     this.#setOrDelete(this.#actions, folder, built.actions);
                     this.#setOrDelete(this.#http, folder, built.http);
                     this.#setOrDelete(this.#status, folder, built.status);
@@ -713,11 +775,17 @@ export class Extensions {
                     commits.length === 0 ? undefined : commits,
                 );
 
+                // Rows carry the answer, so they are read again when this folder had or has one.
+                if (this.#groups.has(folder) || groups.length > 0) {
+                    this.#sessionListChanged();
+                }
+                this.#setOrDelete(this.#groups, folder, groups.length === 0 ? undefined : groups);
+
                 for (const view of this.#lastViews.values()) {
                     this.#deliver(folder, commits, view);
                 }
 
-                await this.#swap(folder, attempt, providers);
+                await this.#swap(folder, attempt);
                 if (changed !== undefined && built !== "disabled") {
                     notices.push({
                         level: "success",
@@ -732,12 +800,12 @@ export class Extensions {
                         message: `Could not load extension “${folder}”: ${reasonOf(error)}${loaded ? ". Previous version is still active." : ""}`,
                     });
                 }
-                await this.#run(folder, attempt);
+                await this.#run(folder, attempt.disposers);
 
                 if (this.#disabled.has(folder)) {
                     this.#drop(folder, "disabled");
                     this.#commits.delete(folder);
-                    await this.#release(folder);
+                    await this.#release(folder, true);
                 }
             }
         }
@@ -746,7 +814,7 @@ export class Extensions {
             if (!present.has(folder)) {
                 this.#drop(folder, "removed");
                 this.#commits.delete(folder);
-                await this.#release(folder);
+                await this.#release(folder, true);
                 if (changed !== undefined) {
                     notices.push({ level: "success", message: `Extension “${folder}” removed` });
                 }
@@ -839,9 +907,10 @@ export class Extensions {
      */
     async #build(
         folder: string,
-        attempt: Disposer[],
+        attempt: Version,
         commits: CommitListener[],
-        providers: (() => void)[],
+        groups: FolderGroup[],
+        activations: (() => void)[],
     ): Promise<
         | {
               extension: Extension;
@@ -884,10 +953,19 @@ export class Extensions {
             dataDir: this.#dataDir,
             log: this.#log,
             onDispose: (dispose) => {
-                attempt.push(dispose);
+                attempt.disposers.push(dispose);
             },
             resolveModelAuth: this.#resolveModelAuth,
             contextWindow: this.#contextWindow,
+            toolOwner: (tool) => {
+                for (const [name, extension] of this.#installed) {
+                    if (extension.tools?.some((registered) => registered.name === tool)) {
+                        return name;
+                    }
+                }
+
+                return undefined;
+            },
             sessionRequest: (session) => this.#sessionRequest(session),
             sessionTitle: (session) => this.#sessionTitle(session),
             sessionName: (session) => this.#sessionName(session),
@@ -908,9 +986,15 @@ export class Extensions {
             notifySessionChanged: (session) => {
                 this.#sessionChanged(session);
             },
+            // The loader's own channel: an extension's notice reaches the browsers the same way a load does.
+            notify: (notice) => {
+                this.#notify(notice);
+            },
             wrapModelFetch: (wrap) => {
-                this.#fetchWrappers.add(wrap);
-                attempt.push(() => {
+                activations.push(() => {
+                    this.#fetchWrappers.add(wrap);
+                });
+                attempt.disposers.push(() => {
                     this.#fetchWrappers.delete(wrap);
                 });
             },
@@ -918,8 +1002,8 @@ export class Extensions {
                 let unregister: (() => void) | undefined;
                 let stopped = false;
 
-                // Registered on the swap, not here: a build that throws must leave the live one in place.
-                providers.push(() => {
+                // Registered on install, not here: a build that throws must leave the live one in place.
+                activations.push(() => {
                     if (!stopped) {
                         unregister = this.#registerModelProvider(provider);
                     }
@@ -931,18 +1015,23 @@ export class Extensions {
                     unregister = undefined;
                 };
 
-                attempt.push(stop);
+                attempt.disposers.push(stop);
 
                 return stop;
             },
             shapeModelRequests: (shape) => {
-                this.#shapers.add(shape);
-                attempt.push(() => {
+                activations.push(() => {
+                    this.#shapers.add(shape);
+                });
+                attempt.disposers.push(() => {
                     this.#shapers.delete(shape);
                 });
             },
             onCommit: (listener) => {
                 commits.push(listener);
+            },
+            folderGroup: (resolve) => {
+                groups.push(resolve);
             },
         };
         const result: unknown = await module.default(host);
@@ -968,12 +1057,28 @@ export class Extensions {
         if (module.http !== undefined && typeof http !== "function") {
             throw new Error("the http factory must return a function");
         }
+        const actions = actionsOf(
+            typeof module.actions === "function" ? module.actions(host) : module.actions,
+        );
+        // Hooks are not counted: a pause parks one on purpose and its disposer is what lets it go.
+        const tools = result.tools?.map((tool) => ({
+            ...tool,
+            execute: (...args: Parameters<typeof tool.execute>) =>
+                this.#track(attempt, () => tool.execute(...args)),
+        }));
+
         return {
-            extension: result,
-            http,
-            actions: actionsOf(
-                typeof module.actions === "function" ? module.actions(host) : module.actions,
-            ),
+            extension: tools === undefined ? result : { ...result, tools },
+            http: http === undefined ? undefined : (call) => this.#track(attempt, () => http(call)),
+            actions:
+                actions === undefined
+                    ? undefined
+                    : new Map(
+                          [...actions].map(([name, run]) => [
+                              name,
+                              (call) => this.#track(attempt, async () => await run(call)),
+                          ]),
+                      ),
             status: typeof module.status === "function" ? module.status : undefined,
         };
     }
@@ -1002,29 +1107,116 @@ export class Extensions {
         this.#log(`extensions: ${folder} ${why}`);
     }
 
-    /** Makes `next` the live disposers of the folder, registers its providers, then runs the ones it replaced. */
-    async #swap(
-        folder: string,
-        next: Disposer[],
-        providers: readonly (() => void)[] = [],
-    ): Promise<void> {
-        const old = this.#disposers.get(folder) ?? [];
+    /**
+     * Installs `extension` and, in the same tick, what its build registered (providers, request
+     * wrappers and shapers), so no request sees one without the other. A failure puts back what was
+     * installed before.
+     */
+    #install(folder: string, extension: Extension, activations: readonly (() => void)[]): void {
+        const taken = this.#collision(extension);
 
-        this.#disposers.set(folder, next);
-        for (const register of providers) {
-            register();
+        if (taken !== undefined) {
+            throw new Error(taken);
         }
-        this.#dropMarks(folder);
-        await this.#run(folder, old);
+
+        const previous = this.#installed.get(folder);
+
+        this.#registry.install(extension);
+        try {
+            for (const activate of activations) {
+                activate();
+            }
+        } catch (error) {
+            if (previous === undefined) {
+                this.#registry.uninstall(extension);
+            } else {
+                this.#registry.install(previous);
+            }
+            throw error;
+        }
+        this.#installed.set(folder, extension);
     }
 
-    /** Runs and forgets the live disposers of the folder. */
-    async #release(folder: string): Promise<void> {
-        const old = this.#disposers.get(folder) ?? [];
+    /** A tool or section of `extension` that another installed extension provides; `wraps` is the way to take one over. */
+    #collision(extension: Extension): string | undefined {
+        for (const other of this.#registry.snapshot().installed()) {
+            if (other.name === extension.name) {
+                continue;
+            }
+            const tool = extension.tools?.find(({ name }) =>
+                other.tools?.some((theirs) => theirs.name === name),
+            );
+
+            if (tool !== undefined) {
+                return `tool "${tool.name}" is already provided by "${other.name}"`;
+            }
+            const section = extension.sections?.find(({ key }) =>
+                other.sections?.some((theirs) => theirs.key === key),
+            );
+
+            if (section !== undefined) {
+                return `section "${section.key}" is already provided by "${other.name}"`;
+            }
+        }
+
+        return undefined;
+    }
+
+    /** Makes `next` the live disposers of the folder, then retires the one it replaced. */
+    async #swap(folder: string, next: Version): Promise<void> {
+        const old = this.#disposers.get(folder);
+
+        this.#disposers.set(folder, next);
+        this.#dropMarks(folder);
+        await this.#retire(folder, old, true);
+    }
+
+    /** Forgets the live version of the folder and runs its disposers, after its running calls when `drain`. */
+    async #release(folder: string, drain: boolean): Promise<void> {
+        const old = this.#disposers.get(folder);
 
         this.#disposers.delete(folder);
         this.#dropMarks(folder);
-        await this.#run(folder, old);
+        if (this.#groups.delete(folder)) {
+            this.#sessionListChanged();
+        }
+        await this.#retire(folder, old, drain);
+    }
+
+    /** Runs the disposers of a version now, or when its last running call ends if it has one and `drain`. */
+    async #retire(folder: string, version: Version | undefined, drain: boolean): Promise<void> {
+        if (version === undefined) {
+            return;
+        }
+
+        if (!drain || version.active === 0) {
+            await this.#run(folder, version.disposers);
+
+            return;
+        }
+
+        let cleanup: Promise<void> | undefined;
+
+        version.finish = () => {
+            cleanup ??= this.#run(folder, version.disposers).finally(() => {
+                this.#draining.delete(version);
+            });
+
+            return cleanup;
+        };
+        this.#draining.add(version);
+    }
+
+    async #track<T>(version: Version, call: () => T | Promise<T>): Promise<T> {
+        version.active += 1;
+        try {
+            return await call();
+        } finally {
+            version.active -= 1;
+            if (version.active === 0) {
+                void version.finish?.();
+            }
+        }
     }
 
     /** A version that goes away takes its marks with it; a session row must not keep saying "Paused". */

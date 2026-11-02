@@ -3,7 +3,9 @@ import {
     ArchiveRestore,
     ArrowLeft,
     ChevronDown,
+    ChevronRight,
     Folder,
+    GitFork,
     MoreHorizontal,
     PanelLeftClose,
     PanelLeftOpen,
@@ -14,18 +16,22 @@ import {
     X,
 } from "lucide-react";
 import {
+    Fragment,
     type PointerEvent as ReactPointerEvent,
     type ReactNode,
     memo,
     useCallback,
     useEffect,
     useLayoutEffect,
+    useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
 } from "react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
+import { DAY, MINUTE, ago } from "@/lib/time.ts";
 
 import type { SessionSummary } from "../../../shared/protocol.ts";
 import {
@@ -33,16 +39,22 @@ import {
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
-import { type FolderSessionMenuItem, useSessionMenu } from "../extensions.ts";
+import { type FolderSessionMenuItem, useSessionFilters, useSessionMenu } from "../extensions.ts";
 import { fuzzyMatch, segments } from "../lib/fuzzy.ts";
+import { isNarrow, watchNarrow } from "../lib/narrow.ts";
 import { isPlainClick, sessionHref } from "../lib/route.ts";
+import { cwdsOf, type FolderRow, folderRows, rowOf } from "../lib/session-folders.ts";
 import { holdingRow, sidebarSessions, workingChildren } from "../lib/session-nesting.ts";
 import { toast } from "../lib/toast.ts";
 import { useShellCommand } from "../sdk/commands.ts";
 import type { StatusProps } from "../sdk/types.ts";
-import { ago, DAY, folderName, MINUTE, StateMark } from "./session-parts.tsx";
+import { ItemBoundary } from "../ui/item-boundary.tsx";
+import { folderName, SessionMarks, StateMark } from "./session-parts.tsx";
 import { SidebarBottom } from "./sidebar-bottom.tsx";
 
 /** An item's label and icon, which a folder may read off the row: pause turns into resume. */
@@ -74,7 +86,7 @@ type Props = {
     current: number | null;
     /** The open session as extensions see it, for the area under the list. */
     session: StatusProps["session"];
-    /** The folder the list shows: the open session's, or the last one's on the home page. */
+    /** The folder the list follows until one is picked: the open session's, or the last one's on the home page. */
     folder: string | null;
     onHome: () => void;
     onArchive: (id: number, archived: boolean) => Promise<void>;
@@ -284,6 +296,7 @@ const SessionRow = memo(function SessionRow({
                         </span>
                     ))}
                 </span>
+                <SessionMarks session={session} />
                 <span
                     className={`session-time text-faint text-meta min-w-7 shrink-0 text-right ${FADE}`}
                 >
@@ -307,18 +320,36 @@ const SessionRow = memo(function SessionRow({
                         event.preventDefault();
                     }}
                 >
-                    {menu.map((item) => (
-                        <DropdownMenuItem
-                            key={item.id}
-                            disabled={running.has(runKey(item, session))}
-                            onSelect={() => {
-                                onRunItem(item, session);
-                            }}
-                        >
-                            {iconOf(item.icon, session)}
-                            {labelOf(item, session)}
-                        </DropdownMenuItem>
-                    ))}
+                    {menu.map((item) => {
+                        const { submenu: Submenu } = item;
+
+                        if (Submenu === undefined) {
+                            return (
+                                <DropdownMenuItem
+                                    key={item.id}
+                                    disabled={running.has(runKey(item, session))}
+                                    onSelect={() => {
+                                        onRunItem(item, session);
+                                    }}
+                                >
+                                    {iconOf(item.icon, session)}
+                                    {labelOf(item, session)}
+                                </DropdownMenuItem>
+                            );
+                        }
+
+                        return (
+                            <DropdownMenuSub key={item.id}>
+                                <DropdownMenuSubTrigger>
+                                    {iconOf(item.icon, session)}
+                                    {labelOf(item, session)}
+                                </DropdownMenuSubTrigger>
+                                <DropdownMenuSubContent>
+                                    <Submenu session={session} />
+                                </DropdownMenuSubContent>
+                            </DropdownMenuSub>
+                        );
+                    })}
                     {menu.length === 0 ? null : <DropdownMenuSeparator />}
                     <DropdownMenuItem
                         onSelect={() => {
@@ -355,7 +386,7 @@ export const Sessions = memo(function Sessions({
     sessions,
     current,
     session: activeSession,
-    folder,
+    folder: openFolder,
     onHome,
     onSelect,
     onArchive,
@@ -369,7 +400,15 @@ export const Sessions = memo(function Sessions({
     const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
     const [archived, setArchived] = useState(false);
     const [all, setAll] = useState(true);
+    // What each filter extension keeps, by id; a filter that goes away takes its entry with it.
+    const [kept, setKept] = useState<
+        Readonly<Record<string, ((session: SessionSummary) => boolean) | undefined>>
+    >({});
+    // A folder picked by hand holds until "All": opening a session in a worktree does not move the list.
+    const [chosenCwd, setChosenCwd] = useState<string | null>(null);
     const [scopeOpen, setScopeOpen] = useState(false);
+    const [expanded, setExpanded] = useState<string | null>(null);
+    const narrow = useSyncExternalStore(watchNarrow, isNarrow);
     const chosen = useRef<HTMLDivElement | null>(null);
 
     useShellCommand("folder.pick", () => {
@@ -418,9 +457,29 @@ export const Sessions = memo(function Sessions({
     const [pending, setPending] = useState(false);
     const [deleting, setDeleting] = useState<SessionSummary | null>(null);
     const menu = useSessionMenu();
+    const filters = useSessionFilters();
+    const setters = useMemo(() => {
+        const made = new Map<
+            string,
+            (match: ((session: SessionSummary) => boolean) | null) => void
+        >();
+
+        for (const { id } of filters) {
+            made.set(id, (match) => {
+                setKept((held) => ({ ...held, [id]: match ?? undefined }));
+            });
+        }
+
+        return made;
+    }, [filters]);
     const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
     const runMenuItem = useCallback(
         (item: FolderSessionMenuItem, session: SessionSummary): void => {
+            const run = item.run;
+            if (run === undefined) {
+                return;
+            }
+
             const key = runKey(item, session);
             const markRunning = (on: boolean): void => {
                 setRunning((keys) => {
@@ -436,7 +495,7 @@ export const Sessions = memo(function Sessions({
             };
 
             markRunning(true);
-            toast.promise(item.run(session.id), {
+            toast.promise(run(session.id), {
                 loading: busyLabel(`${labelOf(item, session)}…`),
                 error: (error: unknown) =>
                     error instanceof Error ? error.message : "Could not finish the action.",
@@ -571,34 +630,168 @@ export const Sessions = memo(function Sessions({
 
     // Checked against the full list, before the folder, archive and search filters below.
     const topLevel = sidebarSessions(sessions);
+    const folder = chosenCwd ?? openFolder;
     const holding = holdingRow(current, sessions);
-    const folders = new Map<string, number>();
-    const lastUse = new Map<string, number>();
-
-    for (const session of topLevel) {
-        if (session.cwd !== null) {
-            folders.set(session.cwd, (folders.get(session.cwd) ?? 0) + 1);
-            lastUse.set(
-                session.cwd,
-                Math.max(lastUse.get(session.cwd) ?? 0, session.activeAt ?? 0),
-            );
-        }
-    }
-
-    // The folder worked in last first; the path breaks ties, so equal times do not swap rows.
-    const ordered = [...folders].toSorted(
-        ([left], [right]) =>
-            (lastUse.get(right) ?? 0) - (lastUse.get(left) ?? 0) || left.localeCompare(right),
-    );
+    const folders = folderRows(topLevel);
 
     const newest = (rows: SessionSummary[]): SessionSummary[] =>
         rows.toSorted((left, right) => (right.activeAt ?? 0) - (left.activeAt ?? 0));
-    const latest = (cwd: string | null): SessionSummary[] =>
-        newest(topLevel.filter((session) => session.cwd === cwd));
-    const scope = all ? "All" : folderName(folder);
+    const latest = (cwds: readonly string[]): SessionSummary[] =>
+        newest(topLevel.filter((session) => session.cwd !== null && cwds.includes(session.cwd)));
+    // A folder with worktrees shows theirs too; a worktree shows only its own.
+    const picked = rowOf(folders, folder);
+    const scopeCwds = picked === undefined ? (folder === null ? [] : [folder]) : cwdsOf(picked);
+    const scope = all
+        ? "All"
+        : picked !== undefined && picked.under !== null
+          ? `${folderName(picked.under)} / ${folderName(folder)}`
+          : folderName(folder);
 
-    const matches = (all ? newest(topLevel) : latest(folder))
+    // Which kind of pointer chose, so a phone's first tap can open the worktrees instead of choosing.
+    const pointer = useRef("mouse");
+    const holds = (row: FolderRow, cwd: string | null): boolean =>
+        cwd !== null && (row.cwd === cwd || row.worktrees.some((child) => holds(child, cwd)));
+    const pickFolder = (cwd: string): void => {
+        setAll(false);
+        setChosenCwd(cwd);
+
+        const [first] = latest([cwd]);
+
+        if (first !== undefined) {
+            onFolder(first.id);
+        }
+
+        setScopeOpen(false);
+    };
+    // A folder with worktrees opens them; the row itself chooses the folder, hover and → open the list.
+    // A phone has no room beside a row, so there the worktrees come out under it instead.
+    const folderRow = (row: FolderRow, nested: boolean): ReactNode => {
+        const inside = !all && holds(row, folder);
+        const name = (
+            <span className="text-meta text-ink min-w-0 flex-1 truncate font-mono">
+                {folderName(row.cwd)}
+            </span>
+        );
+        const icon = nested ? (
+            <GitFork className="text-faint shrink-0" />
+        ) : (
+            <Folder className="text-faint shrink-0" />
+        );
+        const look = inside ? "bg-raised" : "data-[highlighted]:bg-raised/50";
+        const ref = !all && !nested && inside ? chosen : undefined;
+
+        if (row.worktrees.length === 0) {
+            return (
+                <DropdownMenuItem
+                    key={row.cwd}
+                    title={row.cwd}
+                    onSelect={() => {
+                        pickFolder(row.cwd);
+                    }}
+                    ref={ref}
+                    className={look}
+                >
+                    {icon}
+                    {name}
+                    <span className="text-faint text-meta">{row.count}</span>
+                </DropdownMenuItem>
+            );
+        }
+
+        if (narrow) {
+            const open = expanded === row.cwd;
+
+            return (
+                <Fragment key={row.cwd}>
+                    <DropdownMenuItem
+                        title={row.cwd}
+                        aria-expanded={open}
+                        onSelect={(event) => {
+                            // The first click brings the worktrees out; the second one chooses the folder.
+                            if (open) {
+                                pickFolder(row.cwd);
+
+                                return;
+                            }
+
+                            event.preventDefault();
+                            setExpanded(row.cwd);
+                        }}
+                        ref={ref}
+                        className={look}
+                    >
+                        {icon}
+                        {name}
+                        <span className="text-faint text-meta">{row.count}</span>
+                        <ChevronDown
+                            className={`text-faint shrink-0 transition-transform ${
+                                open ? "rotate-180" : ""
+                            }`}
+                        />
+                    </DropdownMenuItem>
+                    {open ? (
+                        <div className="border-edge-soft ml-3 border-l pl-1">
+                            {row.worktrees.map((worktree) => folderRow(worktree, true))}
+                        </div>
+                    ) : null}
+                </Fragment>
+            );
+        }
+
+        return (
+            <DropdownMenuSub key={row.cwd}>
+                <DropdownMenuSubTrigger
+                    title={row.cwd}
+                    ref={ref}
+                    className={look}
+                    onPointerDown={(event) => {
+                        pointer.current = event.pointerType;
+                    }}
+                    onClick={(event) => {
+                        if (!isPlainClick(event)) {
+                            return;
+                        }
+
+                        // No hover on a phone: the first tap opens the worktrees, the next one chooses.
+                        if (
+                            pointer.current !== "mouse" &&
+                            event.currentTarget.dataset["state"] !== "open"
+                        ) {
+                            return;
+                        }
+
+                        // Without preventDefault Radix opens the submenu instead of choosing the folder.
+                        event.preventDefault();
+                        pickFolder(row.cwd);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter" && event.target === event.currentTarget) {
+                            event.preventDefault();
+                            pickFolder(row.cwd);
+                        }
+                    }}
+                >
+                    {icon}
+                    {name}
+                    <span className="text-faint text-meta">{row.count}</span>
+                    <ChevronRight className="text-faint shrink-0" />
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-48">
+                    {row.worktrees.map((worktree) => folderRow(worktree, true))}
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
+        );
+    };
+
+    const keptBy = filters.flatMap(({ id }) => {
+        const match = kept[id];
+
+        return match === undefined ? [] : [match];
+    });
+
+    const matches = (all ? newest(topLevel) : latest(scopeCwds))
         .filter((session) => session.archived === archived)
+        .filter((session) => keptBy.every((match) => match(session)))
         .flatMap((session) => {
             const match = fuzzyMatch(session.title ?? "New session", query);
 
@@ -706,11 +899,21 @@ export const Sessions = memo(function Sessions({
                 </header>
 
                 <div className={`border-edge-soft border-b ${FADE} ${FOLD}`}>
-                    <DropdownMenu modal={false} open={scopeOpen} onOpenChange={setScopeOpen}>
+                    <DropdownMenu
+                        modal={false}
+                        open={scopeOpen}
+                        onOpenChange={(next) => {
+                            setScopeOpen(next);
+
+                            if (!next) {
+                                setExpanded(null);
+                            }
+                        }}
+                    >
                         <DropdownMenuTrigger asChild>
                             <button
                                 type="button"
-                                className="hover:bg-raised flex w-full items-center gap-1.5 px-3 py-2"
+                                className="hover:bg-raised focus-visible:outline-accent flex w-full items-center gap-1.5 px-3 py-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid"
                             >
                                 <Folder className="text-faint size-3 shrink-0" />
                                 <span className="text-meta text-muted min-w-0 flex-1 truncate text-left font-mono">
@@ -727,6 +930,7 @@ export const Sessions = memo(function Sessions({
                                 <DropdownMenuItem
                                     onSelect={() => {
                                         setAll(true);
+                                        setChosenCwd(null);
                                     }}
                                     ref={all ? chosen : undefined}
                                     className={
@@ -738,36 +942,29 @@ export const Sessions = memo(function Sessions({
                                     </span>
                                     <span className="text-faint text-meta">{topLevel.length}</span>
                                 </DropdownMenuItem>
-                                {ordered.map(([cwd, count]) => (
-                                    <DropdownMenuItem
-                                        key={cwd}
-                                        title={cwd}
-                                        onSelect={() => {
-                                            setAll(false);
-
-                                            const [first] = latest(cwd);
-
-                                            if (first !== undefined) {
-                                                onFolder(first.id);
-                                            }
-                                        }}
-                                        ref={!all && cwd === folder ? chosen : undefined}
-                                        className={
-                                            !all && cwd === folder
-                                                ? "bg-raised"
-                                                : "data-[highlighted]:bg-raised/50"
-                                        }
-                                    >
-                                        <span className="text-meta text-ink min-w-0 flex-1 truncate font-mono">
-                                            {folderName(cwd)}
-                                        </span>
-                                        <span className="text-faint text-meta">{count}</span>
-                                    </DropdownMenuItem>
-                                ))}
+                                {folders.map((row) => folderRow(row, false))}
                             </ScrollArea>
                         </DropdownMenuContent>
                     </DropdownMenu>
                 </div>
+
+                {filters.length === 0 ? null : (
+                    <div className="border-edge-soft border-b">
+                        {filters.map((item) => {
+                            const setMatch = setters.get(item.id);
+                            const Filter = item.component;
+
+                            return setMatch === undefined ? null : (
+                                <ItemBoundary
+                                    key={`${item.folder}:${item.id}`}
+                                    name={`${item.folder}:${item.id}`}
+                                >
+                                    <Filter setMatch={setMatch} />
+                                </ItemBoundary>
+                            );
+                        })}
+                    </div>
+                )}
 
                 <div className={`flex items-stretch gap-1 px-3 pt-3 ${FADE} ${FOLD}`}>
                     <div className="relative min-w-0 flex-1">
@@ -797,6 +994,8 @@ export const Sessions = memo(function Sessions({
                                 onKeyDown={(event) => {
                                     if (event.key === "Escape") {
                                         event.preventDefault();
+                                        // The key is this field's: it must not also leave the panel's full screen.
+                                        event.stopPropagation();
                                         stopSearch();
                                     }
                                 }}
@@ -954,6 +1153,8 @@ export const Sessions = memo(function Sessions({
                         }}
                         onKeyDown={(event) => {
                             if (event.key === "Escape") {
+                                // The key is this field's: it must not also leave the panel's full screen.
+                                event.stopPropagation();
                                 setRenaming(null);
                             }
                         }}

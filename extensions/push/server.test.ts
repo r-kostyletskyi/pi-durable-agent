@@ -396,7 +396,10 @@ void describe("push", () => {
                 setSessionTitle: () => Promise.resolve(),
                 readDoc: (doc) => Promise.resolve(doc.definition.initial()),
                 setSessionMark: () => undefined,
+                toolOwner: () => undefined,
+                folderGroup: () => undefined,
                 notifySessionChanged: () => undefined,
+                notify: () => undefined,
             };
             const sends: string[] = [];
 

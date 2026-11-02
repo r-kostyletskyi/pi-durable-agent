@@ -1,4 +1,4 @@
-import { PanelLeft, Plus, Settings as SettingsIcon } from "lucide-react";
+import { PanelLeft, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -6,14 +6,14 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import type { SessionSummary } from "../../../shared/protocol.ts";
 import { isPlainClick, sessionHref } from "../lib/route.ts";
 import { sidebarSessions } from "../lib/session-nesting.ts";
-import { MINUTE, SessionRowContent } from "./session-parts.tsx";
+import { MINUTE } from "../lib/time.ts";
+import { SessionMarks, SessionRowContent } from "./session-parts.tsx";
 
 type Props = {
     sessions: SessionSummary[];
     onOpen: (id: number) => void;
     onNew: () => void;
     onSessions: () => void;
-    onSettings: () => void;
 };
 
 /** The rest of the history is the sidebar's, folder by folder. */
@@ -44,13 +44,17 @@ function Row({
             }}
             className="rounded-control hover:bg-raised/50 flex items-center gap-3 px-2 py-2"
         >
-            <SessionRowContent session={session} now={now} />
+            <SessionRowContent
+                session={session}
+                now={now}
+                trailing={<SessionMarks session={session} />}
+            />
         </a>
     );
 }
 
 /** Every folder's sessions on one page: what is working, what finished unseen, what was recent. */
-export function Home({ sessions, onOpen, onNew, onSessions, onSettings }: Props) {
+export function Home({ sessions, onOpen, onNew, onSessions }: Props) {
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -97,14 +101,6 @@ export function Home({ sessions, onOpen, onNew, onSessions, onSettings }: Props)
                     >
                         <Plus className="size-3.5" />
                         New session
-                    </button>
-                    <button
-                        type="button"
-                        title="Settings"
-                        onClick={onSettings}
-                        className="rounded-control text-muted hover:bg-raised hover:text-ink flex size-6 items-center justify-center"
-                    >
-                        <SettingsIcon className="size-4" />
                     </button>
                 </div>
             </header>

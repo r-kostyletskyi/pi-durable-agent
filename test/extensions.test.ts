@@ -5,12 +5,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setTimeout } from "node:timers/promises";
 
-import { createRegistry } from "@earendil-works/pi-durable";
+import { createRegistry, type Registry } from "@earendil-works/pi-durable";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 
 import { ActionError, ActionNotFound, Extensions, parseActionBody } from "../server/extensions.ts";
 import type { ExtensionNotice } from "../shared/protocol.ts";
 
 const CALLS = "__extensionTestCalls";
+const OWNER = "__extensionTestToolOwner";
+const GATE = "__extensionTestGate";
+const ACTION_GATE = "__extensionTestActionGate";
+const DISPOSE_GATE = "__extensionTestDisposeGate";
 
 function calls(): string[] {
     const value: unknown = Reflect.get(globalThis, CALLS);
@@ -20,6 +25,15 @@ function calls(): string[] {
     }
 
     return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+/** What the `beta` folder's `toolOwner` answers now, for whatever the loader has installed at that moment. */
+function ownerOf(tool: string): unknown {
+    const lookup: unknown = Reflect.get(globalThis, OWNER);
+
+    assert.ok(lookup instanceof Function);
+
+    return Reflect.apply(lookup, undefined, [tool]);
 }
 
 /** A server.ts that registers one disposer per entry of `tags`, each recording `tag`. */
@@ -48,6 +62,7 @@ void describe("Extensions disposers", () => {
     let logs: string[];
     let notices: ExtensionNotice[];
     let extensions: Extensions;
+    let registry: Registry;
 
     async function write(folder: string, text: string): Promise<void> {
         await mkdir(join(dir, folder), { recursive: true });
@@ -145,11 +160,12 @@ void describe("Extensions disposers", () => {
         notices = [];
         await mkdir(dir);
         Reflect.set(globalThis, CALLS, []);
+        registry = createRegistry();
         extensions = new Extensions({
             notify: (notice) => {
                 notices.push(notice);
             },
-            registry: createRegistry(),
+            registry,
             dir,
             cwd: root,
             dataDir: root,
@@ -199,6 +215,28 @@ void describe("Extensions disposers", () => {
         assert.equal(notices.length, count);
         return notices[count - 1];
     }
+
+    void it("carries an extension's own notice to the same channel a load reports on", async () => {
+        await write(
+            "alpha",
+            `export default function (host) {
+                host.notify({ level: "error", message: "Fix the bug", session: 4, description: "Bash timed out after 1 min" });
+                host.notify({ level: "success", message: "Nothing to see" });
+                return { name: host.name };
+            }`,
+        );
+        await extensions.load();
+
+        assert.deepEqual(notices, [
+            {
+                level: "error",
+                message: "Fix the bug",
+                session: 4,
+                description: "Bash timed out after 1 min",
+            },
+            { level: "success", message: "Nothing to see" },
+        ]);
+    });
 
     void it("watches only the changed folder and reports reload, failure, recovery and removal", async () => {
         await write("alpha", source({ tags: ["alpha-v1"] }));
@@ -332,6 +370,188 @@ void describe("Extensions disposers", () => {
 
         assert.deepEqual(calls(), ["v1"]);
         assert.deepEqual(extensions.names, []);
+    });
+
+    /** A version whose tool waits on the gate and its action on the action gate, then answer with `tag`; it records its disposal. */
+    const gated = (tag: string): string => `
+export default function (host) {
+    host.onDispose(() => { globalThis.${CALLS}.push("dispose-${tag}"); });
+    return {
+        name: host.name,
+        tools: [{
+            name: "slow",
+            description: "waits",
+            parameters: { type: "object", properties: {} },
+            execute: async () => { await globalThis.${GATE}; return { output: "${tag}" }; },
+        }],
+    };
+}
+export const actions = { slow: async () => { await globalThis.${ACTION_GATE}; return "${tag}"; } };`;
+
+    /** Starts the installed `slow` tool the way the harness does: the object is resolved once, then awaited. */
+    function startSlowTool(): Promise<unknown> {
+        const tool = registry
+            .snapshot()
+            .tools()
+            .find((entry) => entry.tool.name === "slow")?.tool;
+
+        if (tool === undefined) {
+            throw new Error("the slow tool is not installed");
+        }
+        const execute: unknown = Reflect.get(tool, "execute");
+
+        if (typeof execute !== "function") {
+            throw new Error("the slow tool has no execute");
+        }
+
+        return Promise.resolve(Reflect.apply(execute, tool, [{}, {}, {}]));
+    }
+
+    function openGate(key = GATE): () => void {
+        let release = (): void => undefined;
+
+        Reflect.set(
+            globalThis,
+            key,
+            new Promise<void>((resolve) => {
+                release = resolve;
+            }),
+        );
+
+        return release;
+    }
+
+    void it("lets a running tool call finish on the old version before its disposer runs", async () => {
+        const release = openGate();
+
+        await write("alpha", gated("v1"));
+        await extensions.load();
+        const running = startSlowTool();
+
+        await write("alpha", gated("v2"));
+        await extensions.load();
+
+        assert.deepEqual(calls(), []);
+        release();
+        assert.deepEqual(await running, { output: "v1" });
+        await setTimeout(0);
+        assert.deepEqual(calls(), ["dispose-v1"]);
+
+        await extensions.dispose();
+        assert.deepEqual(calls(), ["dispose-v1", "dispose-v2"]);
+    });
+
+    void it("lets a running tool call finish before the disposer of a removed folder runs", async () => {
+        const release = openGate();
+
+        await write("alpha", gated("v1"));
+        await extensions.load();
+        const running = startSlowTool();
+
+        await rm(join(dir, "alpha"), { recursive: true });
+        await extensions.load();
+
+        assert.deepEqual(calls(), []);
+        release();
+        assert.deepEqual(await running, { output: "v1" });
+        await setTimeout(0);
+        assert.deepEqual(calls(), ["dispose-v1"]);
+    });
+
+    void it("waits for the last of several running calls, and for a running action", async () => {
+        await write("alpha", gated("v1"));
+        await extensions.load();
+        const releaseFirst = openGate();
+        const first = startSlowTool();
+        const releaseSecond = openGate();
+        const second = startSlowTool();
+        const releaseAction = openGate(ACTION_GATE);
+        const action = extensions.call("alpha", "slow", { args: undefined, session: null });
+
+        await write("alpha", gated("v2"));
+        await extensions.load();
+        assert.deepEqual(calls(), []);
+
+        releaseFirst();
+        await first;
+        await setTimeout(0);
+        assert.deepEqual(calls(), []);
+
+        releaseSecond();
+        await second;
+        await setTimeout(0);
+        assert.deepEqual(calls(), []);
+
+        releaseAction();
+        assert.equal(await action, "v1");
+        await setTimeout(0);
+        assert.deepEqual(calls(), ["dispose-v1"]);
+    });
+
+    void it("a stop waits for the disposers of a version that finished its last call a moment ago", async () => {
+        const release = openGate();
+        const releaseDisposer = openGate(DISPOSE_GATE);
+
+        await write(
+            "alpha",
+            `
+export default function (host) {
+    host.onDispose(async () => {
+        globalThis.${CALLS}.push("first-start");
+        await globalThis.${DISPOSE_GATE};
+        globalThis.${CALLS}.push("first");
+    });
+    host.onDispose(() => { globalThis.${CALLS}.push("second"); });
+    return {
+        name: host.name,
+        tools: [{
+            name: "slow",
+            description: "waits",
+            parameters: { type: "object", properties: {} },
+            execute: async () => { await globalThis.${GATE}; return { output: "v1" }; },
+        }],
+    };
+}`,
+        );
+        await extensions.load();
+        const running = startSlowTool();
+
+        await write("alpha", gated("v2"));
+        await extensions.load();
+        release();
+        await running;
+        await setTimeout(0);
+        assert.deepEqual(calls(), ["first-start"]);
+
+        let stopped = false;
+        const stopping = (async () => {
+            await extensions.dispose();
+            stopped = true;
+        })();
+
+        await setTimeout(50);
+        assert.equal(stopped, false);
+        releaseDisposer();
+        await stopping;
+        assert.deepEqual(
+            calls().filter((entry) => entry !== "dispose-v2"),
+            ["first-start", "first", "second"],
+        );
+    });
+
+    void it("a server stop does not wait for running calls", async () => {
+        const release = openGate();
+
+        await write("alpha", gated("v1"));
+        await extensions.load();
+        const running = startSlowTool();
+
+        await extensions.dispose();
+
+        assert.deepEqual(calls(), ["dispose-v1"]);
+        release();
+        await running;
+        assert.deepEqual(calls(), ["dispose-v1"]);
     });
 
     void it("drops the old version when the new one installs nothing, and keeps the new disposers", async () => {
@@ -896,5 +1116,243 @@ export const status = () => ({ text: "v${value}" });`;
         await new Promise((done) => setImmediate(done));
 
         assert.deepEqual(calls(), ["a1:1", "a1:2", "a2:1", "a2:2"]);
+    });
+
+    void it("answers the folder a resolver puts a folder under, skipping one that throws", async () => {
+        const resolving = (body: string): string =>
+            `export default function (host) { host.folderGroup(async (cwd) => { ${body} }); return { name: host.name }; }`;
+
+        await write("alpha", resolving('throw new Error("secret");'));
+        await write("beta", resolving('return cwd === "/work/side" ? "/work" : undefined;'));
+        await extensions.load();
+
+        assert.equal(await extensions.groupOf("/work/side"), "/work");
+        assert.equal(await extensions.groupOf("/work"), undefined);
+
+        await rm(join(dir, "beta"), { recursive: true });
+        await extensions.load();
+
+        assert.equal(await extensions.groupOf("/work/side"), undefined);
+    });
+
+    void it("follows a reload: the new version's answer replaces the old one", async () => {
+        const resolving = (under: string): string =>
+            `export default function (host) { host.folderGroup(async () => ${JSON.stringify(under)}); return { name: host.name }; }`;
+
+        await write("alpha", resolving("/one"));
+        await extensions.load();
+        await write("alpha", resolving("/two"));
+        await extensions.load();
+
+        assert.equal(await extensions.groupOf("/x"), "/two");
+
+        await extensions.setEnabled("alpha", false);
+
+        assert.equal(await extensions.groupOf("/x"), undefined);
+    });
+
+    /** Awaits `work` for at most `ms`, so a regression fails an assertion instead of hanging the run. */
+    async function bounded(work: Promise<unknown>, ms = 5000): Promise<void> {
+        const outcome = await Promise.race([work.then(() => "done"), setTimeout(ms, "timeout")]);
+
+        assert.equal(outcome, "done");
+    }
+
+    void it("publishes request wrappers and shapers only once the version is installed", async () => {
+        const release = openGate();
+        const model = { provider: "test" };
+
+        await write(
+            "alpha",
+            `export default async function (host) {
+    host.wrapModelFetch((next) => next);
+    host.shapeModelRequests(() => "shaped");
+    await globalThis.${GATE};
+    return { name: "other" };
+}`,
+        );
+
+        let loading: Promise<void> | undefined;
+
+        try {
+            loading = extensions.load();
+            await setTimeout(50);
+
+            assert.equal(extensions.fetchWrappers.length, 0);
+            assert.equal(extensions.requestShapers.length, 0);
+        } finally {
+            release();
+            await bounded(loading ?? Promise.resolve());
+        }
+
+        assert.equal(extensions.failed[0]?.folder, "alpha");
+        assert.equal(extensions.fetchWrappers.length, 0);
+        assert.equal(extensions.requestShapers.length, 0);
+        assert.equal(extensions.requestShapers[0]?.({}, model), undefined);
+    });
+
+    void it("keeps the previous version's tools and actions when a provider registration throws", async () => {
+        const own = createRegistry();
+        const versioned = new Extensions({
+            notify: (notice) => {
+                notices.push(notice);
+            },
+            registry: own,
+            dir,
+            cwd: root,
+            dataDir: root,
+            log: () => undefined,
+            registerModelProvider: (provider) => {
+                if (provider.id === "") {
+                    throw new Error("Provider id must not be empty.");
+                }
+
+                return () => undefined;
+            },
+        });
+        const version = (tag: string, provider: string): string => `export default function (host) {
+    host.wrapModelFetch((next) => next);
+    host.registerModelProvider({ id: ${JSON.stringify(provider)} });
+    return {
+        name: host.name,
+        tools: [{ name: "tag", description: "d", parameters: { type: "object", properties: {} }, execute: async () => ({ output: "${tag}" }) }],
+    };
+}
+export const actions = { tag: () => "${tag}" };`;
+
+        try {
+            await write("alpha", version("v1", "p"));
+            await versioned.load(new Set(["alpha"]));
+            const wrappers = versioned.fetchWrappers;
+
+            await write("alpha", version("v2", ""));
+            await versioned.load(new Set(["alpha"]));
+
+            assert.deepEqual(versioned.failed, [
+                { folder: "alpha", reason: "Provider id must not be empty." },
+            ]);
+            assert.deepEqual(
+                notices.filter(({ level }) => level === "error"),
+                [
+                    {
+                        level: "error",
+                        message:
+                            "Could not load extension “alpha”: Provider id must not be empty.. Previous version is still active.",
+                    },
+                ],
+            );
+            assert.deepEqual(versioned.fetchWrappers, wrappers);
+            assert.equal(
+                await versioned.call("alpha", "tag", { args: undefined, session: null }),
+                "v1",
+            );
+
+            const tool = own
+                .snapshot()
+                .tools()
+                .find((entry) => entry.tool.name === "tag")?.tool;
+            const execute: unknown = tool === undefined ? undefined : Reflect.get(tool, "execute");
+
+            assert.ok(typeof execute === "function");
+            assert.deepEqual(await Reflect.apply(execute, tool, [{}, {}, {}]), { output: "v1" });
+        } finally {
+            await versioned.dispose();
+        }
+    });
+
+    /** A server.ts whose extension provides the given tools and prompt sections, and wraps the given tool names. */
+    const providing = (options: { tools?: string[]; sections?: string[]; wraps?: string[] }) =>
+        `export default function (host) {
+    return {
+        name: host.name,
+        tools: [${(options.tools ?? [])
+            .map(
+                (name) =>
+                    `{ name: ${JSON.stringify(name)}, description: "d", parameters: { type: "object", properties: {} }, execute: async () => ({ output: host.name }) }`,
+            )
+            .join(", ")}],
+        sections: [${(options.sections ?? [])
+            .map((key) => `{ key: ${JSON.stringify(key)}, render: () => host.name }`)
+            .join(", ")}],
+        wraps: [${(options.wraps ?? [])
+            .map((name) => `{ tool: ${JSON.stringify(name)}, wrap: (tool) => tool }`)
+            .join(", ")}],
+    };
+}`;
+
+    void it("rejects a tool or section another installed extension already provides", async () => {
+        registry.install(CodingTools);
+        await write("alpha", providing({ tools: ["alpha-tool"], sections: ["rules"] }));
+        await write("beta", providing({ tools: ["bash"] }));
+        await write("gamma", providing({ sections: ["rules"] }));
+        await extensions.load();
+
+        assert.deepEqual(extensions.names, ["alpha"]);
+        assert.deepEqual(extensions.failed, [
+            { folder: "beta", reason: 'tool "bash" is already provided by "coding-tools"' },
+            { folder: "gamma", reason: 'section "rules" is already provided by "alpha"' },
+        ]);
+        assert.deepEqual(
+            registry
+                .snapshot()
+                .tools()
+                .filter((entry) => entry.tool.name === "bash")
+                .map((entry) => entry.extension.name),
+            ["coding-tools"],
+        );
+    });
+
+    void it("keeps the previous version when a reload takes another extension's tool", async () => {
+        await write("alpha", providing({ tools: ["alpha-tool"] }));
+        await write("beta", providing({ tools: ["beta-tool"] }));
+        await extensions.load();
+
+        await write("beta", providing({ tools: ["beta-tool", "alpha-tool"] }));
+        await extensions.load(new Set(["beta"]));
+
+        assert.deepEqual(extensions.names, ["alpha", "beta"]);
+        assert.deepEqual(
+            registry
+                .snapshot()
+                .extension("beta")
+                ?.tools?.map((tool) => tool.name),
+            ["beta-tool"],
+        );
+        assert.deepEqual(notices, [
+            {
+                level: "error",
+                message:
+                    'Could not load extension “beta”: tool "alpha-tool" is already provided by "alpha". Previous version is still active.',
+            },
+        ]);
+    });
+
+    void it("lets an extension reload its own tools and wrap another's", async () => {
+        await write("alpha", providing({ tools: ["alpha-tool"], sections: ["rules"] }));
+        await extensions.load();
+        await write("alpha", providing({ tools: ["alpha-tool"], sections: ["rules"] }));
+        await write("beta", providing({ wraps: ["alpha-tool"] }));
+        await extensions.load();
+
+        assert.deepEqual(extensions.failed, []);
+        assert.deepEqual(extensions.names, ["alpha", "beta"]);
+    });
+
+    void it("says which installed extension installed a tool, and nothing for a core or unknown one", async () => {
+        registry.install(CodingTools);
+        await write("alpha", providing({ tools: ["alpha-tool", "alpha-second"] }));
+        await write(
+            "beta",
+            `export default function (host) {
+                globalThis.${OWNER} = (tool) => host.toolOwner(tool);
+                return { name: host.name };
+            }`,
+        );
+        await extensions.load();
+
+        assert.equal(ownerOf("alpha-tool"), "alpha");
+        assert.equal(ownerOf("alpha-second"), "alpha");
+        assert.equal(ownerOf("bash"), undefined);
+        assert.equal(ownerOf("nobody-tool"), undefined);
     });
 });

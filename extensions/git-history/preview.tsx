@@ -9,7 +9,16 @@ import {
 } from "@pierre/diffs";
 import { CodeView, type CodeViewDiffItem, type CodeViewHandle } from "@pierre/diffs/react";
 import { ChevronRight } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+    type ReactNode,
+    type RefObject,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "@/lib/utils";
@@ -233,7 +242,25 @@ function WithoutDiff({ files }: { files: ChangedFile[] }) {
     );
 }
 
-export function PatchPreview({ data }: { data: Changes }) {
+/** The page's one scroll while the diff is not drawn yet, or cannot be: the same header, then a note. */
+function PendingPane({ header, children }: { header: ReactNode; children: ReactNode }) {
+    return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex flex-col gap-3 px-3 py-3">{header}</div>
+            {children}
+        </div>
+    );
+}
+
+export function PatchPreview({
+    data,
+    header,
+    viewRef,
+}: {
+    data: Changes;
+    header: ReactNode;
+    viewRef: RefObject<CodeViewHandle<undefined, undefined> | null>;
+}) {
     const style = useSyncExternalStore(subscribeDiffStyle, diffStyle);
     const [parsed, setParsed] = useState<{
         files: FileDiffMetadata[];
@@ -244,7 +271,6 @@ export function PatchPreview({ data }: { data: Changes }) {
     });
     const [folded, setFolded] = useState<Record<string, boolean>>({});
     const [versions, setVersions] = useState<Record<string, number>>({});
-    const view = useRef<CodeViewHandle<undefined, undefined> | null>(null);
     useEffect(() => {
         let alive = true;
         warmPreview(data.patch).then(
@@ -267,9 +293,11 @@ export function PatchPreview({ data }: { data: Changes }) {
     }, [data.patch]);
     // An item mid-fold is not listening: a second click would animate from a height nobody shows.
     const folding = useRef(new Set<string>());
+    // The way to stop the fold a file is in, so a pick in the tree can take that file as it is.
+    const settling = useRef(new Map<string, () => void>());
     const toggle = useCallback(
-        (id: string, header?: HTMLElement) => {
-            const fold = header === undefined ? undefined : foldOf(header);
+        (id: string, element?: HTMLElement) => {
+            const fold = element === undefined ? undefined : foldOf(element);
             const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             const commit = (): void => {
                 setFolded((old) => ({ ...old, [id]: old[id] !== true }));
@@ -318,7 +346,9 @@ export function PatchPreview({ data }: { data: Changes }) {
                 });
                 fold.box.style.overflow = "";
                 folding.current.delete(id);
+                settling.current.delete(id);
             };
+            settling.current.set(id, settle);
             const [box] = animations;
             box.onfinish = (): void => {
                 if (!opening) {
@@ -331,7 +361,7 @@ export function PatchPreview({ data }: { data: Changes }) {
         },
         [folded],
     );
-    const header = useCallback(
+    const fileHeader = useCallback(
         (item: CodeViewItem<undefined>) =>
             item.type === "diff" ? (
                 <FileHeader
@@ -359,29 +389,47 @@ export function PatchPreview({ data }: { data: Changes }) {
     );
     const pick = useCallback(
         (file: TreeFile) => {
-            if (folded[file.id] === true) {
-                toggle(file.id);
+            // A pick in the tree is the person's last word on that file: a fold still running would
+            // otherwise finish on top of it and fold the diff away just after it was scrolled to.
+            const stop = settling.current.get(file.id);
+            if (stop !== undefined) {
+                stop();
             }
-            view.current?.scrollTo({
-                type: "item",
-                id: file.id,
-                align: "start",
-                behavior: "smooth",
+            if (folded[file.id] === true) {
+                setFolded((old) => ({ ...old, [file.id]: false }));
+                // A folded item only repaints when its version moves, as it does when unfolded.
+                setVersions((old) => ({ ...old, [file.id]: (old[file.id] ?? 0) + 1 }));
+            }
+            requestAnimationFrame(() => {
+                viewRef.current?.scrollTo({
+                    type: "item",
+                    id: file.id,
+                    align: "start",
+                    behavior: "smooth",
+                });
             });
         },
-        [folded, toggle],
+        [folded, viewRef],
     );
+    const pageHeader = <div className="flex flex-col gap-3 px-3 py-3">{header}</div>;
     if (parsed === null) {
-        return <p className="text-muted text-meta px-3 py-2">Rendering diff…</p>;
+        return (
+            <PendingPane header={header}>
+                <p className="text-muted text-meta px-3 py-2">Rendering diff…</p>
+            </PendingPane>
+        );
     }
     if (parsed.error !== null) {
         return (
-            <p role="alert" className="text-danger text-meta px-3 py-2">
-                Could not render this diff: {parsed.error}
-            </p>
+            <PendingPane header={header}>
+                <p role="alert" className="text-danger text-meta px-3 py-2">
+                    Could not render this diff: {parsed.error}
+                </p>
+            </PendingPane>
         );
     }
     const inPatch = new Set(parsed.files.map((file) => file.name));
+    const outside = data.files.filter((file) => !inPatch.has(file.path));
     const items: CodeViewDiffItem[] = parsed.files.map((file, index) => {
         const id = itemId(file, index);
         return {
@@ -392,29 +440,35 @@ export function PatchPreview({ data }: { data: Changes }) {
             version: versions[id] ?? 0,
         };
     });
+    if (items.length === 0) {
+        return (
+            <PendingPane header={header}>
+                {outside.length === 0 ? null : <WithoutDiff files={outside} />}
+            </PendingPane>
+        );
+    }
     return (
-        <>
-            {/* CodeView renders only the files near the viewport: a 400 KiB commit costs one file. */}
-            {items.length === 0 ? null : (
-                <div className="flex max-h-[70vh] min-h-0">
-                    {/* The box hugs its diff until 70vh, where a tall one scrolls with the header
-                        pinned; a fixed height would leave a short diff in an empty field. */}
-                    {/* The tree is for a pointer and a wide screen; a phone reads the diff alone. */}
-                    {items.length < 2 ? null : (
-                        <div className="border-edge-soft hidden w-60 shrink-0 border-r md:block">
-                            <FileTree files={files} onPick={pick} />
-                        </div>
-                    )}
-                    <CodeView
-                        ref={view}
-                        items={items}
-                        options={{ ...options, diffStyle: style }}
-                        renderCustomHeader={header}
-                        className="min-h-0 flex-1 overflow-auto"
-                    />
+        <div className="flex min-h-0 flex-1">
+            {/* The tree is for a pointer and a wide screen; a phone reads the diff alone. */}
+            {items.length < 2 ? null : (
+                <div className="border-edge-soft hidden w-60 shrink-0 flex-col border-r md:flex">
+                    <FileTree files={files} onPick={pick} />
                 </div>
             )}
-            <WithoutDiff files={data.files.filter((file) => !inPatch.has(file.path))} />
-        </>
+            <CodeView
+                ref={viewRef}
+                items={items}
+                options={{ ...options, diffStyle: style }}
+                renderCustomHeader={fileHeader}
+                renderCodeViewHeader={() => pageHeader}
+                renderCodeViewFooter={() =>
+                    outside.length === 0 ? null : <WithoutDiff files={outside} />
+                }
+                // The diff is the page's one scroll, so CodeView measures this box as its viewport
+                // and mounts only the files and lines near it. Without a bounded height it renders
+                // them all; the tree is a column beside it, not another scroller around it.
+                className="block min-h-0 min-w-0 flex-1 overflow-y-auto"
+            />
+        </div>
     );
 }

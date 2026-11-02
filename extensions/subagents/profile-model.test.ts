@@ -170,15 +170,20 @@ void describe("writeProfileModel", () => {
         assert.equal(await read(), profile(`${FRONTMATTER}model: faux/profile\nskills: a, b, c\n`));
     });
 
-    void it("removes the skills line when the list is empty, and does nothing when there is none", async () => {
+    void it("writes `skills: none` when the list is empty, since an absent line lists every skill", async () => {
         await writeFile(file, profile(`${FRONTMATTER}skills: a, b\n`));
         await writeProfileSkills(file, []);
 
-        assert.equal(await read(), profile(FRONTMATTER));
+        assert.equal(await read(), profile(`${FRONTMATTER}skills: none\n`));
 
         await writeProfileSkills(file, []);
 
-        assert.equal(await read(), profile(FRONTMATTER));
+        assert.equal(await read(), profile(`${FRONTMATTER}skills: none\n`));
+
+        await writeFile(file, profile(FRONTMATTER));
+        await writeProfileSkills(file, []);
+
+        assert.equal(await read(), profile(`---\nskills: none\n${FRONTMATTER.slice(4)}`));
     });
 
     void it("replaces an inline list with the one-line form", async () => {

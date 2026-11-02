@@ -37,6 +37,9 @@ function hostFor(dir: string, owners: ReadonlyMap<number, number> = new Map()): 
         readDoc: (doc) => Promise.resolve(doc.definition.initial()),
         setSessionMark: () => undefined,
         notifySessionChanged: () => undefined,
+        folderGroup: () => undefined,
+        toolOwner: () => undefined,
+        notify: () => undefined,
     };
 }
 

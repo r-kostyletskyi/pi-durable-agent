@@ -1,4 +1,4 @@
-import { ChevronRight, Hammer, LoaderCircle, RotateCw, X } from "lucide-react";
+import { ChevronRight, Hammer, LoaderCircle, RotateCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -17,11 +17,10 @@ export type Props = {
     cwd: string;
     session: SettingsProps["session"];
     open: boolean;
-    epoch: number;
     onClose: () => void;
 };
 
-export function SettingsContent({ model, cwd, session, epoch, onClose }: Omit<Props, "open">) {
+export function SettingsContent({ model, cwd, session }: Omit<Props, "open" | "onClose">) {
     const sections = useSettingsSections();
     const [open, setOpen] = useState(readOpen);
 
@@ -39,20 +38,7 @@ export function SettingsContent({ model, cwd, session, epoch, onClose }: Omit<Pr
     };
 
     return (
-        <div className="flex w-full min-w-0 flex-col lg:w-[360px] lg:shrink-0">
-            {/* Pinned to the right edge while the panel narrows: it leaves like a drawer, not a squashed card. */}
-            <header className="border-edge-soft flex items-center justify-between border-b px-3 py-2.5">
-                <h2 className="text-interface text-ink font-medium">Settings</h2>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    title="Close"
-                    className="rounded-control text-muted hover:bg-raised flex size-6 items-center justify-center"
-                >
-                    <X className="size-4" />
-                </button>
-            </header>
-
+        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
             <ScrollArea className="min-h-0 flex-1">
                 <div className="divide-edge-soft flex flex-col divide-y">
                     <section className="flex flex-col gap-1.5 p-3">
@@ -61,25 +47,23 @@ export function SettingsContent({ model, cwd, session, epoch, onClose }: Omit<Pr
                         <Row label="folder" value={cwd} />
                     </section>
 
-                    {/* Nothing reads until the first open; it then stays, so the closing panel still has content. */}
-                    {epoch === 0
-                        ? null
-                        : groupSections(sections).map(({ id, label, items }) => (
-                              <section key={id} className="flex flex-col gap-1.5 pt-3">
-                                  <h3 className="text-meta text-faint px-3">{label}</h3>
-                                  <div className="divide-edge-soft border-edge-soft flex flex-col divide-y border-t">
-                                      {items.map((item) => (
-                                          <SectionRow
-                                              key={`${item.folder}:${item.id}:${String(epoch)}`}
-                                              item={item}
-                                              session={session}
-                                              open={open}
-                                              onToggle={toggle}
-                                          />
-                                      ))}
-                                  </div>
-                              </section>
-                          ))}
+                    {/* The sheet is unmounted when closed, so each open reads the sections afresh. */}
+                    {groupSections(sections).map(({ id, label, items }) => (
+                        <section key={id} className="flex flex-col gap-1.5 pt-3">
+                            <h3 className="text-meta text-faint px-3">{label}</h3>
+                            <div className="divide-edge-soft border-edge-soft flex flex-col divide-y border-t">
+                                {items.map((item) => (
+                                    <SectionRow
+                                        key={`${item.folder}:${item.id}`}
+                                        item={item}
+                                        session={session}
+                                        open={open}
+                                        onToggle={toggle}
+                                    />
+                                ))}
+                            </div>
+                        </section>
+                    ))}
                 </div>
             </ScrollArea>
 

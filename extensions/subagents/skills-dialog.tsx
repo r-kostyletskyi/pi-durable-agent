@@ -20,21 +20,22 @@ const FILTER_ABOVE = 8;
 
 type Props = {
     profile: string;
-    /** The skills the profile names now. */
-    current: string[];
+    /** The skills the profile names now; null: it names none, so it lists every skill. */
+    current: string[] | null;
     onSave: (skills: string[]) => void;
     onClose: () => void;
 };
 
 /**
- * The skills a profile preloads, one checkbox per skill the session's folder has. OK writes the
- * ticked ones in the order the list shows them; Cancel and Close discard. Names the profile has
+ * The skills a profile lists, one checkbox per skill the session's folder has; a profile without a
+ * `skills:` line starts with all of them ticked. OK writes the ticked ones in the order the list
+ * shows them, or `none` when nothing is ticked; Cancel and Close discard. Names the profile has
  * but the folder lacks stay in the list, ticked, so they can be seen and removed.
  */
 export function SkillsDialog({ profile, current, onSave, onClose }: Props) {
     const [available, setAvailable] = useState<SkillName[] | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [chosen, setChosen] = useState<string[]>(current);
+    const [chosen, setChosen] = useState<string[]>(current ?? []);
     const [query, setQuery] = useState("");
     const filterId = useId();
     const listId = useId();
@@ -48,6 +49,10 @@ export function SkillsDialog({ profile, current, onSave, onClose }: Props) {
 
                 if (alive) {
                     setAvailable(found);
+
+                    if (current === null) {
+                        setChosen(found.map((skill) => skill.name));
+                    }
                 }
             } catch (cause) {
                 if (alive) {
@@ -59,12 +64,12 @@ export function SkillsDialog({ profile, current, onSave, onClose }: Props) {
         return () => {
             alive = false;
         };
-    }, []);
+    }, [current]);
 
     const known = new Set((available ?? []).map((skill) => skill.name));
     const rows: SkillName[] = [
         ...(available ?? []),
-        ...current
+        ...(current ?? [])
             .filter((name) => available !== null && !known.has(name))
             .map((name) => ({ name, description: "Not found in this folder." })),
     ];
@@ -97,8 +102,8 @@ export function SkillsDialog({ profile, current, onSave, onClose }: Props) {
                 <DialogHeader>
                     <DialogTitle>Skills of {profile}</DialogTitle>
                     <DialogDescription>
-                        Each ticked skill is written in full into the instructions of every agent
-                        started from this profile.
+                        Agents started from this profile list the ticked skills, and read one when
+                        it applies. Nothing ticked lists none.
                     </DialogDescription>
                 </DialogHeader>
 

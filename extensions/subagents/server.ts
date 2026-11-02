@@ -10,6 +10,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import type { Context } from "@earendil-works/chord/context";
 import { type AssistantMessage, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { formatSkillsForPrompt } from "@earendil-works/pi-coding-agent";
 import {
     type AgentChange,
     AssistantEntry,
@@ -25,6 +26,7 @@ import {
     type NextTaskState,
     section,
     type ToolExecutionApi,
+    wrapSection,
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
@@ -33,8 +35,7 @@ import {
     type Action,
     type CommitView,
     type Host,
-    loadSkillsFor,
-    skillBlock,
+    skillsFor,
 } from "../../server/sdk.ts";
 import { writeProfileModel, writeProfileSkills } from "./profile-model.ts";
 import { type Profile, readProfiles } from "./profiles.ts";
@@ -56,6 +57,8 @@ type AgentRecord = {
     reported: EntryId[];
     /** Set by agent_stop: the aborted run reports nothing, as the parent asked for it. */
     stopped: boolean;
+    /** How many times agent_stop ran; a Reporter made before the latest stop must not deliver. */
+    stops?: number;
 };
 
 /** The agents a conversation started, by name. */
@@ -68,6 +71,23 @@ const AgentsDoc = defineDoc({
     initial: (): { agents: Record<string, AgentRecord> } => ({ agents: {} }),
     checkpointWhen: () => true,
 });
+
+/**
+ * How an agent's prompt differs from its parent's, from its profile; only agents have one. `rules`
+ * false drops the rules section, `skills` lists only those skills (null: every skill).
+ */
+const ChildDoc = defineDoc({
+    kind: "subagents.child",
+    version: 1,
+    scope: "conversation",
+    history: "latest",
+    fork: "current",
+    initial: (): { rules: boolean; skills: string[] | null } => ({ rules: true, skills: null }),
+    checkpointWhen: () => true,
+});
+
+/** This extension's tools; an agent keeps the extension for its prompt wraps, not for these. */
+const OWN_TOOLS = new Set(["agent_spawn", "agent_send", "agent_stop", "agent_status"]);
 
 /** Owns an agent's conversation and ends at once: a background boundary, nothing more. */
 const Anchor = defineTask<null, { phase: "done" }, null>({
@@ -89,6 +109,8 @@ type ReporterInput = {
     name: string;
     conversationId: ConversationId;
     message: string;
+    /** The agent's `stops` when this was made. */
+    stops?: number;
 };
 /** `report` is what the parent's model reads; `text`, what its screen shows under the agent's name. */
 type ReporterState = { phase: "deliver" } | { phase: "report"; report?: string; text?: string };
@@ -113,30 +135,43 @@ const Reporter = defineTask<ReporterInput, ReporterState, null>({
     initial: () => ({ phase: "deliver" }),
     phases: {
         deliver: async (task, runtime, context) => {
-            const { name, conversationId, message } = task.input;
+            const { name, conversationId, message, stops = 0 } = task.input;
             const child = await runtime.conversation(conversationId, context);
-            const settled =
-                child === undefined
+            const stoppedSince = async () =>
+                ((await runtime.snapshot(AgentsDoc, runtime.conversationId, context))?.agents[name]
+                    ?.stops ?? 0) !== stops;
+            const submission =
+                child === undefined || (await stoppedSince())
                     ? undefined
-                    : await (
-                          await child.submit(
-                              {
-                                  type: "input",
-                                  content: message,
-                                  entry: {
-                                      kind: "subagents.instruction",
-                                      data: {
-                                          text: message,
-                                          author: "Orchestrator",
-                                          session: runtime.conversationId,
-                                      },
+                    : await child.submit(
+                          {
+                              type: "input",
+                              content: message,
+                              entry: {
+                                  kind: "subagents.instruction",
+                                  data: {
+                                      text: message,
+                                      author: "Orchestrator",
+                                      session: runtime.conversationId,
                                   },
-                                  whenBusy: "steer",
-                                  requestId: `subagents:${task.id}`,
                               },
-                              context,
-                          )
-                      ).wait(context);
+                              whenBusy: "steer",
+                              requestId: `subagents:${task.id}`,
+                          },
+                          context,
+                      );
+
+            // A stop between the check above and the submit has already aborted the child, so this one is withdrawn here.
+            if (
+                child !== undefined &&
+                submission !== undefined &&
+                (await stoppedSince()) &&
+                (await submission.abort(context)) === "already_placed"
+            ) {
+                await child.abort(context);
+            }
+
+            const settled = await submission?.wait(context);
 
             await runtime.commit(async (tx) => {
                 const next = (
@@ -152,6 +187,10 @@ const Reporter = defineTask<ReporterInput, ReporterState, null>({
                 const failed = (why: string) =>
                     next(`[agent ${name} failed: ${why}]`, `Failed: ${why}`);
                 const record = (await tx.doc(AgentsDoc, runtime.conversationId)).agents[name];
+
+                if ((record?.stops ?? 0) !== stops) {
+                    return next();
+                }
 
                 if (settled === undefined) {
                     return failed("its conversation is gone");
@@ -259,40 +298,28 @@ function isDirectory(folder: string): boolean {
 }
 
 /**
- * The skills a profile names, each as the `<skill>` block Pi writes, or the error that stops the
- * spawn. `cwd` is the folder the profile was read from, so a skill resolves where the profile did.
+ * The error that stops the spawn when the profile names a skill the folder does not have; none for a
+ * profile without `skills:`, which lists every skill. `cwd` is the folder the profile was read from,
+ * so a skill resolves where the profile did.
  */
-function skillBlocks(profile: Profile, cwd: string): { blocks: string[] } | { error: string } {
-    const { skills } = loadSkillsFor(cwd);
-    const missing = profile.skills.filter((name) => !skills.some((each) => each.name === name));
+function missingSkills(profile: Profile, cwd: string): { error: string } | undefined {
+    const skills = skillsFor(cwd);
+    const missing = (profile.skills ?? []).filter(
+        (name) => !skills.some((each) => each.name === name),
+    );
 
-    if (missing.length > 0) {
-        const available = skills.map((each) => each.name).toSorted();
-
-        return {
-            error: `Profile "${profile.name}": skill${missing.length === 1 ? "" : "s"} ${missing.map((name) => `"${name}"`).join(", ")} not found. Available skills: ${available.join(", ") || "none"}.`,
-        };
+    if (missing.length === 0) {
+        return undefined;
     }
 
-    const blocks: string[] = [];
+    const available = skills.map((each) => each.name).toSorted();
 
-    for (const name of profile.skills) {
-        const skill = skills.find((each) => each.name === name);
-        const block = skill === undefined ? undefined : skillBlock(skill);
-
-        if (block === undefined) {
-            return {
-                error: `Profile "${profile.name}": the file of skill "${name}" cannot be read.`,
-            };
-        }
-
-        blocks.push(block);
-    }
-
-    return { blocks };
+    return {
+        error: `Profile "${profile.name}": skill${missing.length === 1 ? "" : "s"} ${missing.map((name) => `"${name}"`).join(", ")} not found. Available skills: ${available.join(", ") || "none"}.`,
+    };
 }
 
-/** The model, thinking, tools, skills and instructions of a profile, over the parent's agent the child copies. */
+/** The model, thinking, tools and instructions of a profile, over the parent's agent the child copies. */
 async function childAgent(
     api: ToolExecutionApi,
     profile: Profile,
@@ -302,6 +329,12 @@ async function childAgent(
     if (profile.model === undefined) {
         return {
             error: `Profile "${profile.name}": model is required in its Markdown frontmatter.`,
+        };
+    }
+
+    if (profile.invalidTools !== undefined) {
+        return {
+            error: `Profile "${profile.name}": tools must be a list of names, got ${JSON.stringify(profile.invalidTools)}.`,
         };
     }
 
@@ -332,25 +365,26 @@ async function childAgent(
         };
     }
 
-    const loaded = skillBlocks(profile, cwd);
+    const missing = missingSkills(profile, cwd);
 
-    if ("error" in loaded) {
-        return loaded;
+    if (missing !== undefined) {
+        return missing;
     }
 
     const parent = await api.agent(context);
     const wanted = new Set(profile.tools);
-    const tools = parent.tools.filter((tool) => wanted.has(tool.name));
+    const own = parent.tools.filter((tool) => OWN_TOOLS.has(tool.name));
+    const tools = parent.tools.filter((tool) => wanted.has(tool.name) && !OWN_TOOLS.has(tool.name));
 
     return {
         change: {
-            instructions: [profile.instructions, ...loaded.blocks, PROTOCOL]
+            instructions: [profile.instructions, PROTOCOL]
                 .filter((part) => part !== "")
                 .join("\n\n")
                 .trim(),
             model: { provider: model.provider, modelId: model.id },
             thinkingLevel,
-            ...(profile.tools === undefined ? {} : { tools }),
+            tools: profile.tools === undefined ? { remove: own } : tools,
         },
     };
 }
@@ -418,7 +452,7 @@ function profileRows(found: Map<string, Profile>): ProfileRow[] {
             description: profile.description,
             model: profile.model ?? null,
             thinking: typeof profile.thinking === "string" ? profile.thinking : null,
-            skills: profile.skills,
+            skills: profile.skills ?? null,
         }))
         .toSorted((a, b) => a.name.localeCompare(b.name));
 }
@@ -531,7 +565,7 @@ export const actions = (host: Host): Record<string, Action> => ({
             throw new ActionError(`Unknown agent profile: ${edit.profile}`);
         }
 
-        const known = loadSkillsFor(host.cwd).skills.map((skill) => skill.name);
+        const known = skillsFor(host.cwd).map((skill) => skill.name);
         const unknown = edit.skills.filter((name) => !known.includes(name));
 
         if (unknown.length > 0) {
@@ -546,8 +580,8 @@ export const actions = (host: Host): Record<string, Action> => ({
         return profileRows(await readProfiles(cwd));
     },
     skillNames(): SkillName[] {
-        return loadSkillsFor(host.cwd)
-            .skills.map((skill) => ({ name: skill.name, description: skill.description }))
+        return skillsFor(host.cwd)
+            .map((skill) => ({ name: skill.name, description: skill.description }))
             .toSorted((a, b) => a.name.localeCompare(b.name));
     },
     async strip({ session }): Promise<Strip> {
@@ -602,17 +636,19 @@ export default function subagents(host: Host) {
 
         const answer = view.entries.findLast((entry) => entry.kind === "pi.assistant")?.model?.[0];
 
-        seen.set(id, {
-            owner,
-            cwd,
-            busy: view.busy,
-            answer: answer?.role === "assistant" ? answer : undefined,
-        });
+        // The strip shows working agents only, so an idle one is not kept.
+        if (view.busy) {
+            seen.set(id, {
+                owner,
+                cwd,
+                busy: true,
+                answer: answer?.role === "assistant" ? answer : undefined,
+            });
+        } else {
+            seen.delete(id);
+        }
         host.notifySessionChanged(owner);
     });
-
-    // Agents get no agents of their own: the extension is removed from them by name.
-    const self = defineExtension({ name: host.name });
 
     const spawn = defineTool({
         name: "agent_spawn",
@@ -712,8 +748,11 @@ export default function subagents(host: Host) {
                 await configure(tx, child.id, {
                     ...change,
                     ...(folder === undefined ? {} : { cwd: folder }),
-                    extensions: { remove: [self] },
                 });
+                const prompt = await tx.doc(ChildDoc, child.id);
+
+                prompt.rules = !profile.replacesRules;
+                prompt.skills = profile.skills ?? null;
                 state.agents[name] = {
                     conversationId: child.id,
                     agent: profile.name,
@@ -771,7 +810,12 @@ export default function subagents(host: Host) {
                     found.stopped = false;
                     await tx.createTask(
                         Reporter,
-                        { name, conversationId: found.conversationId, message },
+                        {
+                            name,
+                            conversationId: found.conversationId,
+                            message,
+                            stops: found.stops ?? 0,
+                        },
                         { ownership: { kind: "conversation" }, background: true },
                     );
                 }
@@ -807,6 +851,7 @@ export default function subagents(host: Host) {
 
                 if (found !== undefined) {
                     found.stopped = true;
+                    found.stops = (found.stops ?? 0) + 1;
                 }
 
                 return found === undefined ? undefined : { ...found };
@@ -890,7 +935,15 @@ export default function subagents(host: Host) {
         tasks: [Anchor, Reporter],
         tools: [spawn, send, stop, status],
         sections: [
-            section("agents", async (input) => {
+            // Agents get no agents of their own: no tools (see `childAgent`) and no profile list.
+            section("agents", async (input, context) => {
+                if (
+                    (await input.read.snapshot(ChildDoc, input.conversationId, context)) !==
+                    undefined
+                ) {
+                    return undefined;
+                }
+
                 const profiles = await readProfiles(input.agent.cwd ?? host.cwd);
                 const list = [...profiles.values()]
                     .map((profile) => `- ${profile.name}: ${profile.description}`)
@@ -898,6 +951,40 @@ export default function subagents(host: Host) {
 
                 return `${GUIDE}\n\nProfiles:\n${list || "- none: add one to ~/.pi/agent/agents"}`;
             }),
+        ],
+        // Pi's `system-prompt: replace` and `skills`, by section key: whichever extension renders them.
+        wraps: [
+            wrapSection("rules", (rules) => ({
+                ...rules,
+                render: async (input, context) =>
+                    (await input.read.snapshot(ChildDoc, input.conversationId, context))?.rules ===
+                    false
+                        ? undefined
+                        : rules.render(input, context),
+            })),
+            wrapSection("skills", (skills) => ({
+                ...skills,
+                render: async (input, context) => {
+                    const wanted = (
+                        await input.read.snapshot(ChildDoc, input.conversationId, context)
+                    )?.skills;
+
+                    if (wanted === undefined || wanted === null) {
+                        return skills.render(input, context);
+                    }
+
+                    const names = new Set(input.agent.tools.map((tool) => tool.name));
+                    // As the skills section itself: a skill is loaded by reading its file.
+                    const reader = (["read", "bash"] as const).find((name) => names.has(name));
+                    const listed = skillsFor(input.agent.cwd ?? host.cwd).filter((skill) =>
+                        wanted.includes(skill.name),
+                    );
+
+                    return reader === undefined || listed.length === 0
+                        ? undefined
+                        : formatSkillsForPrompt(listed, reader).trim() || undefined;
+                },
+            })),
         ],
     });
 }

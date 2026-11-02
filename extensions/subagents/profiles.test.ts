@@ -30,12 +30,13 @@ void describe("readProfiles skills", () => {
         await rm(dir, { recursive: true, force: true });
     });
 
-    void it("is empty when the line is absent, empty or none", async () => {
-        assert.deepEqual(await skillsOf(""), []);
+    void it("is absent when there is no skills line, so the child lists every skill", async () => {
+        assert.equal(await skillsOf(""), undefined);
+    });
+
+    void it("is empty for none, an empty value or an empty list", async () => {
         assert.deepEqual(await skillsOf("skills:\n"), []);
-        assert.deepEqual(await skillsOf('skills: ""\n'), []);
         assert.deepEqual(await skillsOf("skills: none\n"), []);
-        assert.deepEqual(await skillsOf("skills: None\n"), []);
         assert.deepEqual(await skillsOf("skills: []\n"), []);
     });
 
@@ -51,18 +52,5 @@ void describe("readProfiles skills", () => {
     void it("reads a YAML list, inline or over lines", async () => {
         assert.deepEqual(await skillsOf("skills: [tdd, pr]\n"), ["tdd", "pr"]);
         assert.deepEqual(await skillsOf("skills:\n  - tdd\n  - ' pr '\n  - ''\n"), ["tdd", "pr"]);
-    });
-
-    void it("drops repeated names and keeps the order of the first", async () => {
-        assert.deepEqual(await skillsOf("skills: b, a, b, c, a\n"), ["b", "a", "c"]);
-        assert.deepEqual(await skillsOf("skills: [b, a, b]\n"), ["b", "a"]);
-    });
-
-    void it("takes values that are not text or a list of text as none", async () => {
-        assert.deepEqual(await skillsOf("skills: 7\n"), []);
-        assert.deepEqual(await skillsOf("skills: true\n"), []);
-        assert.deepEqual(await skillsOf("skills:\n  a: b\n"), []);
-        assert.deepEqual(await skillsOf("skills: [1, 2]\n"), []);
-        assert.deepEqual(await skillsOf("skills: [tdd, 2]\n"), ["tdd"]);
     });
 });

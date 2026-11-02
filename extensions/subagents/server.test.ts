@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -19,9 +19,11 @@ import {
     type Conversation,
     type ConversationId,
     createRegistry,
+    defineExtension,
     type EntryRecord,
     Harness,
     LiveDoc,
+    section,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -84,9 +86,12 @@ function hostOf(cwd: string, titles: Map<number, string>, wiring: Wiring): Host 
             return (await wiring.harness?.snapshot(doc, id, context)) ?? doc.definition.initial();
         },
         setSessionMark: () => undefined,
+        toolOwner: () => undefined,
+        folderGroup: () => undefined,
         notifySessionChanged: (session) => {
             wiring.notified.push(session);
         },
+        notify: () => undefined,
     };
 }
 
@@ -133,6 +138,7 @@ void describe("subagents", () => {
     let titles: Map<number, string>;
     let wiring: Wiring;
     let host: Host;
+    let registry: ReturnType<typeof createRegistry>;
     let previousAgentDir: string | undefined;
     let previousHome: string | undefined;
     const faux = fauxProvider({
@@ -145,14 +151,14 @@ void describe("subagents", () => {
     const profileModel = `${faux.provider.id}/profile`;
     const locked = fauxProvider({ provider: "locked", models: [{ id: "profile" }] });
 
-    async function writeProfile(fields: string): Promise<void> {
+    async function writeProfile(fields: string, tools = "tools: read, grep"): Promise<void> {
         await writeFile(
             join(dir, ".pi", "agents", "counter.md"),
-            `---\nname: counter\ndescription: Counts things\ntools: read, grep\n${fields}\n---\n\nYou count.\n`,
+            `---\nname: counter\ndescription: Counts things\n${tools}\n${fields}\n---\n\nYou count.\n`,
         );
     }
 
-    async function addSkill(name: string, body: string, mode: "write" | "unreadable" = "write") {
+    async function addSkill(name: string, body: string) {
         const folder = join(dir, ".agents", "skills", name);
 
         await mkdir(folder, { recursive: true });
@@ -160,10 +166,6 @@ void describe("subagents", () => {
             join(folder, "SKILL.md"),
             `---\nname: ${name}\ndescription: About ${name}\n---\n${body}\n`,
         );
-
-        if (mode === "unreadable") {
-            await chmod(join(folder, "SKILL.md"), 0o000);
-        }
     }
 
     async function userTexts(id: ConversationId): Promise<string[]> {
@@ -228,7 +230,7 @@ void describe("subagents", () => {
         };
         host = hostOf(dir, titles, wiring);
 
-        const registry = createRegistry();
+        registry = createRegistry();
 
         registry.install(CodingTools);
         registry.install(subagents(host));
@@ -305,10 +307,6 @@ void describe("subagents", () => {
             agent?.tools.map((tool) => tool.name),
             ["read"],
             "only the profile's tools that exist, and no agent tools of its own",
-        );
-        assert.ok(
-            agent?.extensions.every((extension) => extension.name !== "subagents"),
-            "a profile without a tools list still gets no agents of its own",
         );
         assert.match(agent?.instructions ?? "", /^You count\.\n\n## Agent protocol/);
         assert.deepEqual(agent?.model, { provider: faux.provider.id, modelId: "profile" });
@@ -390,13 +388,28 @@ void describe("subagents", () => {
             fields: `model: ${profileModel}\nskills: ghost, absent`,
             error: /counter.*skills "ghost", "absent" not found\. Available skills: none/,
         },
+        {
+            label: "scalar tools",
+            tools: "tools: 7",
+            error: /tools.*list of names/,
+        },
+        {
+            label: "tools with a non-string item",
+            tools: "tools: [read, 7]",
+            error: /tools.*list of names/,
+        },
+        {
+            label: "tools that is a mapping",
+            tools: "tools: {read: true}",
+            error: /tools.*list of names/,
+        },
         { label: "model override", extra: { model: profileModel }, error: /additional/i },
         { label: "thinking override", extra: { thinking: "low" }, error: /additional/i },
         { label: "thinkingLevel override", extra: { thinkingLevel: "low" }, error: /additional/i },
     ]) {
         void it(`rejects ${test.label} without creating an agent`, async () => {
-            if (test.fields !== undefined) {
-                await writeProfile(test.fields);
+            if (test.fields !== undefined || test.tools !== undefined) {
+                await writeProfile(test.fields ?? `model: ${profileModel}`, test.tools);
             }
 
             const step = scripted(
@@ -495,6 +508,137 @@ void describe("subagents", () => {
 
         return (await conversation?.agent(context))?.cwd;
     }
+
+    for (const test of [
+        { label: "an empty list", tools: "tools: []" },
+        { label: "an empty value", tools: "tools:" },
+        { label: "an empty string", tools: 'tools: ""' },
+        { label: "only unknown names", tools: "tools: nothing, nowhere" },
+    ]) {
+        void it(`gives an agent no tools for ${test.label}, not the parent's`, async () => {
+            await writeProfile(`model: ${profileModel}`, test.tools);
+
+            const spawned = await spawnIn({});
+
+            assert.equal(spawned.isError, false);
+            assert.equal(spawned.childIds.length, 1);
+
+            const id = spawned.childIds[0];
+
+            assert.ok(id !== undefined);
+            const child = await harness.conversation(id, context);
+
+            assert.deepEqual(
+                (await child?.agent(context))?.tools.map((tool) => tool.name),
+                [],
+            );
+        });
+    }
+
+    void describe("an agent's prompt", () => {
+        const systemOf = (request: TranscriptContext): string =>
+            JSON.stringify(request.messages.filter((message) => message.role === "system"));
+
+        /** The parent's and the child's system prompts, with a stand-in for the rules and skills sections. */
+        async function prompts(fields: string): Promise<{ parent: string; child: string }> {
+            registry.install(
+                defineExtension({
+                    name: "stand-in",
+                    sections: [
+                        section("rules", () => "RULES-TEXT"),
+                        section("skills", () => "ALL-SKILLS"),
+                        section("other", () => "OTHER-TEXT"),
+                    ],
+                }),
+            );
+            await mkdir(join(dir, ".agents", "skills", "alpha"), { recursive: true });
+            await writeFile(
+                join(dir, ".agents", "skills", "alpha", "SKILL.md"),
+                "---\nname: alpha\ndescription: The alpha skill\n---\n\nDo alpha.\n",
+            );
+            await writeProfile(`model: ${profileModel}\n${fields}`);
+
+            let child = "";
+            let parentPrompt = "";
+            const step = scripted(
+                (request) => {
+                    child = systemOf(request);
+
+                    return Promise.resolve(fauxAssistantMessage("Done."));
+                },
+                (said) =>
+                    said === "spawn"
+                        ? call("agent_spawn", { agent: "counter", task: "Count." })
+                        : fauxAssistantMessage("ok"),
+            );
+
+            faux.setResponses(
+                Array.from({ length: 10 }, () => (...args: Parameters<FauxResponseFactory>) => {
+                    const system = systemOf(args[0]);
+
+                    if (!system.includes("## Agent protocol")) {
+                        parentPrompt = system;
+                    }
+
+                    return step(...args);
+                }),
+            );
+            await (await parent.submit({ type: "input", content: "spawn" }, context)).wait(context);
+            await reportersDone();
+            await parent.waitForIdle(context);
+
+            return { parent: parentPrompt, child };
+        }
+
+        void it("drops the rules for system-prompt: replace and lists only the named skills", async () => {
+            const { parent: parentPrompt, child } = await prompts(
+                "system-prompt: replace\nskills: alpha",
+            );
+
+            assert.match(parentPrompt, /RULES-TEXT/);
+            assert.match(parentPrompt, /ALL-SKILLS/);
+            assert.doesNotMatch(child, /RULES-TEXT/);
+            assert.doesNotMatch(child, /ALL-SKILLS/);
+            assert.match(child, /<name>alpha<\/name>/);
+            assert.match(child, /OTHER-TEXT/);
+        });
+
+        void it("lists no skills for skills: none", async () => {
+            const { child } = await prompts("skills: none");
+
+            assert.match(child, /RULES-TEXT/);
+            assert.doesNotMatch(child, /ALL-SKILLS|<available_skills>/);
+        });
+
+        void it("keeps the parent's sections without those fields, but not the profile list", async () => {
+            const { parent: parentPrompt, child } = await prompts("");
+
+            assert.match(parentPrompt, /Profiles:/);
+            assert.match(child, /RULES-TEXT/);
+            assert.match(child, /ALL-SKILLS/);
+            assert.doesNotMatch(child, /Profiles:/);
+        });
+    });
+
+    void it("lets an agent inherit the parent's tools when the profile has no tools key", async () => {
+        await writeFile(
+            join(dir, ".pi", "agents", "counter.md"),
+            `---\nname: counter\ndescription: Counts things\nmodel: ${profileModel}\n---\n\nYou count.\n`,
+        );
+
+        const spawned = await spawnIn({});
+        const id = spawned.childIds[0];
+
+        assert.ok(id !== undefined);
+
+        const names = (await (await harness.conversation(id, context))?.agent(context))?.tools.map(
+            (tool) => tool.name,
+        );
+
+        assert.ok(names !== undefined);
+        assert.ok(names.includes("read") && names.includes("bash"));
+        assert.ok(names.every((name) => !name.startsWith("agent_")));
+    });
 
     void it("runs an agent's tools in the folder agent_spawn is given", async () => {
         const worktree = join(dir, "worktree");
@@ -643,6 +787,106 @@ void describe("subagents", () => {
 
         assert.deepEqual(await userTexts(parent.id), ["count them", "stop it"]);
     });
+    void it("starts nothing a stop came before, and the agent still continues with agent_send", async () => {
+        let requests = 0;
+        let stopAfterSend = false;
+        let held: Promise<void> | undefined;
+        const step = scripted(
+            () => {
+                requests += 1;
+
+                return Promise.resolve(fauxAssistantMessage(`Done ${requests}.`));
+            },
+            (said) => {
+                if (said === "count them") {
+                    return call("agent_spawn", { agent: "counter", task: "Count." });
+                }
+
+                if (said === "hold it") {
+                    stopAfterSend = true;
+
+                    return call("agent_send", { name: "Counter", message: "Count again." });
+                }
+
+                if (said === "tool:agent_send" && stopAfterSend) {
+                    return call("agent_stop", { name: "Counter" });
+                }
+
+                return said === "later"
+                    ? call("agent_send", { name: "Counter", message: "Count once more." })
+                    : fauxAssistantMessage("ok");
+            },
+        );
+        const extension = subagents(host);
+
+        // The Reporter is paused before it submits anything, as a slow scheduler would leave it.
+        registry.install({
+            ...extension,
+            tasks: (extension.tasks ?? []).map((task) => {
+                const deliver = task.definition.phases["deliver"];
+
+                return typeof deliver === "function"
+                    ? {
+                          definition: {
+                              ...task.definition,
+                              phases: {
+                                  ...task.definition.phases,
+                                  deliver: async (...args: unknown[]) => {
+                                      await held;
+
+                                      return Reflect.apply(deliver, undefined, args);
+                                  },
+                              },
+                          },
+                      }
+                    : task;
+            }),
+        });
+        faux.setResponses(Array.from({ length: 20 }, () => step));
+        await (
+            await parent.submit({ type: "input", content: "count them" }, context)
+        ).wait(context);
+        await reportersDone();
+        await parent.waitForIdle(context);
+        assert.equal(requests, 1);
+
+        let release: () => void = () => undefined;
+
+        held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await (await parent.submit({ type: "input", content: "hold it" }, context)).wait(context);
+        await parent.waitForIdle(context);
+        release();
+        await reportersDone();
+
+        const [childId] = [...titles].map(([id]) => id);
+
+        assert.ok(childId !== undefined);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the id came from the conversation the tool created
+        const child = childId as ConversationId;
+
+        assert.equal(
+            requests,
+            1,
+            "the stopped agent did not run the message queued before the stop",
+        );
+        assert.deepEqual(await userTexts(child), ["Count."]);
+        assert.equal((await userTexts(parent.id)).length, 3, "and nothing was reported for it");
+
+        held = undefined;
+        stopAfterSend = false;
+        await (await parent.submit({ type: "input", content: "later" }, context)).wait(context);
+        await reportersDone();
+        await parent.waitForIdle(context);
+
+        assert.deepEqual(await userTexts(child), ["Count.", "Count once more."]);
+        assert.equal(
+            (await userTexts(parent.id)).at(-1),
+            "[agent Counter (counter) finished]\n\nDone 2.",
+        );
+    });
+
     void describe("profiles", () => {
         const session = () => ({ id: parent.id, cwd: dir });
 
@@ -691,7 +935,7 @@ void describe("subagents", () => {
                     description: "Counts things",
                     model: profileModel,
                     thinking: "low",
-                    skills: [],
+                    skills: null,
                 },
             ]);
         });
@@ -711,7 +955,7 @@ void describe("subagents", () => {
                         description: "Counts things",
                         model: "faux/checker",
                         thinking: "high",
-                        skills: [],
+                        skills: null,
                     },
                 ],
             );
@@ -740,7 +984,7 @@ void describe("subagents", () => {
                     description: "Counts things",
                     model: null,
                     thinking: null,
-                    skills: [],
+                    skills: null,
                 },
             ]);
         });
@@ -786,28 +1030,12 @@ void describe("subagents", () => {
             return (await conversation?.agent(context))?.instructions ?? "";
         }
 
-        void it("puts each named skill, in full and in order, between the profile and the protocol", async () => {
-            await addSkill("beta", "Beta body.");
-            await addSkill("alpha", "Alpha body.");
-            await addSkill("unused", "Unused body.");
-            await writeProfile(`model: ${profileModel}\nskills: beta, alpha`);
-
-            const spawned = await spawnIn({});
-            const instructions = await instructionsOfChild(spawned);
-
-            assert.equal(spawned.isError, false, spawned.text);
-            assert.match(
-                instructions,
-                /^You count\.\n\n<skill name="beta" location="[^"]*beta\/SKILL\.md">\nReferences are relative to [^\n]*beta\.\n\nBeta body\.\n<\/skill>\n\n<skill name="alpha" location="[^"]*alpha\/SKILL\.md">\n[\s\S]*Alpha body\.\n<\/skill>\n\n## Agent protocol/,
-            );
-            assert.doesNotMatch(instructions, /Unused body\./);
-        });
-
         for (const test of [
             { label: "skills: none", fields: `model: ${profileModel}\nskills: none` },
+            { label: "named skills", fields: `model: ${profileModel}\nskills: alpha` },
             { label: "no skills line", fields: `model: ${profileModel}` },
         ]) {
-            void it(`adds no skill block and no blank section for ${test.label}`, async () => {
+            void it(`leaves the skill text out of the instructions for ${test.label}`, async () => {
                 await addSkill("alpha", "Alpha body.");
                 await writeProfile(test.fields);
 
@@ -834,22 +1062,6 @@ void describe("subagents", () => {
             );
             assert.deepEqual(spawned.childIds, []);
             assert.equal(titles.size, 0);
-        });
-
-        void it("fails the spawn when a named skill cannot be read", async (context_) => {
-            if (process.getuid?.() === 0) {
-                context_.skip("root reads any file");
-
-                return;
-            }
-
-            await addSkill("locked", "Locked body.", "unreadable");
-            await writeProfile(`model: ${profileModel}\nskills: locked`);
-
-            const spawned = await spawnIn({});
-
-            assert.equal(spawned.isError, true);
-            assert.deepEqual(spawned.childIds, []);
         });
 
         void describe("actions", () => {
@@ -896,7 +1108,7 @@ void describe("subagents", () => {
                 );
             });
 
-            void it("writes the skills line and returns the rows, then removes it for an empty list", async () => {
+            void it("writes the skills line and returns the rows, then `none` for an empty list", async () => {
                 await addSkill("alpha", "Alpha.");
                 await addSkill("beta", "Beta.");
 
@@ -917,7 +1129,7 @@ void describe("subagents", () => {
                     cleared.map((row) => row.skills),
                     [[]],
                 );
-                assert.doesNotMatch(await readFile(file(), "utf8"), /skills:/);
+                assert.match(await readFile(file(), "utf8"), /^skills: none$/m);
             });
 
             void it("rejects a skill that does not exist, and leaves the file as it was", async () => {

@@ -141,21 +141,21 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
 }
 
 /**
- * Writes the skills of a profile as one `skills: a, b` line, or removes the line when there are
- * none. A `skills` written as a multi-line list is refused, like any value this edit cannot replace
+ * Writes the skills of a profile as one `skills: a, b` line, or `skills: none` when there are
+ * none: a profile without the line lists every skill, so "no skills" has to be written. A `skills` written as a multi-line list is refused, like any value this edit cannot replace
  * in one line.
  */
 export async function writeProfileSkills(
     filePath: string,
     skills: readonly string[],
 ): Promise<void> {
-    const joined = skills.join(", ");
+    const joined = skills.length === 0 ? "none" : skills.join(", ");
 
     await writeLines(filePath, [
         {
             key: "skills",
-            line: skills.length === 0 ? null : `skills: ${joined}`,
-            value: skills.length === 0 ? null : joined,
+            line: `skills: ${joined}`,
+            value: joined,
         },
     ]);
 }

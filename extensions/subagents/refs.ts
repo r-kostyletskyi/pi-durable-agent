@@ -103,8 +103,8 @@ export type ProfileRow = {
     model: string | null;
     /** A thinking level, or null: absent thinking means off. */
     thinking: string | null;
-    /** The skills the profile preloads into an agent, in the order it names them. */
-    skills: string[];
+    /** The skills the agent lists, in the order the profile names them; null: the profile has no `skills:` line, so every skill. */
+    skills: string[] | null;
 };
 
 function optional(value: unknown): boolean {
@@ -122,7 +122,7 @@ function isProfileRow(value: unknown): value is ProfileRow {
         typeof Reflect.get(value, "description") === "string" &&
         optional(Reflect.get(value, "model")) &&
         optional(Reflect.get(value, "thinking")) &&
-        isStrings(Reflect.get(value, "skills"))
+        (Reflect.get(value, "skills") === null || isStrings(Reflect.get(value, "skills")))
     );
 }
 
@@ -143,7 +143,7 @@ export type SetModelArgs = { profile: string; model: string | null; thinking: st
 /** Writes a profile's model and thinking into its Markdown, and returns the profiles as they are after it. */
 export const setModel = actionRef<SetModelArgs, ProfileRow[]>("subagents", "setModel", profileRows);
 
-/** Sets the skills a profile preloads; an empty list removes the line. Returns the profiles as they are after it. */
+/** Sets the skills a profile lists; an empty list writes `skills: none`. Returns the profiles as they are after it. */
 export type SetSkillsArgs = { profile: string; skills: string[] };
 
 export const setSkills = actionRef<SetSkillsArgs, ProfileRow[]>(

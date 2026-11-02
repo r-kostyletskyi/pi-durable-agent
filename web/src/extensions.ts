@@ -1,7 +1,8 @@
 /**
  * The browser half of extensions: every `extensions/<folder>/web.tsx` contributes status-bar items,
  * composer controls, blocks above the composer and under the session list, status popover markers,
- * settings sections, side panels, tool icons, session menu items and new-session options.
+ * settings sections, side panels, pages, tool icons and argument views, session menu items and
+ * new-session options.
  * The core names no folder; the folder is the one in the path. Modules load lazily, so one that
  * throws or fails to import is skipped and the app still renders. A folder the server turned off
  * is not imported, and its items go away when it is turned off.
@@ -15,19 +16,24 @@ import type {
     ComposerItem,
     HeaderItem,
     NewSessionItem,
+    PageItem,
     PanelItem,
+    SessionFilterItem,
     SessionMenuItem,
+    SessionRowItem,
     SettingsSection,
     SettingsSubsection,
     SidebarBottomItem,
     StatusItem,
     StatusRowItem,
     ToolIcon,
+    ToolView,
 } from "./sdk/types.ts";
 
 export type FolderStatusItem = StatusItem & { folder: string };
 export type FolderSettingsSection = SettingsSection & { folder: string };
 export type FolderPanel = PanelItem & { folder: string };
+export type FolderPage = PageItem & { folder: string };
 
 export type FolderHeaderItem = HeaderItem & { folder: string };
 export type FolderComposerItem = ComposerItem & { folder: string };
@@ -35,7 +41,10 @@ export type FolderAboveComposerItem = AboveComposerItem & { folder: string };
 export type FolderSidebarBottomItem = SidebarBottomItem & { folder: string };
 export type FolderStatusRowItem = StatusRowItem & { folder: string };
 export type FolderToolIcon = ToolIcon & { folder: string };
+export type FolderToolView = ToolView & { folder: string };
 export type FolderSessionMenuItem = SessionMenuItem & { folder: string };
+export type FolderSessionRowItem = SessionRowItem & { folder: string };
+export type FolderSessionFilter = SessionFilterItem & { folder: string };
 export type FolderNewSessionItem = NewSessionItem & { folder: string };
 
 const SLOTS = new Set(["start", "center", "end", "composer", "title"]);
@@ -134,6 +143,10 @@ function isPanel(value: unknown): value is PanelItem {
     );
 }
 
+function isPage(value: unknown): value is PageItem {
+    return isPanel(value);
+}
+
 /** An icon component; lucide's are `forwardRef` objects, not functions. */
 function isToolIcon(value: unknown): value is ToolIcon {
     if (typeof value !== "object" || value === null) {
@@ -145,6 +158,15 @@ function isToolIcon(value: unknown): value is ToolIcon {
     return (
         typeof Reflect.get(value, "id") === "string" &&
         (typeof icon === "function" || (typeof icon === "object" && icon !== null))
+    );
+}
+
+function isToolView(value: unknown): value is ToolView {
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        typeof Reflect.get(value, "id") === "string" &&
+        typeof Reflect.get(value, "args") === "function"
     );
 }
 
@@ -164,12 +186,24 @@ function isSessionMenuItem(value: unknown): value is SessionMenuItem {
     }
 
     const label: unknown = Reflect.get(value, "label");
+    const run: unknown = Reflect.get(value, "run");
+    const submenu: unknown = Reflect.get(value, "submenu");
 
     return (
         typeof Reflect.get(value, "id") === "string" &&
         (typeof label === "string" || typeof label === "function") &&
-        typeof Reflect.get(value, "run") === "function"
+        // An item runs, opens a submenu, or both; one that does neither has nothing to do.
+        (typeof run === "function" || typeof submenu === "function") &&
+        (submenu === undefined || typeof submenu === "function")
     );
+}
+
+function isSessionRowItem(value: unknown): value is SessionRowItem {
+    return isHeaderItem(value);
+}
+
+function isSessionFilterItem(value: unknown): value is SessionFilterItem {
+    return isHeaderItem(value);
 }
 
 /** One list of a module's default export; absent is empty, a bad list throws. */
@@ -233,8 +267,12 @@ type Loaded = {
     statusRow: FolderStatusRowItem[];
     settings: FolderSettingsSection[];
     panels: FolderPanel[];
+    pages: FolderPage[];
     tools: FolderToolIcon[];
+    toolViews: FolderToolView[];
     sessionMenu: FolderSessionMenuItem[];
+    sessionRow: FolderSessionRowItem[];
+    sessionFilter: FolderSessionFilter[];
     newSession: FolderNewSessionItem[];
 };
 
@@ -264,8 +302,12 @@ async function loadFolder(folder: string, importModule: () => Promise<unknown>):
         statusRow: [],
         settings: [],
         panels: [],
+        pages: [],
         tools: [],
+        toolViews: [],
         sessionMenu: [],
+        sessionRow: [],
+        sessionFilter: [],
         newSession: [],
     };
 
@@ -280,8 +322,12 @@ async function loadFolder(folder: string, importModule: () => Promise<unknown>):
         collect(folder, "status", module, isStatusItem, loaded.status);
         collect(folder, "settings", module, isSection, loaded.settings);
         collect(folder, "panels", module, isPanel, loaded.panels);
+        collect(folder, "pages", module, isPage, loaded.pages);
         collect(folder, "tools", module, isToolIcon, loaded.tools);
+        collect(folder, "toolViews", module, isToolView, loaded.toolViews);
         collect(folder, "sessionMenu", module, isSessionMenuItem, loaded.sessionMenu);
+        collect(folder, "sessionRow", module, isSessionRowItem, loaded.sessionRow);
+        collect(folder, "sessionFilter", module, isSessionFilterItem, loaded.sessionFilter);
         collect(folder, "newSession", module, isNewSessionItem, loaded.newSession);
     } catch (error) {
         console.error(`extension ${folder}: web.tsx skipped:`, error);
@@ -315,9 +361,27 @@ export async function refreshExtensions(): Promise<void> {
 
 const first = refreshExtensions();
 
+/** Imports every folder that is on, once each: the answer every extension hook reads. */
+async function loadAll(): Promise<Loaded[]> {
+    await first;
+
+    const wanted = known ? folders.filter(({ folder }) => !disabled.has(folder)) : [];
+
+    return Promise.all(
+        wanted.map(({ folder, importModule }) => {
+            const cached = modules.get(folder) ?? loadFolder(folder, importModule);
+
+            modules.set(folder, cached);
+
+            return cached;
+        }),
+    );
+}
+
 const pickStatus = (loaded: Loaded): FolderStatusItem[] => loaded.status;
 const pickSettings = (loaded: Loaded): FolderSettingsSection[] => loaded.settings;
 const pickPanels = (loaded: Loaded): FolderPanel[] => loaded.panels;
+const pickPages = (loaded: Loaded): FolderPage[] => loaded.pages;
 
 function useLoaded<T>(pick: (loaded: Loaded) => T[]): readonly T[] {
     const [items, setItems] = useState<readonly T[]>([]);
@@ -330,20 +394,7 @@ function useLoaded<T>(pick: (loaded: Loaded) => T[]): readonly T[] {
             latest += 1;
 
             const mine = latest;
-
-            await first;
-
-            // Only a folder that is on is imported, and only once.
-            const wanted = known ? folders.filter(({ folder }) => !disabled.has(folder)) : [];
-            const found = await Promise.all(
-                wanted.map(({ folder, importModule }) => {
-                    const cached = modules.get(folder) ?? loadFolder(folder, importModule);
-
-                    modules.set(folder, cached);
-
-                    return cached;
-                }),
-            );
+            const found = await loadAll();
 
             if (alive && mine === latest) {
                 setItems(found.flatMap(pick));
@@ -365,6 +416,38 @@ function useLoaded<T>(pick: (loaded: Loaded) => T[]): readonly T[] {
     return items;
 }
 
+/**
+ * True once every folder that is on has been imported: before that, a key the address names may be a
+ * page that is still on its way.
+ */
+export function useExtensionsLoaded(): boolean {
+    const [loaded, setLoaded] = useState(false);
+
+    useEffect(() => {
+        let alive = true;
+
+        const update = (): void => {
+            void (async () => {
+                await loadAll();
+
+                if (alive && known) {
+                    setLoaded(true);
+                }
+            })();
+        };
+
+        update();
+        listeners.add(update);
+
+        return () => {
+            alive = false;
+            listeners.delete(update);
+        };
+    }, []);
+
+    return loaded;
+}
+
 /** The status items of every folder that is on and loaded; empty until the modules are in. */
 export function useStatusItems(): readonly FolderStatusItem[] {
     return useLoaded(pickStatus);
@@ -378,6 +461,11 @@ export function useSettingsSections(): readonly FolderSettingsSection[] {
 /** The side panels of every folder that is on and loaded; empty until the modules are in. */
 export function usePanels(): readonly FolderPanel[] {
     return useLoaded(pickPanels);
+}
+
+/** The pages of every folder that is on and loaded; empty until the modules are in. */
+export function usePages(): readonly FolderPage[] {
+    return useLoaded(pickPages);
 }
 
 const pickHeader = (loaded: Loaded): FolderHeaderItem[] => loaded.header;
@@ -422,6 +510,13 @@ export function useToolIcons(): readonly FolderToolIcon[] {
     return useLoaded(pickTools);
 }
 
+const pickToolViews = (loaded: Loaded): FolderToolView[] => loaded.toolViews;
+
+/** How extensions show their tools' arguments; empty until the modules are in. */
+export function useToolViews(): readonly FolderToolView[] {
+    return useLoaded(pickToolViews);
+}
+
 const pickNewSession = (loaded: Loaded): FolderNewSessionItem[] => loaded.newSession;
 
 /** The options extensions add to the new-session folder picker; empty until the modules are in. */
@@ -434,4 +529,18 @@ const pickSessionMenu = (loaded: Loaded): FolderSessionMenuItem[] => loaded.sess
 /** The items extensions add to every session row's menu; empty until the modules are in. */
 export function useSessionMenu(): readonly FolderSessionMenuItem[] {
     return useLoaded(pickSessionMenu);
+}
+
+const pickSessionRow = (loaded: Loaded): FolderSessionRowItem[] => loaded.sessionRow;
+
+/** The marks extensions draw on every session row; empty until the modules are in. */
+export function useSessionRows(): readonly FolderSessionRowItem[] {
+    return useLoaded(pickSessionRow);
+}
+
+const pickSessionFilter = (loaded: Loaded): FolderSessionFilter[] => loaded.sessionFilter;
+
+/** The filters extensions add to the sidebar's list; empty until the modules are in. */
+export function useSessionFilters(): readonly FolderSessionFilter[] {
+    return useLoaded(pickSessionFilter);
 }

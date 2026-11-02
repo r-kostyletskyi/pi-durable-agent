@@ -7,7 +7,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { promisify } from "node:util";
 
-import { linkedWorktreeOf, makeWorktree, removeWorktree, slugOf, worktreeOf } from "./worktree.ts";
+import { mainOfRemembered } from "./remembered.ts";
+import {
+    groupOf,
+    linkedWorktreeOf,
+    mainCheckoutOf,
+    makeWorktree,
+    removeWorktree,
+    slugOf,
+    worktreeOf,
+} from "./worktree.ts";
 
 const run = promisify(execFile);
 
@@ -277,6 +286,100 @@ void describe("git-worktree linkedWorktreeOf", () => {
         } finally {
             await rm(at, { recursive: true, force: true });
         }
+    });
+});
+
+void describe("git-worktree mainCheckoutOf", () => {
+    void it("answers the repository's folder for a worktree, and nothing for any other folder", async () => {
+        const at = await mkdtemp(join(tmpdir(), "git-worktree-main-"));
+
+        try {
+            const repo = join(at, "repo");
+            const data = join(at, "data");
+            const git = (cwd: string, args: string[]) =>
+                run(
+                    "git",
+                    [
+                        "-c",
+                        "user.name=t",
+                        "-c",
+                        "user.email=t@t",
+                        "-c",
+                        "commit.gpgsign=false",
+                        ...args,
+                    ],
+                    { cwd },
+                );
+
+            await run("git", ["init", "-q", "-b", "main", repo]);
+            await git(repo, ["commit", "-q", "--allow-empty", "-m", "first"]);
+            await mkdir(join(repo, "src"));
+
+            const made = await makeWorktree(data, repo, "side");
+
+            // git answers with the path it resolved, and /var is a link to /private/var.
+            assert.equal(await mainCheckoutOf(made.path), await realpath(repo));
+            assert.equal(await mainCheckoutOf(repo), undefined);
+            assert.equal(await mainCheckoutOf(join(repo, "src")), undefined);
+            assert.equal(await mainCheckoutOf(at), undefined);
+        } finally {
+            await rm(at, { recursive: true, force: true });
+        }
+    });
+});
+
+void describe("git-worktree groupOf", () => {
+    void it("keeps a worktree under its repository once git has forgotten it", async () => {
+        const at = await mkdtemp(join(tmpdir(), "git-worktree-group-"));
+
+        try {
+            const repo = join(at, "repo");
+            const data = join(at, "data");
+            const git = (cwd: string, args: string[]) =>
+                run(
+                    "git",
+                    [
+                        "-c",
+                        "user.name=t",
+                        "-c",
+                        "user.email=t@t",
+                        "-c",
+                        "commit.gpgsign=false",
+                        ...args,
+                    ],
+                    { cwd },
+                );
+
+            await run("git", ["init", "-q", "-b", "main", repo]);
+            await git(repo, ["commit", "-q", "--allow-empty", "-m", "first"]);
+
+            const made = await makeWorktree(data, repo, "gone");
+
+            // While it is there, git says which repository it belongs to.
+            assert.equal(await groupOf(data, made.worktree), await realpath(repo));
+
+            await git(repo, ["worktree", "remove", "--force", made.worktree]);
+
+            // git has forgotten it; the repository remembered when it was made answers instead.
+            assert.equal(await mainCheckoutOf(made.worktree), undefined);
+            assert.equal(await groupOf(data, made.worktree), await realpath(repo));
+            assert.equal(await groupOf(data, join(made.worktree, "src")), await realpath(repo));
+            assert.equal(await groupOf(data, at), undefined);
+        } finally {
+            await rm(at, { recursive: true, force: true });
+        }
+    });
+
+    void it("takes the closest remembered worktree for a folder inside one", () => {
+        const rows = new Map([
+            ["/data/worktrees/repo/one", "/repo"],
+            ["/data/worktrees/repo/one/branch", "/other"],
+        ]);
+
+        assert.equal(mainOfRemembered(rows, "/data/worktrees/repo/one/branch/src"), "/other");
+        assert.equal(mainOfRemembered(rows, "/data/worktrees/repo/one/src"), "/repo");
+        assert.equal(mainOfRemembered(rows, "/data/worktrees/repo"), undefined);
+        assert.equal(mainOfRemembered(new Map(), "/repo"), undefined);
     });
 });
 

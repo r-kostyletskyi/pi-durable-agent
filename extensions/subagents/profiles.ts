@@ -15,14 +15,18 @@ export type Profile = {
     description: string;
     /** The Markdown file it was read from; a project profile replaces a user profile of the same name. */
     filePath: string;
-    /** Tool names; absent keeps every tool of the parent. */
+    /** Tool names; absent keeps every tool of the parent, an empty list gives none. */
     tools?: string[];
+    /** A `tools` value that is not a list of names, preserved so spawn reports it instead of guessing. */
+    invalidTools?: unknown;
     /** `provider/model`, as written. */
     model?: string;
     /** Preserve invalid values so spawn reports them instead of treating them as absent. */
     thinking?: unknown;
-    /** Skills preloaded in full into the child's instructions; empty when the profile names none. */
-    skills: string[];
+    /** Skill names the child lists; absent lists every skill, `none` or an empty list lists none. */
+    skills?: string[];
+    /** `system-prompt: replace`: the body takes the place of the rules section, as Pi's base prompt. */
+    replacesRules: boolean;
     instructions: string;
 };
 
@@ -30,24 +34,22 @@ function text(value: unknown): string | undefined {
     return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
+/** A bare `tools:` (null) is an empty list, not an absent key: a profile that names no tools gets none. */
 function names(value: unknown): string[] | undefined {
-    const list = Array.isArray(value)
-        ? value.filter((item) => typeof item === "string")
-        : typeof value === "string"
-          ? value.split(",")
-          : [];
-    const trimmed = list.map((item) => item.trim()).filter((item) => item !== "");
+    const list =
+        value === null
+            ? []
+            : Array.isArray(value)
+              ? value
+              : typeof value === "string"
+                ? value.split(",")
+                : undefined;
 
-    return trimmed.length === 0 ? undefined : trimmed;
-}
-
-/** `skills:` as written: absent, empty or `none` is no skills; a list or a comma-separated string, its names once each. */
-function skillList(value: unknown): string[] {
-    if (typeof value === "string" && value.trim().toLowerCase() === "none") {
-        return [];
+    if (list === undefined || !list.every((item): item is string => typeof item === "string")) {
+        return undefined;
     }
 
-    return [...new Set(names(value) ?? [])];
+    return list.map((item) => item.trim()).filter((item) => item !== "");
 }
 
 async function readFolder(folder: string, into: Map<string, Profile>): Promise<void> {
@@ -70,20 +72,33 @@ async function readFolder(folder: string, into: Map<string, Profile>): Promise<v
                 continue;
             }
 
-            const tools = names(frontmatter["tools"]);
+            const rawTools = frontmatter["tools"];
+            const tools = rawTools === undefined ? undefined : names(rawTools);
             const model = text(frontmatter["model"]);
             const rawThinking = frontmatter["thinking"];
             const thinking = typeof rawThinking === "string" ? rawThinking.trim() : rawThinking;
+            const rawSkills = frontmatter["skills"];
+            const skills =
+                rawSkills === undefined
+                    ? undefined
+                    : text(rawSkills) === "none"
+                      ? []
+                      : names(rawSkills);
 
             into.set(name, {
                 name,
                 description,
                 filePath,
-                skills: skillList(frontmatter["skills"]),
                 instructions: body.trim(),
-                ...(tools === undefined ? {} : { tools }),
+                ...(tools !== undefined
+                    ? { tools }
+                    : rawTools === undefined
+                      ? {}
+                      : { invalidTools: rawTools }),
                 ...(model === undefined ? {} : { model }),
                 ...(thinking === undefined ? {} : { thinking }),
+                ...(skills === undefined ? {} : { skills }),
+                replacesRules: text(frontmatter["system-prompt"]) === "replace",
             });
         } catch {
             // A file that does not parse is not a profile; the others still are.

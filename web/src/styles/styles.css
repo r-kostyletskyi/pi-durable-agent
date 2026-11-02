@@ -52,6 +52,15 @@
     --role-ember: var(--ctp-peach);
     /* A message an agent wrote, not the person: a report, an instruction. */
     --role-agent: var(--ctp-teal);
+    /* A tag's colour: the person picks one, so these name the hue and mean nothing else. */
+    --role-tag-red: var(--ctp-red);
+    --role-tag-peach: var(--ctp-peach);
+    --role-tag-yellow: var(--ctp-yellow);
+    --role-tag-green: var(--ctp-green);
+    --role-tag-teal: var(--ctp-teal);
+    --role-tag-blue: var(--ctp-blue);
+    --role-tag-mauve: var(--ctp-mauve);
+    --role-tag-pink: var(--ctp-pink);
     --role-think-minimal: var(--ctp-teal);
     --role-think-low: var(--ctp-blue);
     --role-think-medium: var(--ctp-sapphire);
@@ -93,6 +102,14 @@
     --color-spark: var(--role-spark);
     --color-ember: var(--role-ember);
     --color-agent: var(--role-agent);
+    --color-tag-red: var(--role-tag-red);
+    --color-tag-peach: var(--role-tag-peach);
+    --color-tag-yellow: var(--role-tag-yellow);
+    --color-tag-green: var(--role-tag-green);
+    --color-tag-teal: var(--role-tag-teal);
+    --color-tag-blue: var(--role-tag-blue);
+    --color-tag-mauve: var(--role-tag-mauve);
+    --color-tag-pink: var(--role-tag-pink);
     --color-think-minimal: var(--role-think-minimal);
     --color-think-low: var(--role-think-low);
     --color-think-medium: var(--role-think-medium);
@@ -256,6 +273,15 @@ body {
     animation: fold-close 150ms ease-out forwards;
 }
 
+/*
+ * A report several screens long crosses its distance in a few frames, and the eye reads that as a jump rather than as
+ * movement. Past a screen and a half the fold is dropped for a fade: the height is there at once, the content arrives.
+ */
+[data-slot="collapsible-content"][data-state="open"][data-beyond] {
+    grid-template-rows: 1fr;
+    animation-name: drop-in;
+}
+
 /* A menu is smaller and opened more often than a dialog: it fades faster and carries no motion. */
 [data-slot="dropdown-menu-content"] {
     animation: drop-in 120ms ease-out;
@@ -263,6 +289,15 @@ body {
 
 [data-slot="dropdown-menu-content"][data-state="closed"] {
     animation: drop-out 100ms ease-out forwards;
+}
+
+/* The settings sheet slides over the app from the right edge, with the scrim fading behind it. */
+[data-slot="sheet-content"] {
+    animation: panel-in 200ms ease-out;
+}
+
+[data-slot="sheet-content"][data-state="closed"] {
+    animation: panel-out 200ms ease-out forwards;
 }
 
 /* An extension's panel comes in from the edge, as the settings panel does. */
@@ -295,6 +330,11 @@ body {
     animation: panel-in 200ms ease-out;
 }
 
+/* An extension's page takes the conversation's place; it fades in over it. */
+[data-slot="page-host"] {
+    animation: drop-in 150ms ease-out;
+}
+
 /* Forwards: the panel keeps the end of its exit until the frame it is dropped from. */
 [data-slot="panel-host"][data-leaving] {
     animation: panel-out 200ms ease-out forwards;
@@ -312,6 +352,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
     [data-slot="collapsible-content"],
+    [data-slot="collapsible-content"][data-state="open"][data-beyond],
     [data-slot="dropdown-menu-content"] {
         animation: none;
     }
@@ -321,8 +362,11 @@ body {
     [data-slot="dialog-overlay"],
     [data-slot="dialog-content"][data-state="closed"],
     [data-slot="dialog-overlay"][data-state="closed"],
+    [data-slot="sheet-content"],
+    [data-slot="sheet-content"][data-state="closed"],
     [data-slot="panel-host"],
-    [data-slot="panel-host"][data-leaving] {
+    [data-slot="panel-host"][data-leaving],
+    [data-slot="page-host"] {
         animation-duration: 1ms;
     }
 
