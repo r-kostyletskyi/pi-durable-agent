@@ -166,7 +166,7 @@ export default { status: [{ id: "cwd", slot: "start", component: Item }] } satis
   `actionRef<Args, Result>(extension, name, parse)` in `shared/extension-api.ts`; put it in a browser-safe
   `refs.ts` in the folder. `parse(value: unknown): Result` returns the result or throws; `callAction`
   returns what it returns, and a throw becomes the error of the call. The server never uses the ref.
-- **Settings sections** (`settings: [{ id, title, group?, component }]`) are drawn in the Settings panel
+- **Settings sections** (`settings: [{ id, title, group?, component }]`, or `subsections` in place of `component`) are drawn in the Settings panel
   after the core Session block. Each is an accordion row, closed by default; the component mounts only
   while the row is open, so a closed section fetches nothing. Open rows are remembered per device
   (`localStorage` key `settings:open`). `group` is `"agent"` (what the agent is told and runs with:
@@ -174,6 +174,10 @@ export default { status: [{ id: "cwd", slot: "start", component: Item }] } satis
   labels the groups (Agent, Device), and a section without a known `group` goes under "Other". They
   get the same `session` as status items. Each sits in an error boundary; the loading, skipping,
   duplicate-`id` and function-component rules are those of status items.
+  A section may give a non-empty `subsections: [{ id, title, component }]` instead of a `component`
+  (not both): when open, its row lists the subsections as indented accordion rows, each with its own
+  open state (`settings:open` key `${folder}:${id}/${subId}`, kept when the section is closed), its own
+  error boundary, and a component that mounts only while its row is open.
 - **An extension owns its settings:** its defaults, validation, storage and the effect of a change.
   The core only draws the section. Store the value through the folder's own actions (a broken or
   missing file gives the defaults), validate `args` there, and apply the change in the browser at once
@@ -918,9 +922,11 @@ on each other's files.
 plan (PDP), to the system prompt as one `personal` section. The section is tagged, as sections are
 by default.
 
-- **Where it is set.** Settings → Personal: an Instructions text area (Markdown), and a PDP switch
-  that opens a guidance text area (with a reset to the default) and a list of topics, each with a
-  deadline and a done box.
+- **Where it is set.** Settings → Personal, in two subsections of `web.tsx`. Instructions: a text
+  area (Markdown). Development plan: a "Send to the agent" switch that opens a guidance text area
+  (with a reset to the default) and a list of topics, each with a deadline and a done box. Each
+  subsection loads, edits and saves only its own part; a save reads the latest config and replaces
+  just that part, so saving one never overwrites the other.
 - **Where it lives.** `personal.json` in the data directory, written atomically:
   `{ "instructions": "", "pdp": { "enabled": false, "guidance": "…", "topics": [{ "topic": "", "deadline": "YYYY-MM-DD", "done": false }] } }`.
   A missing or broken file means the defaults (no instructions, plan off); a wrong field falls back

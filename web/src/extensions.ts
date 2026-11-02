@@ -18,6 +18,7 @@ import type {
     PanelItem,
     SessionMenuItem,
     SettingsSection,
+    SettingsSubsection,
     SidebarBottomItem,
     StatusItem,
     StatusRowItem,
@@ -86,13 +87,39 @@ function isStatusRowItem(value: unknown): value is StatusRowItem {
     return submenu === undefined || typeof submenu === "function";
 }
 
-function isSection(value: unknown): value is SettingsSection {
+function isSubsection(value: unknown): value is SettingsSubsection {
     return (
         typeof value === "object" &&
         value !== null &&
         typeof Reflect.get(value, "id") === "string" &&
         typeof Reflect.get(value, "title") === "string" &&
         typeof Reflect.get(value, "component") === "function"
+    );
+}
+
+/** A section has a `component` or a non-empty list of valid `subsections`; both or neither is rejected. */
+function isSection(value: unknown): value is SettingsSection {
+    if (
+        typeof value !== "object" ||
+        value === null ||
+        typeof Reflect.get(value, "id") !== "string" ||
+        typeof Reflect.get(value, "title") !== "string"
+    ) {
+        return false;
+    }
+
+    const component: unknown = Reflect.get(value, "component");
+    const subsections: unknown = Reflect.get(value, "subsections");
+
+    if (subsections === undefined) {
+        return typeof component === "function";
+    }
+
+    return (
+        component === undefined &&
+        Array.isArray(subsections) &&
+        subsections.length > 0 &&
+        subsections.every(isSubsection)
     );
 }
 

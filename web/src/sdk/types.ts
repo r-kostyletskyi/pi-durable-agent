@@ -74,14 +74,35 @@ export type SettingsProps = StatusProps;
  */
 export type SettingsGroup = "agent" | "device";
 
+/** One collapsible part of a settings section that is split into parts. */
+export type SettingsSubsection = {
+    id: string;
+    title: string;
+    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+    component: ComponentType<SettingsProps>;
+};
+
+/**
+ * A row in Settings: either one `component`, or `subsections`, each its own collapsible row inside
+ * the section. Exactly one of the two.
+ */
 export type SettingsSection = {
     id: string;
     title: string;
     /** Absent, or a value the shell does not know, lists the section under "Other". */
     group?: SettingsGroup | undefined;
-    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
-    component: ComponentType<SettingsProps>;
-};
+} & (
+    | {
+          /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+          component: ComponentType<SettingsProps>;
+          subsections?: never;
+      }
+    | {
+          /** At least one; each subsection's component follows the same plain-function rule. */
+          subsections: SettingsSubsection[];
+          component?: never;
+      }
+);
 
 export type PanelProps = StatusProps & { onClose: () => void };
 
