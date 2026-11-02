@@ -980,3 +980,33 @@ and the project's instruction files.
   `<cwd>/.pi/skills`, `<cwd>/.agents/skills`, `~/.agents/skills`; the first skill of a name wins).
   Pi marks only the first two as `user` and `project`, so the badge for the `.agents/skills` folders
   is derived from the file's place: under the session's folder is `project`, under home is `user`.
+
+## Learning lessons
+
+`extensions/learning` turns the learning plan of [Personal](#personal) into lessons on top of the
+`teach` skill ([README](../extensions/learning/README.md)). It installs the `suggest_lesson` tool and
+the `learning` prompt section.
+
+- **Workspaces.** `~/learning/<slug>`, or `PI_LEARNING_ROOT/<slug>`; a slug is kebab case
+  (`^[a-z0-9]+(-[a-z0-9]+)*$`). Inside: `MISSION.md`, `lessons/*.html`, `learning-records/*.md`,
+  `assets/`, as the `teach` skill lays them out. A session whose folder is inside the root is a
+  lesson session of the first folder under it; every other top-level session is a work session.
+- **Work session.** The section lists each workspace with the first heading of its `MISSION.md` and
+  the titles of its learning records (the latest 50). When the work substantively touches a subtopic
+  of a PDP topic that is not learned, the agent calls `suggest_lesson` once; if it is learned, it
+  reminds the owner and cites the record. It never teaches a full lesson there.
+- **Cards.** `suggest_lesson` (`slug`, `topic`, `subtopic`) adds a card to `learning.json` in the data
+  directory, written atomically: `{ "suggestions": { "<session id>": [{ id, slug, topic, subtopic }] } }`.
+  The same slug and subtopic is added once per session. The actions `suggestions`, `skip` and
+  `start` read and change the cards; `start` creates the workspace, removes the card and returns the
+  folder and first message (`/skill:teach` and a request for ONE lesson) for the new session.
+- **Lesson session.** The section carries the quiz contract. The `lessons` action lists
+  `lessons/*.html` with their `<title>`. Raw HTTP, `GET` only: `/quiz.js` and
+  `/lesson/<slug>/<path>`, the latter refusing anything outside the workspace (`..`, encoded `..`,
+  absolute paths, symlinks out) with 404. A lesson `.html` is sent self-contained (the quiz widget,
+  workspace stylesheets and scripts, and images are written into it), since a sandboxed frame's
+  requests are cross-site and the core refuses them; links to other lessons are posted to the panel
+  as `learning.open`. Lessons run in an iframe with `sandbox="allow-scripts"`;
+  the quiz posts the answers to the page around it, which sends them to the session as a message.
+- **Subagents do not get it.** Both sections ask `host.sessionOwner` and render nothing for a
+  conversation that has an owner; `suggest_lesson` is refused there and in a lesson session.
