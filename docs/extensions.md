@@ -948,7 +948,9 @@ comes from, and sets per skill whether the model may use it. It installs the `sk
 section, which used to be rendered by `extensions/prompt`; that extension now holds only the rules
 and the project's instruction files.
 
-- **Where it is set.** Settings → Skills, two subsections of `web.tsx`. Installed: one row per skill
+- **Where it is set.** Settings → Skills, three subsections of `web.tsx`. Global: the owner's own
+  skills, in every project (`~/.agents/skills`, `~/.pi/agent/skills`). Project: the skills that
+  come with the session's folder (`<cwd>/.agents/skills`, `<cwd>/.pi/skills`). Both list one row per skill
   with its name, a source badge (`user` or `project`), the description (two lines, tap to expand),
   an `Off` / `Auto` / `Always` control, a `Use` button that adds `/skill:name ` to the message box,
   and, for a mode that is not the default, a "changed" mark and `Reset`. A filter box appears above

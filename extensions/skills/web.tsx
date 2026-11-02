@@ -159,8 +159,31 @@ function Row({
     );
 }
 
-function Installed({ session }: SettingsProps) {
-    const { view, setView, error, setError, id } = useView(session);
+/**
+ * Global skills are the owner's own, in every project (`~/.agents/skills`, `~/.pi/agent/skills`);
+ * project skills come with the session's folder (`<cwd>/.agents/skills`, `<cwd>/.pi/skills`).
+ */
+type Scope = "global" | "project";
+
+function GlobalSkills(props: SettingsProps) {
+    return <Installed {...props} scope="global" />;
+}
+
+function ProjectSkills(props: SettingsProps) {
+    return <Installed {...props} scope="project" />;
+}
+
+function Installed({ session, scope }: SettingsProps & { scope: Scope }) {
+    const { view: all, setView, error, setError, id } = useView(session);
+    const view =
+        all === null
+            ? null
+            : {
+                  ...all,
+                  skills: all.skills.filter(
+                      (skill) => (skill.source === "project") === (scope === "project"),
+                  ),
+              };
     const [saving, setSaving] = useState<string | null>(null);
     const [filter, setFilter] = useState("");
 
@@ -192,9 +215,11 @@ function Installed({ session }: SettingsProps) {
     return (
         <div className="text-meta flex flex-col gap-3">
             <p className="text-faint">
+                {scope === "global"
+                    ? "Your own skills, in every project."
+                    : `Skills that come with ${session?.cwd ?? "this session's folder"}.`}{" "}
                 Off: only with <span className="font-mono">/skill:name</span>. Auto: listed for the
-                model to pick. Always: the whole skill is in every request. A choice applies to
-                every project.
+                model to pick. Always: the whole skill is in every request.
             </p>
 
             {view.skills.length >= FILTER_FROM ? (
@@ -216,7 +241,11 @@ function Installed({ session }: SettingsProps) {
             )}
 
             {view.skills.length === 0 ? (
-                <p className="text-faint">No skills found.</p>
+                <p className="text-faint">
+                    {scope === "global"
+                        ? "No skills in ~/.agents/skills or ~/.pi/agent/skills."
+                        : "No skills in this folder's .agents/skills or .pi/skills."}
+                </p>
             ) : shown.length === 0 ? (
                 <p className="text-faint">No skill matches.</p>
             ) : (
@@ -275,7 +304,8 @@ export default {
             title: "Skills",
             group: "agent",
             subsections: [
-                { id: "installed", title: "Installed", component: Installed },
+                { id: "global", title: "Global", component: GlobalSkills },
+                { id: "project", title: "Project", component: ProjectSkills },
                 { id: "problems", title: "Problems", component: Problems },
             ],
         },
