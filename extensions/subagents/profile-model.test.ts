@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { ActionError } from "../../server/sdk.ts";
-import { writeProfileModel } from "./profile-model.ts";
+import { writeProfileModel, writeProfileSkills } from "./profile-model.ts";
 
 const FRONTMATTER = "---\nname: counter\ndescription: Counts things\ntools: read, grep\n";
 
@@ -149,5 +149,65 @@ void describe("writeProfileModel", () => {
             message: /edit it by hand/,
         });
         assert.equal(await read(), before, "the folded value and its continuation line stay");
+    });
+
+    void it("inserts a skills line under the opening marker and leaves every other byte", async () => {
+        await writeFile(file, profile(FRONTMATTER));
+        await writeProfileSkills(file, ["tdd", "pr"]);
+
+        assert.equal(
+            await read(),
+            profile(
+                `---\nskills: tdd, pr\nname: counter\ndescription: Counts things\ntools: read, grep\n`,
+            ),
+        );
+    });
+
+    void it("replaces a skills line in place, beside a model it does not touch", async () => {
+        await writeFile(file, profile(`${FRONTMATTER}model: faux/profile\nskills: old\n`));
+        await writeProfileSkills(file, ["a", "b", "c"]);
+
+        assert.equal(await read(), profile(`${FRONTMATTER}model: faux/profile\nskills: a, b, c\n`));
+    });
+
+    void it("removes the skills line when the list is empty, and does nothing when there is none", async () => {
+        await writeFile(file, profile(`${FRONTMATTER}skills: a, b\n`));
+        await writeProfileSkills(file, []);
+
+        assert.equal(await read(), profile(FRONTMATTER));
+
+        await writeProfileSkills(file, []);
+
+        assert.equal(await read(), profile(FRONTMATTER));
+    });
+
+    void it("replaces an inline list with the one-line form", async () => {
+        await writeFile(file, profile(`${FRONTMATTER}skills: [a, b]\n`));
+        await writeProfileSkills(file, ["c"]);
+
+        assert.equal(await read(), profile(`${FRONTMATTER}skills: c\n`));
+    });
+
+    void it("refuses a multi-line skills list, to set or to remove", async () => {
+        const before = profile(`${FRONTMATTER}skills:\n  - a\n  - b\n`);
+
+        await writeFile(file, before);
+
+        await assert.rejects(writeProfileSkills(file, ["c"]), ActionError);
+        await assert.rejects(writeProfileSkills(file, []), {
+            message: /edit it by hand/,
+        });
+        assert.equal(await read(), before, "the list stays as written");
+    });
+
+    void it("refuses a repeated skills: line", async () => {
+        const before = profile(`${FRONTMATTER}skills: a\nskills: b\n`);
+
+        await writeFile(file, before);
+
+        await assert.rejects(writeProfileSkills(file, ["c"]), {
+            message: /more than one skills: line/,
+        });
+        assert.equal(await read(), before);
     });
 });

@@ -143,10 +143,40 @@ skipped; they do not prevent other profiles from loading.
 | `tools`       | No            | Comma-separated names or a YAML list; an allowlist intersected with the parent's tools.                 |
 | `model`       | Yes, at spawn | Exact `provider/modelId`; must be available and authenticated.                                          |
 | `thinking`    | No            | Supported string level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; omitted means `off`. |
+| `skills`      | No            | Comma-separated names or a YAML list of skills preloaded in full; absent, empty or `none` means none.   |
 
 The Markdown body becomes the child's instructions followed by the extension's agent protocol.
-Unknown frontmatter fields are ignored. In particular, `skills` does not select skills, and
-`system-prompt: replace` does not replace the system prompt.
+Unknown frontmatter fields are ignored. In particular, `system-prompt: replace` does not replace
+the system prompt.
+
+### Skills
+
+`skills` names the skills the child starts with, and they are the only skills it has:
+
+```yaml
+skills: tdd, pr
+# or
+skills:
+    - tdd
+    - pr
+```
+
+- **Syntax.** A comma-separated string or a YAML list; names are trimmed, empty ones dropped,
+  repeats removed, the order kept. Absent, empty, the string `none` and any other kind of value
+  (a number, a map) all mean no skills.
+- **Preloaded in full.** At spawn each named skill is read from the folder the profile was read from
+  (the parent's folder, or `host.cwd`), searched in the core's usual order, and written as the same
+  `<skill>` block `/skill:name` produces. The child's instructions are the profile body, the skill
+  blocks in the order named, then the agent protocol; with no skills there is no extra blank section.
+- **Spawn fails on a name it cannot resolve.** A skill that is not found, or whose file cannot be
+  read, makes `agent_spawn` return an error naming the profile, the missing skills and the skills
+  that exist. No conversation or task is created.
+- **Modes do not apply.** The Manual / Auto / Always choice of the `skills` extension decides what a
+  top-level session is told; a profile is explicit, so a `manual` skill can be named and an `auto` one
+  is not loaded unless named.
+- **No general list.** The `skills` prompt section renders nothing for a conversation that has an
+  owner, so a subagent never sees the list of skills and cannot load others by itself; a skill meant
+  for the user, such as `teach`, never reaches a subagent unless a profile names it.
 
 The tool list can also be written as:
 
@@ -177,6 +207,16 @@ Important details:
   than reporting an unknown profile. The report header still omits the actual model; inspect the
   child's model/statistics if needed. A successful spawn is not proof that a later provider request
   will succeed.
+
+### Choosing a profile's skills
+
+Under a profile's model line the list shows its skills as small chips, and a **Skills** button beside
+**Change** opens a dialog with one checkbox per skill (name and one-line description; a filter box
+appears above eight). **OK** writes the ticked skills with the `setSkills` action as one
+`skills: a, b` line, or removes the line when none is ticked; **Cancel** discards. The picker is fed by
+`skillNames`, the skills of `host.cwd` by name, and `setSkills` refuses a name outside that list.
+`profile-model.ts` keeps its guarantees (one line, no other byte, atomic write); a `skills` written as
+a multi-line YAML list is refused with "edit it by hand" instead of being rewritten.
 
 ### Changing a model from the Extensions dialog
 
@@ -216,8 +256,9 @@ instructions and optional tool allowlist. The parent's model and thinking are ne
 relevant paths, constraints, expected output, and whether edits are permitted. Include the check to
 run for an implementation task. A follow-up through `agent_send` keeps the child's own context.
 
-Other installed prompt sections still apply: project instructions and, when the tools permit
-reading them, skills. The profile body does not replace those sections. The `subagents` extension
+Other installed prompt sections still apply, such as project instructions, and the profile body does
+not replace them. The exception is skills: a child gets exactly the skills its profile names, never
+the list a top-level session gets. The `subagents` extension
 itself is removed from the child by name, so the child has neither these four tools nor the
 orchestrator's `agents` prompt section. Recursive delegation is not supported.
 
@@ -377,18 +418,20 @@ child process is created here.
 
 ### File map
 
-| File               | Responsibility                                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `profiles.ts`      | Profile discovery, frontmatter parsing, and precedence.                                                                           |
-| `server.ts`        | Four tools, `agents` prompt section, durable agent document, anchor and reporter tasks.                                           |
-| `refs.ts`          | The `strip`, `agents`, `profiles` and `setModel` action refs and their types, shared by `server.ts`, `web.tsx` and `details.tsx`. |
-| `profile-model.ts` | Writes `model:` and `thinking:` into a profile's frontmatter, and nothing else. Tested in `profile-model.test.ts`.                |
-| `details.tsx`      | The profiles list in the Extensions dialog, with the model menu and **Use default**.                                              |
-| `area.ts`          | Pure helpers for the area: parent, order, "ago", counts. Tested in `area.test.ts`.                                                |
-| `web.tsx`          | Bot icons, the strip, the agents area, the status count and the popover marker.                                                   |
-| `server.test.ts`   | Real-Harness integration tests with a faux model and disposable SQLite storage.                                                   |
-| `README.md`        | Current usage, behavior, constraints, and maintenance guide.                                                                      |
-| `HANDOFF.md`       | Remaining proposals and historical implementation/verification context.                                                           |
+| File                 | Responsibility                                                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `profiles.ts`        | Profile discovery, frontmatter parsing (including `skills`), and precedence.                                                      |
+| `server.ts`          | Four tools, `agents` prompt section, durable agent document, anchor and reporter tasks.                                           |
+| `refs.ts`            | The `strip`, `agents`, `profiles` and `setModel` action refs and their types, shared by `server.ts`, `web.tsx` and `details.tsx`. |
+| `profile-model.ts`   | Writes `model:`, `thinking:` and `skills:` into a profile's frontmatter, and nothing else. Tested in `profile-model.test.ts`.     |
+| `profile-models.tsx` | The profiles list (Settings and Extensions dialog): model, skill chips, **Change** and **Skills** buttons.                        |
+| `skills-dialog.tsx`  | The checkbox list of skills a profile preloads, with a filter box above eight.                                                    |
+| `details.tsx`        | The profiles list in the Extensions dialog, with the model menu and **Use default**.                                              |
+| `area.ts`            | Pure helpers for the area: parent, order, "ago", counts. Tested in `area.test.ts`.                                                |
+| `web.tsx`            | Bot icons, the strip, the agents area, the status count and the popover marker.                                                   |
+| `server.test.ts`     | Real-Harness integration tests with a faux model and disposable SQLite storage.                                                   |
+| `README.md`          | Current usage, behavior, constraints, and maintenance guide.                                                                      |
+| `HANDOFF.md`         | Remaining proposals and historical implementation/verification context.                                                           |
 
 ### Parent document
 

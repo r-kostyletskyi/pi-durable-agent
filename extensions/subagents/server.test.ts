@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -32,6 +32,7 @@ import {
     agents as agentsRef,
     profiles as profilesRef,
     type ProfileRow,
+    skillNames as skillNamesRef,
     strip as stripRef,
 } from "./refs.ts";
 import subagents, { actions } from "./server.ts";
@@ -133,6 +134,7 @@ void describe("subagents", () => {
     let wiring: Wiring;
     let host: Host;
     let previousAgentDir: string | undefined;
+    let previousHome: string | undefined;
     const faux = fauxProvider({
         models: [
             { id: "parent", reasoning: true },
@@ -148,6 +150,20 @@ void describe("subagents", () => {
             join(dir, ".pi", "agents", "counter.md"),
             `---\nname: counter\ndescription: Counts things\ntools: read, grep\n${fields}\n---\n\nYou count.\n`,
         );
+    }
+
+    async function addSkill(name: string, body: string, mode: "write" | "unreadable" = "write") {
+        const folder = join(dir, ".agents", "skills", name);
+
+        await mkdir(folder, { recursive: true });
+        await writeFile(
+            join(folder, "SKILL.md"),
+            `---\nname: ${name}\ndescription: About ${name}\n---\n${body}\n`,
+        );
+
+        if (mode === "unreadable") {
+            await chmod(join(folder, "SKILL.md"), 0o000);
+        }
     }
 
     async function userTexts(id: ConversationId): Promise<string[]> {
@@ -188,6 +204,9 @@ void describe("subagents", () => {
         dir = await mkdtemp(join(tmpdir(), "subagents-"));
         previousAgentDir = process.env["PI_CODING_AGENT_DIR"];
         process.env["PI_CODING_AGENT_DIR"] = join(dir, "agent");
+        // Pi reads skills from `~/.agents/skills` too: point home at the temporary folder.
+        previousHome = process.env["HOME"];
+        process.env["HOME"] = join(dir, "home");
         await mkdir(join(dir, ".pi", "agents"), { recursive: true });
         await writeProfile(`model: ${profileModel}\nthinking: low`);
 
@@ -239,6 +258,13 @@ void describe("subagents", () => {
             await dispose();
         }
         process.env["PI_CODING_AGENT_DIR"] = previousAgentDir;
+
+        if (previousHome === undefined) {
+            delete process.env["HOME"];
+        } else {
+            process.env["HOME"] = previousHome;
+        }
+
         await rm(dir, { recursive: true, force: true });
     });
 
@@ -358,6 +384,11 @@ void describe("subagents", () => {
             label: "unsupported thinking",
             fields: `model: ${faux.provider.id}/no-thinking\nthinking: high`,
             error: /thinking.*high.*not supported/,
+        },
+        {
+            label: "unknown skill",
+            fields: `model: ${profileModel}\nskills: ghost, absent`,
+            error: /counter.*skills "ghost", "absent" not found\. Available skills: none/,
         },
         { label: "model override", extra: { model: profileModel }, error: /additional/i },
         { label: "thinking override", extra: { thinking: "low" }, error: /additional/i },
@@ -660,6 +691,7 @@ void describe("subagents", () => {
                     description: "Counts things",
                     model: profileModel,
                     thinking: "low",
+                    skills: [],
                 },
             ]);
         });
@@ -679,6 +711,7 @@ void describe("subagents", () => {
                         description: "Counts things",
                         model: "faux/checker",
                         thinking: "high",
+                        skills: [],
                     },
                 ],
             );
@@ -707,6 +740,7 @@ void describe("subagents", () => {
                     description: "Counts things",
                     model: null,
                     thinking: null,
+                    skills: [],
                 },
             ]);
         });
@@ -734,6 +768,203 @@ void describe("subagents", () => {
                 new RegExp(`model: ${profileModel}\n`),
                 "the profile keeps the model it had",
             );
+        });
+    });
+
+    void describe("skills", () => {
+        const session = () => ({ id: parent.id, cwd: dir });
+
+        async function instructionsOfChild(spawned: {
+            childIds: ConversationId[];
+        }): Promise<string> {
+            const [id] = spawned.childIds;
+
+            assert.ok(id !== undefined);
+
+            const conversation = await harness.conversation(id, context);
+
+            return (await conversation?.agent(context))?.instructions ?? "";
+        }
+
+        void it("puts each named skill, in full and in order, between the profile and the protocol", async () => {
+            await addSkill("beta", "Beta body.");
+            await addSkill("alpha", "Alpha body.");
+            await addSkill("unused", "Unused body.");
+            await writeProfile(`model: ${profileModel}\nskills: beta, alpha`);
+
+            const spawned = await spawnIn({});
+            const instructions = await instructionsOfChild(spawned);
+
+            assert.equal(spawned.isError, false, spawned.text);
+            assert.match(
+                instructions,
+                /^You count\.\n\n<skill name="beta" location="[^"]*beta\/SKILL\.md">\nReferences are relative to [^\n]*beta\.\n\nBeta body\.\n<\/skill>\n\n<skill name="alpha" location="[^"]*alpha\/SKILL\.md">\n[\s\S]*Alpha body\.\n<\/skill>\n\n## Agent protocol/,
+            );
+            assert.doesNotMatch(instructions, /Unused body\./);
+        });
+
+        for (const test of [
+            { label: "skills: none", fields: `model: ${profileModel}\nskills: none` },
+            { label: "no skills line", fields: `model: ${profileModel}` },
+        ]) {
+            void it(`adds no skill block and no blank section for ${test.label}`, async () => {
+                await addSkill("alpha", "Alpha body.");
+                await writeProfile(test.fields);
+
+                const spawned = await spawnIn({});
+                const instructions = await instructionsOfChild(spawned);
+
+                assert.equal(spawned.isError, false, spawned.text);
+                assert.match(instructions, /^You count\.\n\n## Agent protocol/);
+                assert.doesNotMatch(instructions, /<skill|Alpha body/);
+            });
+        }
+
+        void it("names the profile, the missing skill and the skills there are, and starts nothing", async () => {
+            await addSkill("alpha", "Alpha body.");
+            await writeProfile(`model: ${profileModel}\nskills: alpha, ghost`);
+
+            const spawned = await spawnIn({});
+
+            assert.equal(spawned.isError, true);
+            assert.match(spawned.text, /No agent was started\./);
+            assert.match(
+                spawned.text,
+                /Profile "counter": skill "ghost" not found\. Available skills: alpha\./,
+            );
+            assert.deepEqual(spawned.childIds, []);
+            assert.equal(titles.size, 0);
+        });
+
+        void it("fails the spawn when a named skill cannot be read", async (context_) => {
+            if (process.getuid?.() === 0) {
+                context_.skip("root reads any file");
+
+                return;
+            }
+
+            await addSkill("locked", "Locked body.", "unreadable");
+            await writeProfile(`model: ${profileModel}\nskills: locked`);
+
+            const spawned = await spawnIn({});
+
+            assert.equal(spawned.isError, true);
+            assert.deepEqual(spawned.childIds, []);
+        });
+
+        void describe("actions", () => {
+            async function rejection(promise: Promise<unknown>): Promise<ActionError> {
+                let refused: ActionError | undefined;
+
+                try {
+                    await promise;
+                } catch (error) {
+                    assert.ok(error instanceof ActionError, `an ActionError, not ${String(error)}`);
+                    refused = error;
+                }
+
+                assert.ok(refused !== undefined, "it was expected to refuse");
+
+                return refused;
+            }
+
+            function setSkills(args: unknown): Promise<ProfileRow[]> {
+                const action = actions(host)["setSkills"];
+
+                assert.ok(action !== undefined);
+
+                return Promise.resolve(action({ args, session: session() })).then((rows) =>
+                    profilesRef.parse(rows),
+                );
+            }
+
+            const file = () => join(dir, ".pi", "agents", "counter.md");
+
+            void it("lists the skills of the folder by name, with their descriptions", async () => {
+                await addSkill("beta", "Beta.");
+                await addSkill("alpha", "Alpha.");
+
+                const action = actions(host)["skillNames"];
+
+                assert.ok(action !== undefined);
+                assert.deepEqual(
+                    skillNamesRef.parse(await action({ args: undefined, session: session() })),
+                    [
+                        { name: "alpha", description: "About alpha" },
+                        { name: "beta", description: "About beta" },
+                    ],
+                );
+            });
+
+            void it("writes the skills line and returns the rows, then removes it for an empty list", async () => {
+                await addSkill("alpha", "Alpha.");
+                await addSkill("beta", "Beta.");
+
+                const rows = await setSkills({
+                    profile: "counter",
+                    skills: ["beta", " alpha ", "beta"],
+                });
+
+                assert.deepEqual(
+                    rows.map((row) => row.skills),
+                    [["beta", "alpha"]],
+                );
+                assert.match(await readFile(file(), "utf8"), /^skills: beta, alpha$/m);
+
+                const cleared = await setSkills({ profile: "counter", skills: [] });
+
+                assert.deepEqual(
+                    cleared.map((row) => row.skills),
+                    [[]],
+                );
+                assert.doesNotMatch(await readFile(file(), "utf8"), /skills:/);
+            });
+
+            void it("rejects a skill that does not exist, and leaves the file as it was", async () => {
+                await addSkill("alpha", "Alpha.");
+
+                const before = await readFile(file(), "utf8");
+                const refused = await rejection(
+                    setSkills({ profile: "counter", skills: ["alpha", "ghost"] }),
+                );
+
+                assert.match(refused.message, /Unknown skill: ghost\. Available: alpha\./);
+                assert.equal(await readFile(file(), "utf8"), before);
+            });
+
+            void it("rejects arguments that are not a profile and a list of names", async () => {
+                await addSkill("alpha", "Alpha.");
+
+                for (const args of [
+                    undefined,
+                    { profile: "", skills: [] },
+                    { profile: "counter" },
+                    { profile: "counter", skills: "alpha" },
+                    { profile: "counter", skills: [7] },
+                    { profile: "counter", skills: [""] },
+                    { profile: "counter", skills: ["a, b"] },
+                ]) {
+                    await rejection(setSkills(args));
+                }
+
+                assert.match(
+                    (await rejection(setSkills({ profile: "../counter", skills: [] }))).message,
+                    /Unknown agent profile/,
+                );
+            });
+
+            void it("refuses a profile whose skills are a multi-line list", async () => {
+                await addSkill("alpha", "Alpha.");
+                await writeProfile(`model: ${profileModel}\nskills:\n  - alpha`);
+
+                const before = await readFile(file(), "utf8");
+
+                assert.match(
+                    (await rejection(setSkills({ profile: "counter", skills: ["alpha"] }))).message,
+                    /edit it by hand/,
+                );
+                assert.equal(await readFile(file(), "utf8"), before);
+            });
         });
     });
 

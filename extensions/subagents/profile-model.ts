@@ -1,6 +1,6 @@
 /**
- * The model of an agent profile, written where the spawn reads it: the top-level `model:` and
- * `thinking:` lines of the frontmatter, and no other byte of the file. Ported from
+ * The model and the skills of an agent profile, written where the spawn reads them: the top-level
+ * `model:`, `thinking:` and `skills:` lines of the frontmatter, and no other byte of the file. Ported from
  * `pi-herdr-subagents` `src/ui/agent-models/write.ts` (MIT, Copyright (c) 2026 vantuh), which keeps
  * the same rules: a symlink is edited where it points, the file is replaced atomically, and an edit
  * that would change any other field is refused instead of written.
@@ -21,7 +21,10 @@ export type ProfileModel = {
     thinking: string | null;
 };
 
-/** Whether the edited file parses to the same fields, with the two this edit names replaced. */
+/** One top-level line to set, or to remove when `line` is null; `value` is what the file must parse to. */
+type LineEdit = { key: string; line: string | null; value: unknown };
+
+/** Whether the edited file parses to the same fields, with the ones this edit names replaced. */
 function sameFrontmatter(content: string, expected: Record<string, unknown>): boolean {
     try {
         return isDeepStrictEqual(parseFrontmatter(content).frontmatter, expected);
@@ -31,11 +34,11 @@ function sameFrontmatter(content: string, expected: Record<string, unknown>): bo
 }
 
 /**
- * Writes the model and the thinking level into a profile, keeping its mode, its line endings and its
+ * Sets or removes the named top-level lines of a profile, keeping its mode, its line endings and its
  * body. Throws an `ActionError` for a file it will not touch and the file system's own error for a
  * write that fails.
  */
-export async function writeProfileModel(filePath: string, edit: ProfileModel): Promise<void> {
+async function writeLines(filePath: string, wanted: readonly LineEdit[]): Promise<void> {
     const target = await realpath(filePath);
     const content = await readFile(target, "utf8");
     const newline = content.includes("\r\n") ? "\r\n" : "\n";
@@ -44,11 +47,6 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
     if (lines[0] !== "---") {
         throw new ActionError("The profile has no frontmatter block.");
     }
-
-    const wanted = [
-        ["model", edit.model],
-        ["thinking", edit.thinking],
-    ] as const;
 
     /** The indices of the top-level `key:` lines inside the block, before anything moves. */
     const scan = (key: string): number[] => {
@@ -63,7 +61,7 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
             .filter((index) => index > 0 && index < end && lines[index]?.startsWith(`${key}:`));
     };
 
-    const found = new Map(wanted.map(([key]) => [key, scan(key)]));
+    const found = new Map(wanted.map(({ key }) => [key, scan(key)]));
 
     for (const [key, indices] of found) {
         if (indices.length > 1) {
@@ -84,7 +82,7 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
     const expected = { ...frontmatter };
     const inserted: string[] = [];
 
-    for (const [key, value] of wanted) {
+    for (const { key, line, value } of wanted) {
         // Recomputed: the lines moved when the previous key was inserted or removed.
         const index = scan(key)[0];
 
@@ -94,15 +92,13 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
             );
         }
 
-        if (value === null) {
+        if (line === null) {
             if (index !== undefined) {
                 lines.splice(index, 1);
             }
 
             delete expected[key];
         } else {
-            const line = `${key}: ${JSON.stringify(value)}`;
-
             if (index === undefined) {
                 inserted.push(line);
             } else {
@@ -113,7 +109,7 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
         }
     }
 
-    // Both new lines go under the opening marker, in the order this edit names them.
+    // The new lines go under the opening marker, in the order this edit names them.
     lines.splice(1, 0, ...inserted);
 
     const updated = lines.join(newline);
@@ -126,4 +122,40 @@ export async function writeProfileModel(filePath: string, edit: ProfileModel): P
     const { mode } = await stat(target);
 
     await writeFileAtomic(target, updated, { mode: mode & 0o777 });
+}
+
+/** Writes the model and the thinking level into a profile. */
+export async function writeProfileModel(filePath: string, edit: ProfileModel): Promise<void> {
+    await writeLines(filePath, [
+        {
+            key: "model",
+            line: edit.model === null ? null : `model: ${JSON.stringify(edit.model)}`,
+            value: edit.model,
+        },
+        {
+            key: "thinking",
+            line: edit.thinking === null ? null : `thinking: ${JSON.stringify(edit.thinking)}`,
+            value: edit.thinking,
+        },
+    ]);
+}
+
+/**
+ * Writes the skills of a profile as one `skills: a, b` line, or removes the line when there are
+ * none. A `skills` written as a multi-line list is refused, like any value this edit cannot replace
+ * in one line.
+ */
+export async function writeProfileSkills(
+    filePath: string,
+    skills: readonly string[],
+): Promise<void> {
+    const joined = skills.join(", ");
+
+    await writeLines(filePath, [
+        {
+            key: "skills",
+            line: skills.length === 0 ? null : `skills: ${joined}`,
+            value: skills.length === 0 ? null : joined,
+        },
+    ]);
 }

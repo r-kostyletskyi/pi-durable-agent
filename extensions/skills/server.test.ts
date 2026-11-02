@@ -37,21 +37,25 @@ function hostFor(dir: string, cwd: string): Host {
 }
 
 /** What the section reads of a prompt build: the folder and the tool names. */
-function inputFor(cwd: string, tools: readonly string[]): PromptInput {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the section reads only `agent.cwd` and `agent.tools`, which the harness would brand
-    return { agent: { cwd, tools: tools.map((name) => ({ name })) } } as unknown as PromptInput;
+function inputFor(cwd: string, tools: readonly string[], conversationId = "1"): PromptInput {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the section reads only `conversationId`, `agent.cwd` and `agent.tools`, which the harness would brand
+    return {
+        conversationId,
+        agent: { cwd, tools: tools.map((name) => ({ name })) },
+    } as unknown as PromptInput;
 }
 
 async function prompt(
     host: Host,
     cwd: string,
     tools: readonly string[] = ["read"],
+    conversationId = "1",
 ): Promise<string | undefined> {
     const found = (skills(host).sections ?? []).find((each) => each.key === "skills");
 
     assert.ok(found, "the extension installs a `skills` section");
 
-    return await found.render(inputFor(cwd, tools), BACKGROUND_CONTEXT);
+    return await found.render(inputFor(cwd, tools, conversationId), BACKGROUND_CONTEXT);
 }
 
 async function call(
@@ -162,6 +166,25 @@ void describe("skills", () => {
         await call(host, "setMode", { name: "hidden", mode: "auto" });
 
         assert.match((await prompt(host, cwd)) ?? "", /<name>hidden<\/name>/);
+    });
+
+    void it("renders nothing for a conversation that has an owner, and the list for one that has none", async () => {
+        await addSkill(cwd, "listed", "Listed body.");
+        await addSkill(cwd, "constant", "Constant body.");
+        await call(host, "setMode", { name: "constant", mode: "always" });
+
+        // Conversation 7 is a subagent's: session 3 started it.
+        const owned: Host = {
+            ...host,
+            sessionOwner: (id) => Promise.resolve(id === 7 ? 3 : undefined),
+        };
+
+        assert.equal(await prompt(owned, cwd, ["read"], "7"), undefined);
+
+        const top = (await prompt(owned, cwd, ["read"], "3")) ?? "";
+
+        assert.match(top, /<name>listed<\/name>/);
+        assert.match(top, /Constant body\./);
     });
 
     void it("adds no section when nothing is to be shown", async () => {

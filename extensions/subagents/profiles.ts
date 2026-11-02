@@ -21,6 +21,8 @@ export type Profile = {
     model?: string;
     /** Preserve invalid values so spawn reports them instead of treating them as absent. */
     thinking?: unknown;
+    /** Skills preloaded in full into the child's instructions; empty when the profile names none. */
+    skills: string[];
     instructions: string;
 };
 
@@ -37,6 +39,15 @@ function names(value: unknown): string[] | undefined {
     const trimmed = list.map((item) => item.trim()).filter((item) => item !== "");
 
     return trimmed.length === 0 ? undefined : trimmed;
+}
+
+/** `skills:` as written: absent, empty or `none` is no skills; a list or a comma-separated string, its names once each. */
+function skillList(value: unknown): string[] {
+    if (typeof value === "string" && value.trim().toLowerCase() === "none") {
+        return [];
+    }
+
+    return [...new Set(names(value) ?? [])];
 }
 
 async function readFolder(folder: string, into: Map<string, Profile>): Promise<void> {
@@ -68,6 +79,7 @@ async function readFolder(folder: string, into: Map<string, Profile>): Promise<v
                 name,
                 description,
                 filePath,
+                skills: skillList(frontmatter["skills"]),
                 instructions: body.trim(),
                 ...(tools === undefined ? {} : { tools }),
                 ...(model === undefined ? {} : { model }),

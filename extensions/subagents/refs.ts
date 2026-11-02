@@ -103,10 +103,16 @@ export type ProfileRow = {
     model: string | null;
     /** A thinking level, or null: absent thinking means off. */
     thinking: string | null;
+    /** The skills the profile preloads into an agent, in the order it names them. */
+    skills: string[];
 };
 
 function optional(value: unknown): boolean {
     return value === null || typeof value === "string";
+}
+
+function isStrings(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function isProfileRow(value: unknown): value is ProfileRow {
@@ -115,7 +121,8 @@ function isProfileRow(value: unknown): value is ProfileRow {
         typeof Reflect.get(value, "name") === "string" &&
         typeof Reflect.get(value, "description") === "string" &&
         optional(Reflect.get(value, "model")) &&
-        optional(Reflect.get(value, "thinking"))
+        optional(Reflect.get(value, "thinking")) &&
+        isStrings(Reflect.get(value, "skills"))
     );
 }
 
@@ -135,3 +142,38 @@ export type SetModelArgs = { profile: string; model: string | null; thinking: st
 
 /** Writes a profile's model and thinking into its Markdown, and returns the profiles as they are after it. */
 export const setModel = actionRef<SetModelArgs, ProfileRow[]>("subagents", "setModel", profileRows);
+
+/** Sets the skills a profile preloads; an empty list removes the line. Returns the profiles as they are after it. */
+export type SetSkillsArgs = { profile: string; skills: string[] };
+
+export const setSkills = actionRef<SetSkillsArgs, ProfileRow[]>(
+    "subagents",
+    "setSkills",
+    profileRows,
+);
+
+/** A skill the profile picker offers. */
+export type SkillName = { name: string; description: string };
+
+function skillNameRows(value: unknown): SkillName[] {
+    if (
+        Array.isArray(value) &&
+        value.every(
+            (item) =>
+                isRecord(item) &&
+                typeof Reflect.get(item, "name") === "string" &&
+                typeof Reflect.get(item, "description") === "string",
+        )
+    ) {
+        return value;
+    }
+
+    throw new Error("the skill names are malformed");
+}
+
+/** Every skill a profile may name, by name: the skills of the session's folder. */
+export const skillNames = actionRef<undefined, SkillName[]>(
+    "subagents",
+    "skillNames",
+    skillNameRows,
+);

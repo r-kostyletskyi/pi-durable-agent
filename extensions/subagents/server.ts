@@ -28,10 +28,17 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
-import { ActionError, type Action, type CommitView, type Host } from "../../server/sdk.ts";
-import { writeProfileModel } from "./profile-model.ts";
+import {
+    ActionError,
+    type Action,
+    type CommitView,
+    type Host,
+    loadSkillsFor,
+    skillBlock,
+} from "../../server/sdk.ts";
+import { writeProfileModel, writeProfileSkills } from "./profile-model.ts";
 import { type Profile, readProfiles } from "./profiles.ts";
-import type { NamedAgent, ProfileRow, Strip, StripAgent } from "./refs.ts";
+import type { NamedAgent, ProfileRow, SkillName, Strip, StripAgent } from "./refs.ts";
 
 export const meta = {
     title: "Subagents",
@@ -251,10 +258,45 @@ function isDirectory(folder: string): boolean {
     }
 }
 
-/** The model, thinking, tools and instructions of a profile, over the parent's agent the child copies. */
+/**
+ * The skills a profile names, each as the `<skill>` block Pi writes, or the error that stops the
+ * spawn. `cwd` is the folder the profile was read from, so a skill resolves where the profile did.
+ */
+function skillBlocks(profile: Profile, cwd: string): { blocks: string[] } | { error: string } {
+    const { skills } = loadSkillsFor(cwd);
+    const missing = profile.skills.filter((name) => !skills.some((each) => each.name === name));
+
+    if (missing.length > 0) {
+        const available = skills.map((each) => each.name).toSorted();
+
+        return {
+            error: `Profile "${profile.name}": skill${missing.length === 1 ? "" : "s"} ${missing.map((name) => `"${name}"`).join(", ")} not found. Available skills: ${available.join(", ") || "none"}.`,
+        };
+    }
+
+    const blocks: string[] = [];
+
+    for (const name of profile.skills) {
+        const skill = skills.find((each) => each.name === name);
+        const block = skill === undefined ? undefined : skillBlock(skill);
+
+        if (block === undefined) {
+            return {
+                error: `Profile "${profile.name}": the file of skill "${name}" cannot be read.`,
+            };
+        }
+
+        blocks.push(block);
+    }
+
+    return { blocks };
+}
+
+/** The model, thinking, tools, skills and instructions of a profile, over the parent's agent the child copies. */
 async function childAgent(
     api: ToolExecutionApi,
     profile: Profile,
+    cwd: string,
     context: Context,
 ): Promise<{ change: AgentChange } | { error: string }> {
     if (profile.model === undefined) {
@@ -290,13 +332,22 @@ async function childAgent(
         };
     }
 
+    const loaded = skillBlocks(profile, cwd);
+
+    if ("error" in loaded) {
+        return loaded;
+    }
+
     const parent = await api.agent(context);
     const wanted = new Set(profile.tools);
     const tools = parent.tools.filter((tool) => wanted.has(tool.name));
 
     return {
         change: {
-            instructions: `${profile.instructions}\n\n${PROTOCOL}`.trim(),
+            instructions: [profile.instructions, ...loaded.blocks, PROTOCOL]
+                .filter((part) => part !== "")
+                .join("\n\n")
+                .trim(),
             model: { provider: model.provider, modelId: model.id },
             thinkingLevel,
             ...(profile.tools === undefined ? {} : { tools }),
@@ -367,6 +418,7 @@ function profileRows(found: Map<string, Profile>): ProfileRow[] {
             description: profile.description,
             model: profile.model ?? null,
             thinking: typeof profile.thinking === "string" ? profile.thinking : null,
+            skills: profile.skills,
         }))
         .toSorted((a, b) => a.name.localeCompare(b.name));
 }
@@ -401,6 +453,42 @@ function setModelArgs(value: unknown): {
     return { profile: name, model, thinking };
 }
 
+/** The action's args, checked: a profile name and skill names, each non-empty and without a comma. */
+function setSkillsArgs(value: unknown): { profile: string; skills: string[] } {
+    if (typeof value !== "object" || value === null) {
+        throw new ActionError("args must be { profile, skills }");
+    }
+
+    const profile: unknown = Reflect.get(value, "profile");
+    const skills: unknown = Reflect.get(value, "skills");
+    const name = typeof profile === "string" ? profile.trim() : "";
+
+    if (name === "") {
+        throw new ActionError("profile must be the name of an agent profile");
+    }
+
+    if (!Array.isArray(skills)) {
+        throw new ActionError("skills must be a list of skill names");
+    }
+
+    const items: unknown[] = skills;
+    const names: string[] = [];
+
+    for (const item of items) {
+        const skill = typeof item === "string" ? item.trim() : "";
+
+        if (skill === "" || skill.includes(",") || /[\r\n]/.test(skill)) {
+            throw new ActionError("each skill must be a non-empty name without a comma");
+        }
+
+        if (!names.includes(skill)) {
+            names.push(skill);
+        }
+    }
+
+    return { profile: name, skills: names };
+}
+
 export const actions = (host: Host): Record<string, Action> => ({
     async agents({ session }): Promise<NamedAgent[]> {
         if (session === null) {
@@ -433,6 +521,34 @@ export const actions = (host: Host): Record<string, Action> => ({
         await writeProfileModel(profile.filePath, { model: edit.model, thinking: edit.thinking });
 
         return profileRows(await readProfiles(cwd));
+    },
+    async setSkills({ args, session }): Promise<ProfileRow[]> {
+        const edit = setSkillsArgs(args);
+        const cwd = session?.cwd ?? host.cwd;
+        const profile = (await readProfiles(cwd)).get(edit.profile);
+
+        if (profile === undefined) {
+            throw new ActionError(`Unknown agent profile: ${edit.profile}`);
+        }
+
+        const known = loadSkillsFor(host.cwd).skills.map((skill) => skill.name);
+        const unknown = edit.skills.filter((name) => !known.includes(name));
+
+        if (unknown.length > 0) {
+            throw new ActionError(
+                `Unknown skill${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. Available: ${known.toSorted().join(", ") || "none"}.`,
+            );
+        }
+
+        // The client names a profile, never a path: the file is the one discovery found for it.
+        await writeProfileSkills(profile.filePath, edit.skills);
+
+        return profileRows(await readProfiles(cwd));
+    },
+    skillNames(): SkillName[] {
+        return loadSkillsFor(host.cwd)
+            .skills.map((skill) => ({ name: skill.name, description: skill.description }))
+            .toSorted((a, b) => a.name.localeCompare(b.name));
     },
     async strip({ session }): Promise<Strip> {
         if (session === null) {
@@ -541,7 +657,7 @@ export default function subagents(host: Host) {
                 );
             }
 
-            const configured = await childAgent(api, profile, context);
+            const configured = await childAgent(api, profile, parent.cwd ?? host.cwd, context);
 
             if ("error" in configured) {
                 return reply(

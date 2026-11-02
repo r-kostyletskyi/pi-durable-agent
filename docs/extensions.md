@@ -971,7 +971,10 @@ and the project's instruction files.
 - **`/skill:name` always works.** The `/` list and the expansion of `/skill:name` are the core's
   (`server/skills.ts`) and ignore the mode: explicit use is allowed for every skill.
 - **Same rule as before for the reader.** The section needs a `read` or `bash` tool; without one it
-  renders nothing, `Always` skills included. Subagents get the same section as any session.
+  renders nothing, `Always` skills included. Top-level sessions only: for a conversation that has an
+  owner (a subagent's) the section renders nothing, and a subagent gets what its profile names
+  instead — each skill in `skills:` of its Markdown profile, preloaded in full, regardless of mode
+  ([subagents README](../extensions/subagents/README.md#skills)).
 - **Which folder.** The `list` action reads the skills of the calling session's folder, or the app's
   folder when it is called from none. The core's search order is unchanged (`~/.pi/agent/skills`,
   `<cwd>/.pi/skills`, `<cwd>/.agents/skills`, `~/.agents/skills`; the first skill of a name wins).
