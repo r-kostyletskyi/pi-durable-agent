@@ -9,15 +9,34 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { getAgentDir, loadSkills, stripFrontmatter } from "@earendil-works/pi-coding-agent";
-import type { Skill } from "@earendil-works/pi-coding-agent";
+import type { ResourceDiagnostic, Skill } from "@earendil-works/pi-coding-agent";
 
-export function skillsFor(cwd: string): Skill[] {
+/** The skills of a folder and what Pi said about loading them, in the search order above. */
+export function loadSkillsFor(cwd: string): { skills: Skill[]; diagnostics: ResourceDiagnostic[] } {
     return loadSkills({
         cwd,
         agentDir: getAgentDir(),
         skillPaths: [join(cwd, ".agents", "skills"), join(homedir(), ".agents", "skills")],
         includeDefaults: true,
-    }).skills;
+    });
+}
+
+export function skillsFor(cwd: string): Skill[] {
+    return loadSkillsFor(cwd).skills;
+}
+
+/** The skill's body in a `<skill>` block, as Pi writes it; undefined when its file cannot be read. */
+export function skillBlock(skill: Skill): string | undefined {
+    // Pi upstream: @earendil-works/pi-coding-agent@1.4.0 src/core/agent-session.ts _expandSkillCommand: copied block format.
+    let body: string;
+
+    try {
+        body = stripFrontmatter(readFileSync(skill.filePath, "utf8")).trim();
+    } catch {
+        return undefined;
+    }
+
+    return `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
 }
 
 /**
@@ -25,23 +44,14 @@ export function skillsFor(cwd: string): Skill[] {
  * Text that is not such a command, or names an unknown skill, comes back as it was.
  */
 export function expandSkillCommand(text: string, skills: readonly Skill[]): string {
-    // Pi upstream: @earendil-works/pi-coding-agent@1.4.0 src/core/agent-session.ts _expandSkillCommand: copied block format.
     const match = /^\/skill:(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
     const skill = match === null ? undefined : skills.find((each) => each.name === match[1]);
+    const block = skill === undefined ? undefined : skillBlock(skill);
 
-    if (match === null || skill === undefined) {
+    if (match === null || block === undefined) {
         return text;
     }
 
-    let body: string;
-
-    try {
-        body = stripFrontmatter(readFileSync(skill.filePath, "utf8")).trim();
-    } catch {
-        return text;
-    }
-
-    const block = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`;
     const request = match[2]?.trim();
 
     return request === undefined || request === "" ? block : `${block}\n\n${request}`;
