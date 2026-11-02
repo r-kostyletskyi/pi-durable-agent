@@ -15,7 +15,7 @@ import { readConfig, writeConfig } from "./settings.ts";
 export const meta = {
     title: "Personal",
     description:
-        "Adds your standing instructions and an optional development plan to the system prompt of every top-level session.",
+        "Adds your standing instructions and an optional learning plan (PDP) to the system prompt of every top-level session.",
 };
 
 export default function personal(host: Host) {

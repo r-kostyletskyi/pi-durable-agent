@@ -174,7 +174,7 @@ function Instructions(_props: SettingsProps) {
     );
 }
 
-function DevelopmentPlan(_props: SettingsProps) {
+function LearningPlan(_props: SettingsProps) {
     const { saved, draft, setDraft, error, saving, changed, save } = usePart(PDP);
     const labelId = useId();
     // One key per topic, in the topics' order: a row keeps its inputs when one before it goes.
@@ -353,7 +353,7 @@ export default {
             group: "agent",
             subsections: [
                 { id: "instructions", title: "Instructions", component: Instructions },
-                { id: "pdp", title: "Development plan", component: DevelopmentPlan },
+                { id: "pdp", title: "Learning plan (PDP)", component: LearningPlan },
             ],
         },
     ],
