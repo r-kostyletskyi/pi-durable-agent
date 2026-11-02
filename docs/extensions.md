@@ -166,10 +166,14 @@ export default { status: [{ id: "cwd", slot: "start", component: Item }] } satis
   `actionRef<Args, Result>(extension, name, parse)` in `shared/extension-api.ts`; put it in a browser-safe
   `refs.ts` in the folder. `parse(value: unknown): Result` returns the result or throws; `callAction`
   returns what it returns, and a throw becomes the error of the call. The server never uses the ref.
-- **Settings sections** (`settings: [{ id, title, component }]`) are drawn in the Settings panel after
-  the core sections, under an `h3` with the title. They get the same `session` as status items. Each
-  sits in an error boundary; the loading, skipping, duplicate-`id` and function-component rules are
-  those of status items.
+- **Settings sections** (`settings: [{ id, title, group?, component }]`) are drawn in the Settings panel
+  after the core Session block. Each is an accordion row, closed by default; the component mounts only
+  while the row is open, so a closed section fetches nothing. Open rows are remembered per device
+  (`localStorage` key `settings:open`). `group` is `"agent"` (what the agent is told and runs with:
+  instructions, profiles, skills) or `"device"` (this browser: notifications); the shell orders and
+  labels the groups (Agent, Device), and a section without a known `group` goes under "Other". They
+  get the same `session` as status items. Each sits in an error boundary; the loading, skipping,
+  duplicate-`id` and function-component rules are those of status items.
 - **An extension owns its settings:** its defaults, validation, storage and the effect of a change.
   The core only draws the section. Store the value through the folder's own actions (a broken or
   missing file gives the defaults), validate `args` there, and apply the change in the browser at once

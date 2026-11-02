@@ -284,5 +284,5 @@ function Personal(_props: SettingsProps) {
 }
 
 export default {
-    settings: [{ id: "personal", title: "Personal", component: Personal }],
+    settings: [{ id: "personal", title: "Personal", group: "agent", component: Personal }],
 } satisfies WebExtension;

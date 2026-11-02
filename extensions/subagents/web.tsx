@@ -433,7 +433,9 @@ export default {
     })),
     aboveComposer: [{ id: "agents", component: Agents }],
     sidebarBottom: [{ id: "agents", component: AgentsArea }],
-    settings: [{ id: "models", title: "Subagent models", component: ModelsSection }],
+    settings: [
+        { id: "models", title: "Subagent models", group: "agent", component: ModelsSection },
+    ],
     status: [{ id: "agents-working", slot: "start", component: AgentsWorking }],
     statusRow: [
         { id: "agents", has: hasWorkingAgent, component: AgentsMarker, submenu: AgentsSubmenu },

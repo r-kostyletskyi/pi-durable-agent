@@ -192,5 +192,7 @@ function Notifications(_props: SettingsProps) {
 }
 
 export default {
-    settings: [{ id: "notifications", title: "Notifications", component: Notifications }],
+    settings: [
+        { id: "notifications", title: "Notifications", group: "device", component: Notifications },
+    ],
 } satisfies WebExtension;

@@ -68,9 +68,17 @@ export type NewSessionItem = {
 
 export type SettingsProps = StatusProps;
 
+/**
+ * Where a settings section is listed. `agent`: what the agent is told and runs with (instructions,
+ * profiles, skills). `device`: this browser or device (notifications).
+ */
+export type SettingsGroup = "agent" | "device";
+
 export type SettingsSection = {
     id: string;
     title: string;
+    /** Absent, or a value the shell does not know, lists the section under "Other". */
+    group?: SettingsGroup | undefined;
     /** A plain function component: a `memo` or `forwardRef` object is rejected. */
     component: ComponentType<SettingsProps>;
 };
