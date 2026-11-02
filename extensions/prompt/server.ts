@@ -3,14 +3,10 @@
  * agent is told about how to behave lives in a folder like this one, not in the core.
  */
 
-import {
-    formatSkillsForPrompt,
-    getAgentDir,
-    loadProjectContextFiles,
-} from "@earendil-works/pi-coding-agent";
+import { getAgentDir, loadProjectContextFiles } from "@earendil-works/pi-coding-agent";
 import { defineExtension, section } from "@earendil-works/pi-durable";
 
-import { type Host, skillsFor } from "../../server/sdk.ts";
+import type { Host } from "../../server/sdk.ts";
 
 const RULES = [
     "You are a coding agent working in a project folder. You read, edit, and run commands there.",
@@ -31,9 +27,9 @@ export default function prompt(host: Host) {
             section("rules", (input) => `Project folder: ${input.agent.cwd}\n\n${RULES}`, {
                 tag: false,
             }),
-            // Pi's own loaders and folders: `AGENTS.md` (or `CLAUDE.md`) in `~/.pi/agent` and from the session's folder
-            // up to `/`; skills from `server/skills.ts`. Read on every prompt build, so edits
-            // show up on the next run.
+            // Pi's own loader and folders: `AGENTS.md` (or `CLAUDE.md`) in `~/.pi/agent` and from the session's folder
+            // up to `/`. Read on every prompt build, so edits show up on the next run. Skills are not here:
+            // `extensions/skills` owns their section.
             section(
                 "project_context",
                 (input) =>
@@ -46,23 +42,6 @@ export default function prompt(host: Host) {
                                 `<project_instructions path="${file.path}">\n${file.content}\n</project_instructions>`,
                         )
                         .join("\n\n") || undefined,
-                { tag: false },
-            ),
-            section(
-                "skills",
-                (input) => {
-                    const names = new Set((input.agent.tools ?? []).map((tool) => tool.name));
-                    // A skill is loaded by reading its file: without a tool that can, list none.
-                    const reader = (["read", "bash"] as const).find((name) => names.has(name));
-
-                    if (!reader) {
-                        return undefined;
-                    }
-
-                    const skills = skillsFor(input.agent.cwd ?? host.cwd);
-
-                    return formatSkillsForPrompt(skills, reader).trim() || undefined;
-                },
                 { tag: false },
             ),
         ],
