@@ -1,0 +1,11 @@
+{
+    "name": "@pi-durable-agent/skills",
+    "private": true,
+    "type": "module",
+    "peerDependencies": {
+        "@earendil-works/chord": "1.4.0",
+        "@earendil-works/pi-coding-agent": "1.4.0",
+        "@earendil-works/pi-durable": "1.4.0",
+        "react": "^19.3.1"
+    }
+}

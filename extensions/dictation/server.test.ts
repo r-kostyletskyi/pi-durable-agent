@@ -9,7 +9,8 @@ import { beforeEach, describe, it } from "node:test";
 import { promisify } from "node:util";
 
 import type { Host } from "../../server/sdk.ts";
-import { record } from "./http.ts";
+import { recordOf } from "../../shared/guards.ts";
+import { testHost } from "../../test/fixtures/host.ts";
 import { MAX_BYTES, Parts, toSamples } from "./parts.ts";
 import dictation, { actions, candidates, Dictation, http, models } from "./server.ts";
 import { DictationStore } from "./store.ts";
@@ -41,32 +42,14 @@ type Disposal = Parameters<Host["onDispose"]>[0];
 
 /** A host with only what the routes and the actions read: the data directory and the disposal hook. */
 function hostOf(dataDir: string, disposed: Disposal[]): Host {
-    return {
+    return testHost({
         name: "dictation",
         cwd: dataDir,
         dataDir,
-        log: () => undefined,
-        onCommit: () => undefined,
         onDispose: (dispose) => {
             disposed.push(dispose);
         },
-        shapeModelRequests: () => undefined,
-        wrapModelFetch: () => undefined,
-        registerModelProvider: () => () => undefined,
-        resolveModelAuth: () => Promise.resolve(undefined),
-        contextWindow: () => undefined,
-        sessionRequest: () => Promise.resolve(undefined),
-        sessionTitle: () => Promise.resolve(null),
-        sessionName: () => Promise.resolve(null),
-        sessionOwner: () => Promise.resolve(undefined),
-        setSessionTitle: () => Promise.resolve(),
-        readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-        setSessionMark: () => undefined,
-        toolOwner: () => undefined,
-        folderGroup: () => undefined,
-        notifySessionChanged: () => undefined,
-        notify: () => undefined,
-    };
+    });
 }
 
 /** The mono 16-bit PCM of a WAV file: `say` writes a JUNK chunk first, so the data is not at a fixed offset. */
@@ -166,6 +149,43 @@ void describe("parts", () => {
 
         assert.equal(parts.take("stale123"), undefined);
         assert.deepEqual(parts.take("fresh123"), Buffer.from([3, 4]));
+    });
+});
+
+void describe("the routes", () => {
+    void it("answers 400 for a body that is not JSON, the core's reader refusing it", async () => {
+        const dir = await tempDir("dictation-routes");
+        const routes = http(hostOf(dir, []));
+        const server = createServer((request, response) => {
+            void routes({ request, response, path: request.url ?? "/" });
+        });
+
+        await new Promise<void>((resolve) => {
+            server.listen(0, "127.0.0.1", resolve);
+        });
+
+        const address = server.address();
+
+        assert.ok(address !== null && typeof address !== "string");
+
+        try {
+            const response = await fetch(`http://127.0.0.1:${String(address.port)}/audio`, {
+                method: "POST",
+                body: "{not json",
+            });
+            const payload = recordOf(JSON.parse(await response.text()));
+
+            assert.equal(response.status, 400, "a body it cannot read is bad input, not a failure");
+            assert.equal(payload?.["error"], "body is not JSON");
+        } finally {
+            await new Promise<void>((resolve) => {
+                server.close(() => {
+                    resolve();
+                });
+                server.closeAllConnections();
+            });
+            await rm(dir, { recursive: true, force: true });
+        }
     });
 });
 
@@ -417,7 +437,7 @@ void describe("a model the settings no longer name", () => {
             const warm = async () => {
                 const response = await fetch(`${base}/warm`, { method: "POST", body: "{}" });
                 const body: unknown = JSON.parse(await response.text());
-                const error = record(body)?.["error"];
+                const error = recordOf(body)?.["error"];
 
                 return { status: response.status, error: typeof error === "string" ? error : "" };
             };

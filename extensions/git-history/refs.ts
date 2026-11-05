@@ -1,4 +1,9 @@
 import { actionRef } from "../../shared/extension-api.ts";
+import { isRecord } from "../../shared/guards.ts";
+
+/** The history page's id, and its sub-location for uncommitted changes: a commit's hash is hex, so it never reads as the working tree. */
+export const HISTORY_PAGE = "history";
+export const WORKING = "working";
 
 /** Listing untracked files costs a Git process each, so a preview stops here and says it did. */
 export const UNTRACKED_FILE_CAP = 500;
@@ -34,14 +39,11 @@ export type ReviewState = {
     url?: string;
 };
 
-function object(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null;
-}
 const number = (value: unknown): value is number =>
     typeof value === "number" && Number.isFinite(value) && value >= 0;
 function isCommit(value: unknown): value is Commit {
     return (
-        object(value) &&
+        isRecord(value) &&
         typeof value["hash"] === "string" &&
         typeof value["short"] === "string" &&
         typeof value["subject"] === "string" &&
@@ -54,7 +56,7 @@ function isCommit(value: unknown): value is Commit {
 }
 function parseHistory(value: unknown): History {
     if (
-        object(value) &&
+        isRecord(value) &&
         typeof value["branch"] === "string" &&
         (value["upstream"] === null || typeof value["upstream"] === "string") &&
         number(value["ahead"]) &&
@@ -78,7 +80,7 @@ function parseHistory(value: unknown): History {
 }
 function isFile(value: unknown): value is ChangedFile {
     return (
-        object(value) &&
+        isRecord(value) &&
         typeof value["path"] === "string" &&
         number(value["added"]) &&
         number(value["deleted"]) &&
@@ -87,7 +89,7 @@ function isFile(value: unknown): value is ChangedFile {
 }
 function parseChanges(value: unknown): Changes {
     if (
-        object(value) &&
+        isRecord(value) &&
         typeof value["patch"] === "string" &&
         typeof value["truncated"] === "boolean" &&
         Array.isArray(value["files"]) &&
@@ -105,7 +107,11 @@ export function parseReview(value: unknown): ReviewState | null {
     if (value === null) {
         return null;
     }
-    if (!object(value) || typeof value["id"] !== "string" || typeof value["target"] !== "string") {
+    if (
+        !isRecord(value) ||
+        typeof value["id"] !== "string" ||
+        typeof value["target"] !== "string"
+    ) {
         throw new Error("Invalid review response");
     }
     const state = value["state"];
@@ -136,7 +142,7 @@ export function parseReview(value: unknown): ReviewState | null {
 }
 export type Reword = { hash: string };
 function parseReword(value: unknown): Reword {
-    if (object(value) && typeof value["hash"] === "string") {
+    if (isRecord(value) && typeof value["hash"] === "string") {
         return { hash: value["hash"] };
     }
     throw new Error("Invalid reword response");
@@ -186,3 +192,56 @@ export const reword = actionRef<{ hash: string; subject: string; body: string },
     "reword",
     parseReword,
 );
+
+export type GitStats = {
+    added: number;
+    deleted: number;
+    ahead: number;
+    behind: number;
+    upstream: string | null;
+    /** In a linked worktree, what the arrows compare with: the main checkout's branch. `null` when there is no base to compare with. */
+    worktree: { base: string; ahead: number; behind: number } | null;
+};
+
+function isComparison(value: unknown): value is { base: string; ahead: number; behind: number } {
+    return (
+        isRecord(value) &&
+        typeof value["base"] === "string" &&
+        number(value["ahead"]) &&
+        number(value["behind"])
+    );
+}
+
+function parseStats(value: unknown): GitStats | null {
+    if (value === null) {
+        return null;
+    }
+    if (
+        typeof value === "object" &&
+        "added" in value &&
+        typeof value.added === "number" &&
+        "deleted" in value &&
+        typeof value.deleted === "number" &&
+        "ahead" in value &&
+        typeof value.ahead === "number" &&
+        "behind" in value &&
+        typeof value.behind === "number" &&
+        "upstream" in value &&
+        (typeof value.upstream === "string" || value.upstream === null) &&
+        "worktree" in value &&
+        (value.worktree === null || isComparison(value.worktree))
+    ) {
+        return {
+            added: value.added,
+            deleted: value.deleted,
+            ahead: value.ahead,
+            behind: value.behind,
+            upstream: value.upstream,
+            worktree: value.worktree,
+        };
+    }
+    throw new Error("Invalid Git statistics");
+}
+
+export const stats = actionRef<undefined, GitStats | null>("git-history", "stats", parseStats);
+export const push = actionRef<undefined, GitStats | null>("git-history", "push", parseStats);

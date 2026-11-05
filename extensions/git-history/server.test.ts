@@ -7,34 +7,15 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { promisify } from "node:util";
 
 import type { Host } from "../../server/sdk.ts";
+import { testHost } from "../../test/fixtures/host.ts";
+import { readCommit } from "./git.ts";
 import { actions } from "./server.ts";
 
 const run = promisify(execFile);
 
-const host: Host = {
+const host: Host = testHost({
     name: "git-history",
-    cwd: ".",
-    dataDir: ".",
-    log: () => undefined,
-    onCommit: () => undefined,
-    onDispose: () => undefined,
-    shapeModelRequests: () => undefined,
-    wrapModelFetch: () => undefined,
-    registerModelProvider: () => () => undefined,
-    resolveModelAuth: () => Promise.resolve(undefined),
-    contextWindow: () => undefined,
-    sessionRequest: () => Promise.resolve(undefined),
-    sessionTitle: () => Promise.resolve(null),
-    sessionName: () => Promise.resolve(null),
-    sessionOwner: () => Promise.resolve(undefined),
-    setSessionTitle: () => Promise.resolve(),
-    readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-    setSessionMark: () => undefined,
-    toolOwner: () => undefined,
-    folderGroup: () => undefined,
-    notifySessionChanged: () => undefined,
-    notify: () => undefined,
-};
+});
 
 void describe("git-history reword", () => {
     let dir: string;
@@ -168,6 +149,27 @@ void describe("git-history reword", () => {
             await message((await git(repo, "rev-parse", "HEAD")).trim()),
             "local, reworded",
         );
+    });
+
+    void it("refuses when Git cannot tell whether the upstream has the commit", async () => {
+        await writeFile(join(repo, "file"), "one\n");
+        await commit("base");
+        await git(repo, "checkout", "-b", "remote-side");
+        const lost = await commit("lost");
+        await commit("remote tip");
+        await git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+        await git(repo, "remote", "add", "origin", join(dir, "nowhere.git"));
+        await git(repo, "config", "branch.main.remote", "origin");
+        await git(repo, "config", "branch.main.merge", "refs/heads/main");
+        await git(repo, "checkout", "main");
+        const local = await commit("local");
+        const head = await commit("after");
+        // The upstream's history now has a hole, so the walk from it to `local` dies half way.
+        await rm(join(repo, ".git", "objects", lost.slice(0, 2), lost.slice(2)));
+
+        await refuses({ hash: local, subject: "again", body: "" }, /Could not read/);
+        await assert.rejects(readCommit(repo, local), /Could not read/);
+        assert.equal(await git(repo, "rev-parse", "HEAD"), head);
     });
 
     void it("rejects a blank or multi-line title and an unknown commit", async () => {

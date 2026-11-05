@@ -8,36 +8,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { Host } from "../../server/sdk.ts";
+import { testHost } from "../../test/fixtures/host.ts";
 import { FALLBACK_COLOR, MAX_NAME, state as stateRef, type TagsState } from "./refs.ts";
 import { tagActions } from "./server.ts";
 import { readTags } from "./store.ts";
-import type * as Store from "./store.ts";
 
 function hostOf(dataDir: string): Host {
-    return {
+    return testHost({
         name: "tags",
         cwd: dataDir,
         dataDir,
-        log: () => undefined,
-        onCommit: () => undefined,
-        onDispose: () => undefined,
-        shapeModelRequests: () => undefined,
-        registerModelProvider: () => () => undefined,
-        wrapModelFetch: () => undefined,
-        resolveModelAuth: () => Promise.resolve(undefined),
-        contextWindow: () => undefined,
-        toolOwner: () => undefined,
-        sessionRequest: () => Promise.resolve(undefined),
-        sessionTitle: () => Promise.resolve(null),
-        sessionName: () => Promise.resolve(null),
-        sessionOwner: () => Promise.resolve(undefined),
-        setSessionTitle: () => Promise.resolve(),
-        readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-        setSessionMark: () => undefined,
-        folderGroup: () => undefined,
-        notifySessionChanged: () => undefined,
-        notify: () => undefined,
-    };
+    });
 }
 
 /** The answer as the browser reads it: through the ref's own check, which is the contract. */
@@ -167,30 +148,6 @@ void test("changes that arrive together all land", async () => {
         ]);
 
         assert.deepEqual((await readTags(dir)).sessions["7"], [one.id, two.id]);
-    });
-});
-
-void test("a reloaded module writes through the queue of the one already running", async () => {
-    await withDir(async (dir) => {
-        // A reload imports the file again, so the queue has to live outside either copy of it.
-        const reloaded: typeof Store = await import(
-            `${new URL("./store.ts", import.meta.url).href}?reloaded`
-        );
-
-        await Promise.all([
-            tagActions(hostOf(dir)).create(call({ name: "One", color: "blue" })),
-            reloaded.serialize(dir, async () => {
-                const state = reloaded.addTag(await reloaded.readTags(dir), "Two", "teal");
-                await reloaded.writeTags(dir, state);
-
-                return state;
-            }),
-        ]);
-
-        assert.deepEqual(
-            (await readTags(dir)).tags.map((tag) => tag.name),
-            ["One", "Two"],
-        );
     });
 });
 

@@ -21,6 +21,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 
+import { recordOf } from "../shared/guards.ts";
 import type {
     ClientBlock,
     ClientEntry,
@@ -32,21 +33,13 @@ import type {
     SessionsEvent,
 } from "../shared/protocol.ts";
 import { buildShell } from "./build.ts";
-import { commitAnnouncer } from "./commit-announcer.ts";
+import { commitView } from "./commit-view.ts";
 import { executionEnv } from "./execution-env.ts";
 import { Extensions, type SessionRequest } from "./extensions.ts";
 import { hasOlder } from "./history.ts";
-import {
-    answer,
-    openEventStream,
-    readBody,
-    record,
-    type Route,
-    sessionIdOf,
-    writeEvent,
-} from "./http.ts";
+import { answer, openEventStream, readBody, type Route, sessionIdOf, writeEvent } from "./http.ts";
 import { type Lifecycle, listen } from "./lifecycle.ts";
-import { blocksSince, queuedSince, statusSince } from "./live-delta.ts";
+import { blocksSince, listSince } from "./live-delta.ts";
 import { liveWindow } from "./live-window.ts";
 import { createSessionRequest, shapeModelRequests } from "./model-requests.ts";
 import { observeNewConversations } from "./new-conversations.ts";
@@ -159,6 +152,30 @@ function broadcast(event: ServerEvent): void {
 
 function isBusy(id: number): boolean {
     return busy.get(id) === true;
+}
+
+/** Whether the session's own run is busy, or a session started from it, at any depth, is. */
+async function sessionWorking(session: number): Promise<boolean> {
+    if (isBusy(session)) {
+        return true;
+    }
+
+    for (const [id, running] of busy) {
+        let owner = running ? await sessions.owner(idOf(id)) : undefined;
+        // Stops a cycle in the records from looping.
+        const visited = new Set([id]);
+
+        while (owner !== undefined && !visited.has(owner)) {
+            if (owner === session) {
+                return true;
+            }
+
+            visited.add(owner);
+            owner = await sessions.owner(idOf(owner));
+        }
+    }
+
+    return false;
 }
 
 /** What extensions say about a session's row: the mark they put on it and the folder it is shown under. */
@@ -387,8 +404,8 @@ function sendLive(id: number): void {
     for (const client of clients) {
         if (client.session === id) {
             const { blocks, queued, status, ...rest } = live;
-            const changed = queuedSince(client.heldQueued, queued);
-            const changedStatus = statusSince(client.heldStatus, status);
+            const changed = listSince(client.heldQueued, queued);
+            const changedStatus = listSince(client.heldStatus, status);
 
             send(client, {
                 type: "live",
@@ -468,22 +485,10 @@ function publish(opened: Opened, view: View): void {
     }
 }
 
-const announce = commitAnnouncer({
-    cwdOf: async (id) => {
-        const agent = await latest.get(id)?.opened.conversation.agent(context);
-
-        return agent?.cwd ?? null;
-    },
-    ownerOf: (session) => sessions.owner(idOf(session)),
-    publish: (view) => {
-        extensions.publish(view);
-    },
-});
-
 /** Sends a state to the browsers and, with its busy value as it is now, to the extensions. */
 function observe(opened: Opened, state: View): void {
     publish(opened, state);
-    void announce(opened.id, state.entries, busy.get(opened.id) === true);
+    extensions.publish(commitView(state, busy.get(opened.id) === true));
 }
 
 const attaching = new Map<number, Promise<Opened | undefined>>();
@@ -624,7 +629,7 @@ async function changedSession(request: IncomingMessage): Promise<number | undefi
     }
 
     try {
-        return sessionIdOf(record(await body)?.["session"]);
+        return sessionIdOf(recordOf(await body)?.["session"]);
     } catch {
         // A body that is not JSON was refused by its route, and a list read is never wrong about it.
         return undefined;
@@ -746,9 +751,16 @@ async function boot(): Promise<void> {
         sessionTitle: (session) => sessions.title(idOf(session)),
         sessionName: (session) => sessions.name(idOf(session)),
         sessionOwner: (session) => sessions.owner(idOf(session)),
+        sessionSeen: (session) => sessions.seenSinceEnd(idOf(session)),
+        sessionWorking,
         // The title lives in a document, so no commit carries it to the browsers: the list goes again.
         setSessionTitle: async (session, title) => {
             await sessions.setTitle(idOf(session), title);
+            listChanged(session);
+        },
+        // The folder is in a document too, so no commit carries it to the browsers: the list goes again.
+        setSessionCwd: async (session, folder) => {
+            await sessions.setCwd(idOf(session), folder);
             listChanged(session);
         },
         readDoc: (doc, session) => sessions.readDoc(doc, idOf(session)),

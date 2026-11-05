@@ -43,9 +43,9 @@ export type ClientAttachment = {
 
 /**
  * Who wrote a message the person did not type, such as an agent's report; absent means the person. `session` is the
- * conversation it came from, when there is one to open.
+ * conversation it came from, when there is one to open. `model` is what that author said answered, when it said.
  */
-export type ClientAuthor = { name: string; session?: number };
+export type ClientAuthor = { name: string; session?: number; model?: string };
 
 export type ClientEntry =
     | {
@@ -213,8 +213,8 @@ export type SessionSummary = {
      */
     mark?: string;
     /**
-     * The folder this row's folder is shown under in the sidebar's folder menu, when an extension
-     * says it is one of that folder's worktrees; absent for a folder of its own.
+     * The folder this row's folder is shown under in the sidebar's folder menu, and the folder the new
+     * session picker starts from; absent for a folder of its own.
      */
     under?: string;
     /** When the session's newest run started, or when it was created; null while unknown. */

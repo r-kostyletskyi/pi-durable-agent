@@ -1,5 +1,8 @@
 import { memo } from "react";
 
+import { Progress } from "@/components/ui/progress";
+import { Hint } from "@/components/ui/tooltip";
+
 import type { ClientStatus, SessionSummary } from "../../../shared/protocol.ts";
 import { useStatusItems } from "../extensions.ts";
 import type { StatusProps } from "../sdk/types.ts";
@@ -22,22 +25,23 @@ export const StatusItems = memo(function StatusItems({
 }) {
     const statusItems = useStatusItems();
 
-    return statusItems
-        .filter((item) => item.slot === slot)
-        .map(({ folder, id, component: Item }) => (
-            <ItemBoundary key={`${folder}:${id}`} name={`${folder}:${id}`}>
-                <Item session={session} sessions={sessions} openSession={openSession} />
-            </ItemBoundary>
-        ));
+    return (
+        statusItems
+            .filter((item) => item.slot === slot)
+            // Lower first, and `filter` kept the folders' order for equals: the sort is stable.
+            .sort((left, right) => (left.order ?? 0) - (right.order ?? 0))
+            .map(({ folder, id, component: Item }) => (
+                <ItemBoundary key={`${folder}:${id}`} name={`${folder}:${id}`}>
+                    <Item session={session} sessions={sessions} openSession={openSession} />
+                </ItemBoundary>
+            ))
+    );
 });
-
-const FILL_TONE = { warn: "bg-warn", danger: "bg-danger" };
 
 /** One field a server half sent. Below `sm` an `end` field is hidden, and a `center` one loses its label. */
 export function StatusField({ field }: { field: ClientStatus }) {
-    return (
+    const readout = (
         <span
-            title={field.title}
             className={`text-faint shrink-0 items-center gap-1.5 font-mono ${field.slot === "end" ? "hidden sm:flex" : "flex"}`}
         >
             {field.label === undefined ? null : (
@@ -46,18 +50,18 @@ export function StatusField({ field }: { field: ClientStatus }) {
                 </span>
             )}
             {field.meter === undefined ? null : (
-                <span className="bg-raised flex h-1 w-9 overflow-hidden rounded-full">
-                    <span
-                        className={
-                            field.meter.tone === undefined
-                                ? "bg-accent"
-                                : FILL_TONE[field.meter.tone]
-                        }
-                        style={{ width: `${String(Math.round(field.meter.fill * 100))}%` }}
-                    />
-                </span>
+                <Progress
+                    value={Math.round(field.meter.fill * 100)}
+                    tone={field.meter.tone ?? "accent"}
+                    className="w-9"
+                    aria-label={field.label ?? field.source}
+                />
             )}
             {field.text}
         </span>
     );
+
+    // A readout is not a control: a tab stop here would put every field of the bar in the tab order,
+    // so the hint stays on hover, which is still more than `title` gave.
+    return field.title === undefined ? readout : <Hint label={field.title}>{readout}</Hint>;
 }

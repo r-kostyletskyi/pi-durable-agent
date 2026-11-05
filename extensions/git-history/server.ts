@@ -1,22 +1,28 @@
 import { defineExtension } from "@earendil-works/pi-durable";
 
 import { ActionError, type Action, type Host, type HttpHandler } from "../../server/sdk.ts";
+import { recordOf } from "../../shared/guards.ts";
 import { readChanges, readCommit, readHistory, reword as rewordCommit } from "./git.ts";
 import { reviewProxy } from "./proxy.ts";
 import type { Changes } from "./refs.ts";
 import { Reviews } from "./reviews.ts";
+import { watchStats, type StatsWatch } from "./stats.ts";
 
 export const meta = {
     title: "Git history & review",
     description:
-        "Browse commits and local changes, review in embedded Plannotator, and return feedback to the composer.",
+        "Header badge with changed lines, ahead/behind counts and a safe push button; browse commits and local changes, review in embedded Plannotator, and return feedback to the composer.",
 };
 // Ephemeral processes belong to one installed host version, never to another reload.
 const instances = new WeakMap<Host, Reviews>();
+const watches = new WeakMap<Host, StatsWatch>();
 export default function gitHistory(host: Host) {
     const reviews = new Reviews(`/api/extensions/${encodeURIComponent(host.name)}/http`);
     instances.set(host, reviews);
     host.onDispose(() => reviews.dispose());
+    const watch = watchStats({ notify: host.notifySessionChanged, log: host.log });
+    watches.set(host, watch);
+    host.onDispose(watch.dispose);
     return defineExtension({ name: host.name });
 }
 function manager(host: Host): Reviews {
@@ -26,11 +32,15 @@ function manager(host: Host): Reviews {
     }
     return found;
 }
-function field(args: unknown, key: string): unknown {
-    return typeof args === "object" && args !== null ? Reflect.get(args, key) : undefined;
+function watcher(host: Host): StatsWatch {
+    const found = watches.get(host);
+    if (found === undefined) {
+        throw new Error("Git history has not been installed.");
+    }
+    return found;
 }
 function targetOf(args: unknown): string {
-    const target = field(args, "target");
+    const target = recordOf(args)?.["target"];
     if (
         typeof target !== "string" ||
         (target !== "worktree" && !/^[0-9a-f]{4,64}$/i.test(target))
@@ -72,8 +82,10 @@ function changesOf(cwd: string, target: string): Promise<Changes> {
 }
 
 export const actions = (host: Host): Record<string, Action> => ({
+    stats: (call) => watcher(host).actions.stats(call),
+    push: (call) => watcher(host).actions.push(call),
     history({ args, session }) {
-        const limit = field(args, "limit");
+        const limit = recordOf(args)?.["limit"];
         if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
             throw new ActionError("History limit must be between 1 and 200.");
         }
@@ -84,16 +96,16 @@ export const actions = (host: Host): Record<string, Action> => ({
         return changesOf(current.cwd, targetOf(args));
     },
     commit({ args, session }) {
-        const target = field(args, "target");
+        const target = recordOf(args)?.["target"];
         if (typeof target !== "string" || !/^[0-9a-f]{4,64}$/i.test(target)) {
             throw new ActionError("Choose a commit from the history.");
         }
         return readCommit(sessionOf(session).cwd, target);
     },
     reword({ args, session }) {
-        const hash = field(args, "hash");
-        const subject = field(args, "subject");
-        const body = field(args, "body");
+        const hash = recordOf(args)?.["hash"];
+        const subject = recordOf(args)?.["subject"];
+        const body = recordOf(args)?.["body"];
         if (typeof hash !== "string" || !/^[0-9a-f]{4,64}$/i.test(hash)) {
             throw new ActionError("Choose a commit from the history.");
         }
@@ -115,7 +127,7 @@ export const actions = (host: Host): Record<string, Action> => ({
         return manager(host).state(sessionOf(session).id);
     },
     cancel({ args, session }) {
-        const id = field(args, "id");
+        const id = recordOf(args)?.["id"];
         if (typeof id !== "string") {
             throw new ActionError("A review id is required.");
         }

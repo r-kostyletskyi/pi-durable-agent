@@ -1,7 +1,27 @@
-import { ArrowUp, Check, ChevronDown, Paperclip, Sparkles, Square } from "lucide-react";
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, ChevronDown, Paperclip, Sparkles, Square } from "lucide-react";
+import {
+    memo,
+    type ReactNode,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 
+import { Button } from "@/components/ui/button";
+import { Command, CommandItem, CommandList } from "@/components/ui/command";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Hint } from "@/components/ui/tooltip";
 
 import type { ClientAttachment, ClientQueued, SendMode } from "../../../shared/protocol.ts";
 import {
@@ -13,6 +33,7 @@ import {
     withdrawQueued,
 } from "../lib/api.ts";
 import { fuzzyScore } from "../lib/fuzzy.ts";
+import { randomId } from "../lib/id.ts";
 import { splitQuote, withQuotes } from "../lib/quote.ts";
 import { thinkingText } from "../lib/thinking.ts";
 import { toast } from "../lib/toast.ts";
@@ -47,6 +68,7 @@ const HISTORY_MAX = 100;
 /** What the composer runs itself instead of saying something; the same names `submit` matches on. */
 const COMMANDS: { name: string; description: string; takesArgs: boolean }[] = [
     { name: "new", description: "Open a new session in this folder", takesArgs: false },
+    { name: "model", description: "Choose the model for this session", takesArgs: false },
     { name: "compact", description: "Summarize the earlier messages", takesArgs: true },
 ];
 
@@ -56,6 +78,8 @@ type Candidate = {
     description: string;
     insert: string;
     replace?: [number, number];
+    /** A command with no arguments: picking it runs it, there is nothing left to type. */
+    instant?: "new" | "model";
 };
 
 const FILE_MATCHES = 30;
@@ -71,6 +95,9 @@ function slashCandidates(typed: string, skills: readonly SkillInfo[]): Candidate
             label: `/${command.name}`,
             description: command.description,
             insert: `/${command.name}${command.takesArgs ? " " : ""}`,
+            ...(command.name === "new" || command.name === "model"
+                ? { instant: command.name }
+                : {}),
         })),
         ...skills.map((skill) => ({
             name: skill.name,
@@ -150,7 +177,7 @@ function forget(gone: Pending[]): void {
 /** A file that waits in the queue, back as a composer attachment: the bytes are still under its path. */
 function pendingOf(file: ClientAttachment): Pending {
     return {
-        key: crypto.randomUUID(),
+        key: randomId(),
         name: file.name,
         size: file.size,
         image: file.image,
@@ -174,23 +201,9 @@ export const Composer = memo(function Composer({
     onStop,
     onNewSession,
 }: Props) {
-    const [text, setText] = useState(() => composerDraft(sessionId));
-    useEffect(
-        () =>
-            subscribeComposerDraft(() => {
-                setText(composerDraft(sessionId));
-            }),
-        [sessionId],
-    );
+    const text = useSyncExternalStore(subscribeComposerDraft, () => composerDraft(sessionId));
     const [files, setLocalFiles] = useState<Pending[]>(() => composerFiles(sessionId));
-    const [quotes, setQuotes] = useState<string[]>(() => composerQuotes(sessionId));
-    useEffect(
-        () =>
-            subscribeComposerQuotes(() => {
-                setQuotes(composerQuotes(sessionId));
-            }),
-        [sessionId],
-    );
+    const quotes = useSyncExternalStore(subscribeComposerQuotes, () => composerQuotes(sessionId));
     // Written through the store too, so an upload that ends after the session was left still lands.
     const setFiles = (update: (current: Pending[]) => Pending[]): void => {
         const next = update(composerFiles(sessionId));
@@ -200,7 +213,6 @@ export const Composer = memo(function Composer({
     // Position in history while browsing with the arrows (null: not browsing) and the draft to come back to.
     const browse = useRef<{ at: number; draft: string } | null>(null);
     const [mode, setMode] = useState<SendMode>("steer");
-    const [modesOpen, setModesOpen] = useState(false);
     const picker = useRef<HTMLInputElement>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     // App keys the composer by session, so this runs on every session switch.
@@ -208,7 +220,12 @@ export const Composer = memo(function Composer({
         field.current?.focus({ preventScroll: true });
     }, []);
     useEffect(
-        () => subscribeComposerFocus(() => field.current?.focus({ preventScroll: true })),
+        () =>
+            subscribeComposerFocus(() => {
+                field.current?.focus({ preventScroll: true });
+
+                return field.current !== null && document.activeElement === field.current;
+            }),
         [],
     );
     const sentListeners = useRef(new Set<() => void>());
@@ -285,7 +302,6 @@ export const Composer = memo(function Composer({
             const end = from + candidate.insert.length;
 
             setComposerDraft(sessionId, next);
-            setText(next);
             setCaret(end);
             requestAnimationFrame(() => {
                 field.current?.setSelectionRange(end, end);
@@ -294,18 +310,25 @@ export const Composer = memo(function Composer({
             return;
         }
 
+        if (candidate.instant !== undefined && files.length === 0 && quotes.length === 0) {
+            setComposerDraft(sessionId, "");
+
+            if (candidate.instant === "new") {
+                onNewSession();
+            } else {
+                onToggleMenu();
+            }
+
+            return;
+        }
+
         setComposerDraft(sessionId, candidate.insert);
-        setText(candidate.insert);
         setDismissed(candidate.insert);
     };
 
     // An Interrupt is for the run it was chosen in; the next run starts on Steer again.
     if (!busy && mode === "interrupt") {
         setMode("steer");
-    }
-
-    if (!busy && modesOpen) {
-        setModesOpen(false);
     }
 
     const how = MODES.find((option) => option.mode === mode);
@@ -321,7 +344,7 @@ export const Composer = memo(function Composer({
             return [
                 file,
                 {
-                    key: crypto.randomUUID(),
+                    key: randomId(),
                     name: file.name,
                     size: file.size,
                     image,
@@ -396,7 +419,6 @@ export const Composer = memo(function Composer({
         }
 
         setComposerDraft(sessionId, next);
-        setText(next);
         setMode(item.mode);
         setFiles((current) => [...current, ...(item.files ?? []).map(pendingOf)]);
         field.current?.focus();
@@ -430,8 +452,16 @@ export const Composer = memo(function Composer({
             setComposerDraft(sessionId, "");
             clearComposerQuotes(sessionId);
             browse.current = null;
-            setText("");
             onNewSession();
+
+            return;
+        }
+
+        if (name === "model" && args === "" && paths.length === 0) {
+            setComposerDraft(sessionId, "");
+            clearComposerQuotes(sessionId);
+            browse.current = null;
+            onToggleMenu();
 
             return;
         }
@@ -440,7 +470,6 @@ export const Composer = memo(function Composer({
             setComposerDraft(sessionId, "");
             clearComposerQuotes(sessionId);
             browse.current = null;
-            setText("");
             void (async () => {
                 try {
                     const result = await runCommand(Number(sessionId), "compact", args);
@@ -463,7 +492,6 @@ export const Composer = memo(function Composer({
         setComposerDraft(sessionId, "");
         clearComposerQuotes(sessionId);
         browse.current = null;
-        setText("");
         setFiles(() => []);
         setMode((current) => (current === "interrupt" ? "steer" : current));
 
@@ -481,7 +509,8 @@ export const Composer = memo(function Composer({
     };
 
     return (
-        <div>
+        // The transcript's column: its width setting plus the px-4 its scroll area pads with, so the edges line up.
+        <div className="mx-auto w-full max-w-[calc(var(--chat-width)+2rem)] px-4 pt-2">
             <DropOverlay dragging={dragging} batch={batch} />
 
             <Queued
@@ -497,7 +526,7 @@ export const Composer = memo(function Composer({
             <div className="mb-2 empty:hidden">{above}</div>
 
             <div
-                className="rounded-card border-edge bg-sunken focus-within:border-accent relative border p-2"
+                className="border-edge bg-sunken focus-within:border-accent relative border p-2"
                 onPaste={(event) => {
                     const pasted = [...event.clipboardData.files];
 
@@ -508,12 +537,23 @@ export const Composer = memo(function Composer({
                 }}
             >
                 {matches.length === 0 ? null : (
-                    <ul className="rounded-control border-edge bg-panel absolute right-0 bottom-full left-0 mb-1.5 flex max-h-64 flex-col overflow-y-auto border p-1 shadow-lg">
-                        {matches.map((candidate, index) => (
-                            <li key={candidate.insert}>
-                                <button
-                                    type="button"
-                                    aria-current={index === marked}
+                    <Command
+                        label="Completions"
+                        shouldFilter={false}
+                        // A hover paints a row and nothing else: the mark moves on an arrow key or a click.
+                        disablePointerSelection
+                        value={matches[Math.min(marked, matches.length - 1)]?.insert ?? ""}
+                        // Keep focus in the textarea, the popup's own box included.
+                        onMouseDown={(event) => {
+                            event.preventDefault();
+                        }}
+                        className="border-edge bg-panel shadow-float absolute right-0 bottom-full left-0 mb-1.5 max-h-64 overflow-hidden border"
+                    >
+                        <CommandList label="Completions" className="min-h-0 overflow-y-auto p-1">
+                            {matches.map((candidate, index) => (
+                                <CommandItem
+                                    key={candidate.insert}
+                                    value={candidate.insert}
                                     // Arrow keys move the mark past the visible part of the list: follow it.
                                     ref={
                                         index === marked
@@ -522,27 +562,21 @@ export const Composer = memo(function Composer({
                                               }
                                             : undefined
                                     }
-                                    // Keep focus in the textarea.
-                                    onMouseDown={(event) => {
-                                        event.preventDefault();
-                                    }}
-                                    onClick={() => {
+                                    onSelect={() => {
                                         pick(candidate);
                                     }}
-                                    className={`rounded-control hover:bg-raised flex w-full min-w-0 items-baseline gap-2 px-2 py-1.5 text-left ${
-                                        index === marked ? "bg-raised" : ""
-                                    }`}
+                                    className="text-meta hover:bg-raised items-baseline px-3 py-2"
                                 >
-                                    <span className="text-interface text-ink shrink-0 font-mono">
+                                    <span className="text-ink shrink-0 font-mono">
                                         {candidate.label}
                                     </span>
-                                    <span className="text-meta text-faint min-w-0 truncate">
+                                    <span className="text-faint text-meta min-w-0 truncate">
                                         {candidate.description}
                                     </span>
-                                </button>
-                            </li>
-                        ))}
-                    </ul>
+                                </CommandItem>
+                            ))}
+                        </CommandList>
+                    </Command>
                 )}
 
                 <Attachments
@@ -567,10 +601,12 @@ export const Composer = memo(function Composer({
                     </div>
                 )}
 
-                <ScrollArea viewportProps={{ className: "text-prose max-h-[10lh]" }}>
+                <ScrollArea viewportProps={{ className: "text-interface max-h-[10lh]" }}>
                     <textarea
                         rows={2}
                         ref={field}
+                        data-slot="composer-field"
+                        aria-label="Message"
                         // Opted in: the shell's keys, the session arrows among them, work while typing here.
                         data-shell-keys
                         value={text}
@@ -579,7 +615,7 @@ export const Composer = memo(function Composer({
                                 ? `${how.label}: ${how.hint}…`
                                 : "Ask the agent to change something…"
                         }
-                        className="text-prose text-ink placeholder:text-faint block [field-sizing:content] min-h-[2lh] w-full resize-none bg-transparent outline-none"
+                        className="text-interface text-ink placeholder:text-faint block [field-sizing:content] min-h-[2lh] w-full resize-none bg-transparent outline-none"
                         onChange={(event) => {
                             const value = event.target.value;
 
@@ -588,7 +624,6 @@ export const Composer = memo(function Composer({
 
                             browse.current = null;
                             setComposerDraft(sessionId, value);
-                            setText(value);
                         }}
                         onSelect={(event) => {
                             setCaret(event.currentTarget.selectionStart);
@@ -670,7 +705,6 @@ export const Composer = memo(function Composer({
                                     if (next !== undefined) {
                                         event.preventDefault();
                                         setComposerDraft(sessionId, next);
-                                        setText(next);
                                         // Put the caret at the end once React has applied the text.
                                         requestAnimationFrame(() => {
                                             box.setSelectionRange(next.length, next.length);
@@ -694,16 +728,18 @@ export const Composer = memo(function Composer({
                 </ScrollArea>
 
                 <div className="mt-1.5 flex items-center gap-1.5">
-                    <button
-                        type="button"
-                        title="Attach a file"
-                        onClick={() => {
-                            picker.current?.click();
-                        }}
-                        className="text-muted hover:text-ink rounded-control hover:bg-raised flex size-7 items-center justify-center"
-                    >
-                        <Paperclip className="size-4" />
-                    </button>
+                    <Hint label="Attach a file">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Attach a file"
+                            onClick={() => {
+                                picker.current?.click();
+                            }}
+                        >
+                            <Paperclip className="size-4" />
+                        </Button>
+                    </Hint>
 
                     <input
                         ref={picker}
@@ -723,20 +759,18 @@ export const Composer = memo(function Composer({
                         }}
                     />
 
-                    <button
-                        type="button"
+                    <Button
+                        variant="ghost"
                         onClick={onToggleMenu}
-                        className={`text-interface flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 ${
-                            menuOpen ? "bg-raised text-ink" : "text-muted hover:bg-raised"
-                        }`}
+                        className={`min-w-0 px-2 py-1 ${menuOpen ? "bg-raised text-ink" : ""}`}
                     >
                         <Sparkles className="text-accent size-3.5" />
-                        <span className="max-w-[12rem] min-w-0 truncate font-mono">{model}</span>
+                        <span className="max-w-48 min-w-0 truncate font-mono">{model}</span>
                         {level === null ? null : (
                             <span className={`shrink-0 ${thinkingText(level)}`}>{level}</span>
                         )}
                         <ChevronDown className="size-3.5 shrink-0" />
-                    </button>
+                    </Button>
 
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
                         <ComposerItems
@@ -745,89 +779,98 @@ export const Composer = memo(function Composer({
                             setText={(value) => {
                                 browse.current = null;
                                 setComposerDraft(sessionId, value);
-                                setText(value);
                             }}
                             onSent={onSent}
                         />
                         {busy ? (
-                            <button
-                                type="button"
-                                onClick={onStop}
-                                title="Stop"
-                                className="rounded-control bg-danger/20 text-danger hover:bg-danger/30 flex size-7 items-center justify-center"
-                            >
-                                <Square className="size-3 fill-current" />
-                            </button>
-                        ) : null}
-                        <div
-                            className="relative flex items-center"
-                            onBlur={(event) => {
-                                if (!event.currentTarget.contains(event.relatedTarget)) {
-                                    setModesOpen(false);
-                                }
-                            }}
-                        >
-                            {modesOpen ? (
-                                <ul className="rounded-control border-edge bg-panel absolute right-0 bottom-full mb-1.5 flex w-64 flex-col border p-1 shadow-lg">
-                                    {MODES.map((option) => (
-                                        <li key={option.mode}>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setMode(option.mode);
-                                                    setModesOpen(false);
-                                                }}
-                                                className="rounded-control hover:bg-raised flex w-full items-start gap-2 px-2 py-1.5 text-left"
-                                            >
-                                                <Check
-                                                    className={`text-accent mt-0.5 size-3.5 shrink-0 ${
-                                                        option.mode === mode ? "" : "invisible"
-                                                    }`}
-                                                />
-                                                <span className="flex flex-col">
-                                                    <span className="text-interface text-ink">
-                                                        {option.label}
-                                                    </span>
-                                                    <span className="text-meta text-faint">
-                                                        {option.hint}
-                                                    </span>
-                                                </span>
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : null}
-                            <button
-                                type="button"
-                                onClick={submit}
-                                // Keep focus in the textarea so the phone keyboard stays put and the tap is not lost.
-                                onMouseDown={(event) => {
-                                    event.preventDefault();
-                                }}
-                                title={busy ? (how?.label ?? "Send") : "Send"}
-                                className={`bg-accent text-on-accent relative flex h-7 items-center justify-center gap-1 before:absolute before:-inset-2 before:content-[''] disabled:opacity-40 ${
-                                    busy
-                                        ? "rounded-l-control text-interface pr-1.5 pl-2"
-                                        : "rounded-control w-7"
-                                }`}
-                                disabled={empty || uploading}
-                            >
-                                <ArrowUp className="size-4" />
-                                {busy ? <span>{how?.label}</span> : null}
-                            </button>
-                            {busy ? (
-                                <button
-                                    type="button"
-                                    title="How to send"
-                                    aria-haspopup="menu"
-                                    aria-expanded={modesOpen}
-                                    onClick={() => {
-                                        setModesOpen((open) => !open);
-                                    }}
-                                    className="rounded-r-control bg-accent text-on-accent border-on-accent/30 flex h-7 w-6 items-center justify-center border-l"
+                            <Hint label="Stop">
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Stop"
+                                    onClick={onStop}
+                                    className="bg-danger/20 text-danger hover:bg-danger/30 hover:text-danger"
                                 >
-                                    <ChevronDown className="size-3.5" />
-                                </button>
+                                    <Square className="size-3 fill-current" />
+                                </Button>
+                            </Hint>
+                        ) : null}
+                        <div className="flex items-center">
+                            <Hint
+                                label={busy ? (how?.label ?? "Send") : "Send"}
+                                keys={<Kbd>Enter</Kbd>}
+                            >
+                                <Button
+                                    size={busy ? "default" : "icon"}
+                                    aria-label={busy ? (how?.label ?? "Send") : "Send"}
+                                    onClick={submit}
+                                    // Keep focus in the textarea so the phone keyboard stays put and the tap is not lost.
+                                    onMouseDown={(event) => {
+                                        event.preventDefault();
+                                    }}
+                                    className={`relative gap-1 before:absolute before:-inset-2 before:content-[''] disabled:opacity-40 ${
+                                        busy ? "h-7 w-auto pr-1.5 pl-2" : ""
+                                    }`}
+                                    disabled={empty || uploading}
+                                >
+                                    <ArrowUp className="size-4" />
+                                    {busy ? <span>{how?.label}</span> : null}
+                                </Button>
+                            </Hint>
+                            {busy ? (
+                                <DropdownMenu>
+                                    <Hint label="How to send">
+                                        <DropdownMenuTrigger asChild>
+                                            <Button
+                                                size="icon"
+                                                aria-label="How to send"
+                                                className="border-on-accent/30 w-6 border-l"
+                                            >
+                                                <ChevronDown className="size-3.5" />
+                                            </Button>
+                                        </DropdownMenuTrigger>
+                                    </Hint>
+                                    <DropdownMenuContent
+                                        side="top"
+                                        align="end"
+                                        sideOffset={6}
+                                        className="w-64"
+                                        // The mode belongs to the message being typed: the caret goes back where it was.
+                                        onCloseAutoFocus={(event) => {
+                                            event.preventDefault();
+                                            field.current?.focus({ preventScroll: true });
+                                        }}
+                                    >
+                                        <DropdownMenuRadioGroup
+                                            value={mode}
+                                            onValueChange={(value) => {
+                                                const chosen = MODES.find(
+                                                    (option) => option.mode === value,
+                                                );
+
+                                                if (chosen !== undefined) {
+                                                    setMode(chosen.mode);
+                                                }
+                                            }}
+                                        >
+                                            {MODES.map((option) => (
+                                                <DropdownMenuRadioItem
+                                                    key={option.mode}
+                                                    value={option.mode}
+                                                >
+                                                    <span className="flex flex-col">
+                                                        <span className="text-interface text-ink">
+                                                            {option.label}
+                                                        </span>
+                                                        <span className="text-meta text-faint">
+                                                            {option.hint}
+                                                        </span>
+                                                    </span>
+                                                </DropdownMenuRadioItem>
+                                            ))}
+                                        </DropdownMenuRadioGroup>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
                             ) : null}
                         </div>
                     </div>

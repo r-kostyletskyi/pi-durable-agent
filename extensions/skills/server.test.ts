@@ -8,35 +8,13 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { PromptInput } from "@earendil-works/pi-durable";
 
 import { ActionError, type Host } from "../../server/sdk.ts";
+import { testHost } from "../../test/fixtures/host.ts";
 import { parseView } from "./refs.ts";
 import type { SkillsView } from "./refs.ts";
 import skills, { actions } from "./server.ts";
 
 function hostFor(dir: string, cwd: string): Host {
-    return {
-        name: "skills",
-        cwd,
-        dataDir: dir,
-        log: () => undefined,
-        onCommit: () => undefined,
-        onDispose: () => undefined,
-        shapeModelRequests: () => undefined,
-        registerModelProvider: () => () => undefined,
-        wrapModelFetch: () => undefined,
-        resolveModelAuth: () => Promise.resolve(undefined),
-        contextWindow: () => undefined,
-        sessionRequest: () => Promise.resolve(undefined),
-        sessionTitle: () => Promise.resolve(null),
-        sessionName: () => Promise.resolve(null),
-        sessionOwner: () => Promise.resolve(undefined),
-        folderGroup: () => undefined,
-        toolOwner: () => undefined,
-        notify: () => undefined,
-        setSessionTitle: () => Promise.resolve(),
-        readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-        setSessionMark: () => undefined,
-        notifySessionChanged: () => undefined,
-    };
+    return testHost({ name: "skills", cwd, dataDir: dir });
 }
 
 /** What the section reads of a prompt build: the folder and the tool names. */

@@ -1,7 +1,12 @@
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { lazy, type RefObject, Suspense } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Hint } from "@/components/ui/tooltip";
+
+import { restoreComposerFocus } from "../sdk/composer.ts";
+import { PaneHeader } from "../ui/pane.tsx";
 import type { Props } from "./settings-content.tsx";
 
 // The contents (and the dialogs behind their buttons) are fetched at the first open, not at boot.
@@ -17,7 +22,7 @@ export function Settings({
     ...props
 }: Props & { returnFocusTo: RefObject<HTMLElement | null> }) {
     return (
-        <DialogPrimitive.Root
+        <Sheet
             open={open}
             onOpenChange={(next) => {
                 if (!next) {
@@ -25,38 +30,32 @@ export function Settings({
                 }
             }}
         >
-            <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay
-                    data-slot="dialog-overlay"
-                    className="bg-sunken/40 fixed inset-0 z-50"
-                />
-                <DialogPrimitive.Content
-                    data-slot="sheet-content"
-                    aria-describedby={undefined}
-                    // The gear is outside this dialog, so Radix has no trigger to give focus back to.
-                    onCloseAutoFocus={(event) => {
-                        event.preventDefault();
+            <SheetContent
+                aria-describedby={undefined}
+                // The caret goes back to the composer; where that is not possible (a phone, a page over it, home)
+                // the gear is outside this sheet, so Radix has no trigger to give focus back to.
+                onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+
+                    if (!restoreComposerFocus("close")) {
                         returnFocusTo.current?.focus();
-                    }}
-                    className="rounded-card border-edge-soft bg-canvas fixed inset-2 z-50 flex flex-col overflow-hidden border outline-none sm:bottom-12 sm:left-auto sm:w-[360px]"
-                >
-                    <header className="border-edge-soft flex items-center justify-between border-b px-3 py-2.5">
-                        <DialogPrimitive.Title className="text-interface text-ink font-medium">
-                            Settings
-                        </DialogPrimitive.Title>
-                        <DialogPrimitive.Close
-                            title="Close"
-                            aria-label="Close"
-                            className="rounded-control text-muted hover:bg-raised focus-visible:ring-accent flex size-6 items-center justify-center outline-none focus-visible:ring-2"
-                        >
-                            <X className="size-4" />
-                        </DialogPrimitive.Close>
-                    </header>
-                    <Suspense fallback={null}>
-                        <Content {...props} />
-                    </Suspense>
-                </DialogPrimitive.Content>
-            </DialogPrimitive.Portal>
-        </DialogPrimitive.Root>
+                    }
+                }}
+            >
+                <PaneHeader>
+                    <SheetTitle>Settings</SheetTitle>
+                    <Hint label="Close">
+                        <SheetClose asChild>
+                            <Button variant="ghost" size="icon-sm" aria-label="Close">
+                                <X className="size-4" />
+                            </Button>
+                        </SheetClose>
+                    </Hint>
+                </PaneHeader>
+                <Suspense fallback={null}>
+                    <Content {...props} />
+                </Suspense>
+            </SheetContent>
+        </Sheet>
     );
 }

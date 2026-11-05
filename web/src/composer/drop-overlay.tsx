@@ -1,5 +1,5 @@
 import { Paperclip } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { Attachments, type Pending } from "../ui/attachments.tsx";
 
@@ -13,11 +13,7 @@ function hasFiles(event: DragEvent): boolean {
  */
 export function useWindowDrop(onFiles: (files: File[]) => void): boolean {
     const [dragging, setDragging] = useState(false);
-    const latest = useRef(onFiles);
-
-    useEffect(() => {
-        latest.current = onFiles;
-    });
+    const dropped = useEffectEvent(onFiles);
 
     useEffect(() => {
         // dragenter and dragleave also fire for every child the pointer crosses: count them.
@@ -48,7 +44,7 @@ export function useWindowDrop(onFiles: (files: File[]) => void): boolean {
             event.preventDefault();
             depth = 0;
             setDragging(false);
-            latest.current([...(event.dataTransfer?.files ?? [])]);
+            dropped([...(event.dataTransfer?.files ?? [])]);
         };
 
         window.addEventListener("dragenter", enter);
@@ -104,19 +100,19 @@ export function DropOverlay({ dragging, batch }: { dragging: boolean; batch: Pen
             }`}
         >
             <div
-                className={`rounded-card bg-panel flex w-full max-w-sm flex-col items-center gap-3 border-2 p-8 text-center shadow-lg ${
+                className={`bg-panel flex w-full max-w-sm flex-col items-center gap-3 border-2 p-8 text-center ${
                     dragging ? "border-accent border-dashed" : "border-edge"
                 }`}
             >
                 <div
-                    className={`bg-raised text-accent flex size-12 items-center justify-center rounded-full ${
+                    className={`bg-raised text-accent flex size-12 items-center justify-center ${
                         dragging ? "animate-bounce" : ""
                     }`}
                 >
                     <Paperclip className="size-5" />
                 </div>
 
-                <p className="text-prose text-ink font-medium">
+                <p className="text-interface text-ink font-medium">
                     {dragging ? "Drop to attach" : busy ? "Attaching…" : "Attached"}
                 </p>
 

@@ -16,7 +16,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createServer as createViteServer } from "vite";
 
 import type { Chromium } from "../extensions/browser/lib/cdp.ts";
-import { answer, readJson, record, writeEvent } from "../server/http.ts";
+import { answer, readJson, writeEvent } from "../server/http.ts";
+import { recordOf } from "../shared/guards.ts";
 import type { SessionsEvent } from "../shared/protocol.ts";
 
 const SESSION = 1;
@@ -32,10 +33,11 @@ const SHOWN_MS = 10_000;
 const SETTLED_MS = 1500;
 
 const SHELL_SHOWN = `document.querySelector("textarea") !== null`;
+const NEW_SESSION_SHOWN = `document.querySelector('button[aria-label="New session"]') !== null`;
 const PICKER_SHOWN = `document.title !== "" && document.body.innerText.includes("pick a folder")`;
 /** Presses the star of the last row that has one: the Recent folder, when there is one. */
 const STAR = `(() => {
-    const stars = [...document.querySelectorAll('button[title="Favourite"]')];
+    const stars = [...document.querySelectorAll('button[aria-label="Favourite"]')];
     const star = stars.at(-1);
 
     if (star === undefined) {
@@ -173,7 +175,7 @@ async function withApp(
         if (url.pathname === "/api/favourites") {
             if (request.method === "PUT") {
                 void (async () => {
-                    const body = record(await readJson(request));
+                    const body = recordOf(await readJson(request));
                     const folders = body?.["folders"];
 
                     saved.push(
@@ -307,9 +309,11 @@ void describe("the folder picker", () => {
 
             assert.equal(await until(SHELL_SHOWN, LOAD_MS), true, "the app is on screen");
 
-            await read(
-                `[...document.querySelectorAll("button")].find((button) => button.innerText.trim() === "New session")?.click()`,
-            );
+            // The sidebar's own button: an icon, so a name on it is an `aria-label` and nothing else.
+            // Below `lg` the sidebar is a sheet that is mounted only while open, so open it first.
+            await read(`document.querySelector('button[aria-label="Sessions"]')?.click()`);
+            assert.equal(await until(NEW_SESSION_SHOWN, SHOWN_MS), true, "the sidebar is open");
+            await read(`document.querySelector('button[aria-label="New session"]')?.click()`);
 
             assert.equal(await until(PICKER_SHOWN, SHOWN_MS), true, "the picker is open");
 

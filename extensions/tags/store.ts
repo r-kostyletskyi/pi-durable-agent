@@ -4,10 +4,9 @@
  * cannot put a name on a session that no longer exists.
  */
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { ActionError, writeJsonFile } from "../../server/sdk.ts";
+import { ActionError, readJsonFile, writeJsonFile } from "../../server/sdk.ts";
 import {
     FALLBACK_COLOR,
     isTagColor,
@@ -19,49 +18,8 @@ import {
 
 const FILE = "tags.json";
 
-/**
- * Changes to one file run one after another across every instance in the process: a reload makes a
- * new module while the old one may still be writing, and the two would read the same file, so the
- * later write would drop the earlier one's change. An entry lives only while a change is in flight.
- */
-const QUEUES = Symbol.for("pi-durable-agent.tags.queues");
-
-type Queues = Map<string, Promise<unknown>>;
-
-function isQueues(value: unknown): value is Queues {
-    return value instanceof Map;
-}
-
-function queues(): Queues {
-    const found: unknown = Reflect.get(globalThis, QUEUES);
-
-    if (isQueues(found)) {
-        return found;
-    }
-
-    const made: Queues = new Map();
-
-    Reflect.set(globalThis, QUEUES, made);
-
-    return made;
-}
-
-/** Runs `work` once the previous change to this folder's tag file has finished. */
-export function serialize<T>(dir: string, work: () => Promise<T>): Promise<T> {
-    const key = join(dir, FILE);
-    const held = queues();
-    const next = (held.get(key) ?? Promise.resolve()).then(work, work);
-
-    held.set(
-        key,
-        next.then(
-            () => undefined,
-            () => undefined,
-        ),
-    );
-
-    return next;
-}
+/** Where a folder keeps its tags; changes are serialised under this path. */
+export const tagsFile = (dir: string): string => join(dir, FILE);
 
 function tagFrom(value: unknown): Tag | undefined {
     if (typeof value !== "object" || value === null) {
@@ -81,13 +39,7 @@ function tagFrom(value: unknown): Tag | undefined {
 }
 
 export async function readTags(dir: string): Promise<TagsState> {
-    let parsed: unknown;
-
-    try {
-        parsed = JSON.parse(await readFile(join(dir, FILE), "utf8"));
-    } catch {
-        return { tags: [], sessions: {} };
-    }
+    const parsed = await readJsonFile(tagsFile(dir));
 
     if (typeof parsed !== "object" || parsed === null) {
         return { tags: [], sessions: {} };
@@ -137,7 +89,7 @@ export async function readTags(dir: string): Promise<TagsState> {
 }
 
 export async function writeTags(dir: string, state: TagsState): Promise<void> {
-    await writeJsonFile(join(dir, FILE), state);
+    await writeJsonFile(tagsFile(dir), state);
 }
 
 /** One line, short, and not the name of another tag: `except` is the tag being renamed. */

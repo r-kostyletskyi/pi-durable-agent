@@ -103,6 +103,7 @@ extensions/files/
   server.ts      default export (host) => the tools, prompt sections, and hooks it installs;
                  may also export `status` and `actions`
   server.test.ts its tests; `pnpm test` runs `test/` and `extensions/`
+  README.md      usage, configuration, behavior and limits of this extension
   refs.ts        action refs and types shared by `server.ts` and `web.tsx`, safe for the browser
   web.tsx        what it adds to the browser: status-bar items and settings sections
   api.ts         its typed contract: what other extensions may call, and its tier  (not built yet)
@@ -110,6 +111,8 @@ extensions/files/
 
 - **One folder, one extension, named after the folder.** The loader replaces by name, so a name
   that drifts installs twice. `coding-tools` is reserved by the core.
+- **Documentation lives with the extension.** Keep feature-specific guides in its `README.md`,
+  not in `docs/`. Shared contracts stay in `docs/extensions.md`, with links to the local guides.
 - **Dependencies will be declared, not imported** (`api.ts` with `need` / `want`) once there is a
   second extension that needs the first. Until then: no extension imports another.
 - **The loader loads live.** A folder is installed on save, kept as it was when its file breaks,
@@ -142,7 +145,7 @@ second mechanism.
 3. ~~**The theme.**~~ **Done**: Catppuccin in `web/src/styles/catppuccin.css`, four flavours
    behind `data-flavour`, roles in `styles.css`, Tailwind's palette deleted
    ([docs/theme.md](docs/theme.md)).
-4. ~~**The shell, transcript and composer.**~~ **Done**: three panels with gaps, a status bar,
+4. ~~**The shell, transcript and composer.**~~ **Done**: three flush panels, a status bar,
    the stream rendered, `Enter` sends, Stop aborts ([docs/layout.md](docs/layout.md)).
 5. ~~**Tool calls** folded into one line per group, with the answer statistics.~~ **Done**:
    `web/src/lib/turns.ts` groups, `web/src/transcript/activity.tsx` folds. Answers render as Markdown (`web/src/ui/markdown.tsx`).
@@ -175,6 +178,14 @@ pnpm fix       # repairs formatting and anything auto-fixable
       even once and not even in dev. A colour that is missing gets a role added to
       `web/src/styles/styles.css` and a palette name in `styles/catppuccin.css` first, then the
       component uses it.
+- [ ] **Every other design value comes from the theme too.** Font size, line height,
+      shadow, and the named spacing (`stripe`, `header`) are theme names (`text-meta`,
+      `shadow-float`, `min-h-header`); other spacing is Tailwind's scale. No
+      `rounded-[4px]`, `text-[11px]`, `shadow-lg`, or `px-[7px]`: a value used twice gets a name in
+      `styles.css` (and in `cn`'s merge config), a value used once snaps to the nearest name. An
+      arbitrary value stays only when it is computed (viewport, container, `lh`) or one component's
+      own measured drawing, with the reason beside it. A shared look is a primitive, a variant, or a
+      `web/src/ui/` part — never a class string copied into a second file.
 - [ ] No new dependency without the reason in the commit message.
 - [ ] `@earendil-works/*` packages are pinned exactly: Pi Durable is experimental.
 

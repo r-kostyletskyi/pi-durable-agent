@@ -29,6 +29,11 @@ export type StatusItem = {
     id: string;
     /** The same places as a server field's `slot`. */
     slot: ClientStatus["slot"];
+    /**
+     * Where it sits among the items of that place: lower first, and the folder still decides among
+     * equals. Unset is `0`, so an item that sets it moves after or before the rest on purpose.
+     */
+    order?: number;
     /** A plain function component: a `memo` or `forwardRef` object is rejected. */
     component: ComponentType<StatusItemProps>;
 };
@@ -59,6 +64,13 @@ export type NewSessionItem = {
     component: ComponentType<NewSessionProps>;
     /** Why Open cannot go ahead with this, said in place of nothing; null when it can. */
     blocked?: ((collected: NewSessionCollected | null) => string | null) | undefined;
+    /**
+     * The folders among these that the picker leaves out of its lists, favourites, recents and the
+     * folder being browsed alike: a worktree, say, whose main checkout is the folder to pick instead.
+     * Called with a list's folders when that list changes, never while the picker renders; a failure
+     * leaves the folders as they are.
+     */
+    omit?: ((folders: readonly string[]) => Promise<readonly string[]>) | undefined;
     /**
      * Runs on Open, for an option that collected something: the folder the session starts in, given the
      * one picked so far. A throw keeps the picker open and says why.
@@ -108,16 +120,16 @@ export type PanelProps = StatusProps & {
     onClose: () => void;
     /** The shell has placed this panel over the conversation instead of in the drawer. */
     expanded: boolean;
-    /** A panel that chooses to fill the conversation asks for it here; the shell does the placing. */
+    /** Fills the conversation, and back: the shell's header button asks; the shell does the placing. */
     setExpanded: (value: boolean) => void;
 };
 
-/** A side panel: a button in the conversation header opens it to the right of the transcript. */
+/** A side panel: a tab in the right sidebar opens it to the right of the transcript. */
 export type PanelItem = {
     id: string;
     title: string;
     icon: ReactNode;
-    /** A count on the button's corner: return the number (or text), or null for none. Needs only a session. */
+    /** A count on the tab: return the number (or text), or null for none. Needs only a session. */
     badge?: ComponentType<StatusProps>;
     /** A plain function component: a `memo` or `forwardRef` object is rejected. */
     component: ComponentType<PanelProps>;
@@ -134,20 +146,33 @@ export type PageProps = {
     close: (focus?: "composer") => void;
 };
 
-/** A page an extension puts in place of the conversation: a header button opens it at `?page=` in the address. */
+/** A page an extension puts in place of the conversation: a tab in the right sidebar opens it at `?page=` in the address. */
 export type PageItem = {
     id: string;
     title: string;
     icon: ReactNode;
-    /** A count on the button's corner: return the number (or text), or null for none. Needs only a session. */
+    /** A count on the tab: return the number (or text), or null for none. Needs only a session. */
     badge?: ComponentType<StatusProps>;
+    /**
+     * `false` leaves the page out of the right sidebar's tabs and out of the Extensions button's
+     * fallback: it is reached by its address or by the extension's own `openPage`, for instance from a header item.
+     */
+    tab?: false;
     /** A plain function component: a `memo` or `forwardRef` object is rejected. */
     component: ComponentType<PageProps>;
 };
 
+export type HeaderItemProps = StatusProps & {
+    /**
+     * Opens one of this extension's own pages (`id` is the page's `id`), at `sub` when given, closing
+     * any open panel on the way. A click handler's call; the session must be open.
+     */
+    openPage: (id: string, sub?: string) => void;
+};
+
 export type HeaderItem = {
     id: string;
-    component: ComponentType<StatusProps>;
+    component: ComponentType<HeaderItemProps>;
 };
 
 export type ComposerProps = StatusProps & {
@@ -242,9 +267,9 @@ export type SessionFilterProps = {
 };
 
 /**
- * A filter an extension adds to the sidebar's list. Its component draws the whole control, with its
- * own margins, and sits between the folder scope and the new-session button; nothing is drawn when
- * the extension has nothing to filter by.
+ * A filter an extension adds to the sidebar's list. Its component draws the whole control, and sits in
+ * the list header before the archive button, so an icon button fits; nothing is drawn when the
+ * extension has nothing to filter by.
  */
 export type SessionFilterItem = {
     id: string;

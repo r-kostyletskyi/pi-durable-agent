@@ -8,6 +8,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { PromptInput } from "@earendil-works/pi-durable";
 
 import { ActionError, type Host } from "../../server/sdk.ts";
+import { testHost } from "../../test/fixtures/host.ts";
 import { compose } from "./prompt.ts";
 import { DEFAULT_GUIDANCE, localDate, parseConfig, statusOf, type PersonalConfig } from "./refs.ts";
 import personal, { actions } from "./server.ts";
@@ -15,30 +16,11 @@ import personal, { actions } from "./server.ts";
 const TODAY = "2026-11-02";
 
 function hostFor(dir: string, owners: ReadonlyMap<number, number> = new Map()): Host {
-    return {
+    return testHost({
         name: "personal",
-        cwd: ".",
         dataDir: dir,
-        log: () => undefined,
-        onCommit: () => undefined,
-        onDispose: () => undefined,
-        shapeModelRequests: () => undefined,
-        registerModelProvider: () => () => undefined,
-        wrapModelFetch: () => undefined,
-        resolveModelAuth: () => Promise.resolve(undefined),
-        contextWindow: () => undefined,
-        sessionRequest: () => Promise.resolve(undefined),
-        sessionTitle: () => Promise.resolve(null),
-        sessionName: () => Promise.resolve(null),
         sessionOwner: (session) => Promise.resolve(owners.get(session)),
-        setSessionTitle: () => Promise.resolve(),
-        readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-        setSessionMark: () => undefined,
-        notifySessionChanged: () => undefined,
-        folderGroup: () => undefined,
-        toolOwner: () => undefined,
-        notify: () => undefined,
-    };
+    });
 }
 
 /** What the section reads of a prompt build is the conversation's id and nothing else. */

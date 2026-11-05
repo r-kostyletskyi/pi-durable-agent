@@ -7,6 +7,9 @@ export function Toaster() {
         <Sonner
             position="bottom-center"
             duration={3000}
+            // An open dialog (the settings sheet) sets `pointer-events: none` on the body, and a toast
+            // inherits it through the app root: without this its actions cannot be tapped or clicked.
+            className="pointer-events-auto"
             // The top is for session notices: below the panel headers, so none covers their buttons.
             offset={{
                 top: 60,
@@ -36,16 +39,16 @@ export function Toaster() {
                 unstyled: true,
                 classNames: {
                     // The right inset belongs to the close button, which a waiting toast does not show.
-                    toast: "app-toast rounded-card border-edge bg-panel text-ink text-meta flex w-full items-center gap-3 border px-4 py-3 shadow-lg has-[[data-close-button]]:pr-10",
+                    toast: "app-toast border-edge bg-panel text-ink text-meta flex w-full items-center gap-3 border px-4 py-3 shadow-float has-[[data-close-button]]:pr-10",
                     title: "font-medium",
                     description: "text-muted mt-0.5",
                     content: "min-w-0 flex-1",
                     icon: "shrink-0",
                     actionButton:
-                        "rounded-control bg-raised text-accent focus-visible:ring-accent shrink-0 px-2 py-1.5 font-medium outline-none focus-visible:ring-2",
-                    cancelButton: "rounded-control text-muted hover:bg-raised shrink-0 px-2 py-1.5",
+                        "bg-raised text-accent focus-visible:ring-accent shrink-0 px-2 py-1.5 font-medium outline-none focus-visible:ring-2",
+                    cancelButton: "text-muted hover:bg-raised shrink-0 px-2 py-1.5",
                     closeButton:
-                        "rounded-control text-muted hover:bg-raised focus-visible:ring-accent absolute top-2 right-2 z-10 flex size-6 items-center justify-center outline-none focus-visible:ring-2",
+                        "text-muted hover:bg-raised focus-visible:ring-accent absolute top-2 right-2 z-10 flex size-6 items-center justify-center outline-none focus-visible:ring-2",
                 },
             }}
         />

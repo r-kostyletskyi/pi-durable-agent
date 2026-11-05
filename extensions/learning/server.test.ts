@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { PromptInput } from "@earendil-works/pi-durable";
 
 import { ActionError, type Host } from "../../server/sdk.ts";
+import { testHost } from "../../test/fixtures/host.ts";
 import * as refs from "./refs.ts";
 import learning, { actions, http } from "./server.ts";
 
@@ -17,30 +18,12 @@ const LESSON = 2;
 const AGENT = 3;
 
 function hostFor(dir: string, owners: ReadonlyMap<number, number> = new Map()): Host {
-    return {
+    return testHost({
         name: "learning",
-        cwd: ".",
         dataDir: dir,
-        log: () => undefined,
-        onCommit: () => undefined,
-        onDispose: () => undefined,
-        shapeModelRequests: () => undefined,
-        registerModelProvider: () => () => undefined,
-        wrapModelFetch: () => undefined,
-        resolveModelAuth: () => Promise.resolve(undefined),
-        contextWindow: () => undefined,
-        sessionRequest: () => Promise.resolve(undefined),
         sessionTitle: (session) => Promise.resolve(session === WORK ? "Fix the cache" : null),
-        sessionName: () => Promise.resolve(null),
         sessionOwner: (session) => Promise.resolve(owners.get(session)),
-        setSessionTitle: () => Promise.resolve(),
-        readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-        setSessionMark: () => undefined,
-        notifySessionChanged: () => undefined,
-        folderGroup: () => undefined,
-        toolOwner: () => undefined,
-        notify: () => undefined,
-    };
+    });
 }
 
 void describe("learning", () => {

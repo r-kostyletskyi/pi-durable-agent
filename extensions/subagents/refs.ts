@@ -1,4 +1,5 @@
 import { actionRef } from "../../shared/extension-api.ts";
+import { isRecord } from "../../shared/guards.ts";
 
 /** One agent the parent started that is working now. `fill` is 0 to 100; `window` is 0 until it has answered. */
 export type StripAgent = {
@@ -9,7 +10,6 @@ export type StripAgent = {
     fill: number;
     used: number;
     window: number;
-    working: boolean;
     /** The folder the agent's tools run in, null when unknown. */
     cwd: string | null;
 };
@@ -19,10 +19,6 @@ export type Strip = {
     parent: { id: number; title: string } | null;
     agents: StripAgent[];
 };
-
-function isRecord(value: unknown): value is object {
-    return typeof value === "object" && value !== null;
-}
 
 function isAgent(value: unknown): value is StripAgent {
     return (
@@ -34,7 +30,6 @@ function isAgent(value: unknown): value is StripAgent {
         typeof Reflect.get(value, "fill") === "number" &&
         typeof Reflect.get(value, "used") === "number" &&
         typeof Reflect.get(value, "window") === "number" &&
-        typeof Reflect.get(value, "working") === "boolean" &&
         (Reflect.get(value, "cwd") === null || typeof Reflect.get(value, "cwd") === "string")
     );
 }

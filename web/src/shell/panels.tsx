@@ -1,24 +1,24 @@
-import { X } from "lucide-react";
-import {
-    type PointerEvent as ReactPointerEvent,
-    useEffect,
-    useLayoutEffect,
-    useReducer,
-    useRef,
-    useState,
-} from "react";
+import { Maximize2, Minimize2, X } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
 
 import type { FolderPanel } from "../extensions.ts";
 import { clampPanelWidth } from "../lib/panel-width.ts";
-import type { PanelProps, StatusProps } from "../sdk/types.ts";
+import type { PanelProps } from "../sdk/types.ts";
 import { ItemBoundary } from "../ui/item-boundary.tsx";
+import { PaneHeader } from "../ui/pane.tsx";
+import { ResizeHandle } from "../ui/resize-handle.tsx";
 
 export const panelKey = (panel: FolderPanel): string => `${panel.folder}:${panel.id}`;
 
 /** Which panel is open, remembered per session. The closed one stays as `shown` until `forget`, so it can
- * be seen leaving; nothing is remembered across a change of session, where the panel was never open. */
+ * be seen leaving; nothing is remembered across a change of session, where the panel was never open.
+ * `last` is the panel opened most recently, kept after it closes, for the toggle to bring back. */
 export function useOpenPanel(session: number | null): {
     shown: string | null;
+    last: string | null;
     open: boolean;
     setOpen: (key: string | null) => void;
     forget: () => void;
@@ -28,6 +28,7 @@ export function useOpenPanel(session: number | null): {
     const storageKey = `panel:${String(session)}`;
     const stored = session === null ? null : localStorage.getItem(storageKey);
     const shown = stored ?? (kept?.session === session ? kept.key : null);
+    const lastKey = `panelLast:${String(session)}`;
 
     const setOpen = (key: string | null): void => {
         if (key === null) {
@@ -35,6 +36,7 @@ export function useOpenPanel(session: number | null): {
             setKept({ session, key: stored });
         } else {
             localStorage.setItem(storageKey, key);
+            localStorage.setItem(lastKey, key);
         }
 
         rerender();
@@ -42,51 +44,13 @@ export function useOpenPanel(session: number | null): {
 
     return {
         shown,
+        last: session === null ? null : localStorage.getItem(lastKey),
         open: stored !== null,
         setOpen,
         forget: () => {
             setKept(null);
         },
     };
-}
-
-/** One header button per panel; the open one stays raised. */
-export function PanelButtons({
-    panels,
-    session,
-    open,
-    onToggle,
-}: {
-    panels: readonly FolderPanel[];
-    session: StatusProps["session"];
-    open: string | null;
-    onToggle: (key: string) => void;
-}) {
-    return panels.map((panel) => {
-        const key = panelKey(panel);
-        const Badge = panel.badge;
-
-        return (
-            <button
-                key={key}
-                type="button"
-                title={panel.title}
-                onClick={() => {
-                    onToggle(key);
-                }}
-                className={`rounded-control hover:bg-raised hover:text-ink relative flex size-6 items-center justify-center ${open === key ? "bg-raised text-ink" : "text-muted"}`}
-            >
-                {panel.icon}
-                {Badge === undefined ? null : (
-                    <span className="bg-accent text-on-accent text-meta pointer-events-none absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 leading-none empty:hidden">
-                        <ItemBoundary name={`${key}:badge`}>
-                            <Badge session={session} />
-                        </ItemBoundary>
-                    </span>
-                )}
-            </button>
-        );
-    });
 }
 
 const widthKey = (session: number | undefined): string => `panelWidth:${String(session)}`;
@@ -118,72 +82,10 @@ function setWidth(wanted: number | null, save: string | null): number | null {
     return width;
 }
 
-/** Drag the panel's left edge, or press the arrow keys on it, to resize it; a double click resets it. */
-function ResizeHandle({ storageKey }: { storageKey: string }) {
-    const start = (event: ReactPointerEvent<HTMLButtonElement>): void => {
-        if (event.button !== 0) {
-            return;
-        }
-
-        event.preventDefault();
-        const handle = event.currentTarget;
-        const right = handle.parentElement?.getBoundingClientRect().right ?? 0;
-        const root = document.documentElement;
-        let width: number | null = null;
-
-        const move = (each: PointerEvent): void => {
-            width = setWidth(right - each.clientX, null);
-        };
-
-        // Fires after pointerup and pointercancel alike, so one listener ends the drag.
-        const stop = (): void => {
-            root.classList.remove("resizing");
-            handle.removeEventListener("pointermove", move);
-            handle.removeEventListener("lostpointercapture", stop);
-
-            if (width !== null) {
-                setWidth(width, storageKey);
-            }
-        };
-
-        root.classList.add("resizing");
-        handle.setPointerCapture(event.pointerId);
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("lostpointercapture", stop);
-    };
-
-    return (
-        <button
-            type="button"
-            aria-label="Resize panel"
-            title="Drag to resize, double-click to reset"
-            onPointerDown={start}
-            onKeyDown={(event) => {
-                const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
-                const current = event.currentTarget.parentElement?.getBoundingClientRect().width;
-
-                if (step !== undefined && current !== undefined) {
-                    event.preventDefault();
-                    setWidth(current + step, storageKey);
-                }
-            }}
-            onDoubleClick={() => {
-                localStorage.removeItem(storageKey);
-                setWidth(null, null);
-            }}
-            className="group absolute inset-y-0 -left-2 z-10 hidden w-2 cursor-col-resize touch-none outline-none lg:block"
-        >
-            <span className="bg-accent absolute top-1/2 left-[3px] h-9 w-0.5 -translate-y-1/2 rounded-full opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100" />
-        </button>
-    );
-}
-
-const DRAWER =
-    "rounded-card border-edge-soft bg-canvas fixed inset-2 z-20 flex min-w-0 flex-col border lg:relative lg:inset-auto lg:z-auto lg:w-[var(--panel-w,var(--panel-w-fit,min(46%,720px)))]";
+const DRAWER = `border-edge-soft bg-panel absolute inset-0 border-l z-20 flex min-w-0 flex-col lg:relative lg:inset-auto lg:z-auto lg:w-[var(--panel-w,var(--panel-w-fit,min(46%,720px)))]`;
 // Expanded, the panel takes the conversation's place, exactly the box the page frame takes, and the same
 // fade. The drawer's width no longer applies: the row's own left offset does.
-const OVER =
-    "rounded-card border-edge-soft bg-canvas fixed inset-2 z-20 flex min-w-0 flex-col border animate-drop-in lg:absolute lg:inset-y-0 lg:right-0 lg:left-[var(--conversation-x,0px)] lg:z-30 lg:w-auto";
+const OVER = `border-edge-soft bg-panel absolute inset-0 border-l z-20 flex min-w-0 flex-col animate-drop-in lg:absolute lg:inset-y-0 lg:right-0 lg:left-[var(--conversation-x,0px)] lg:z-30 lg:w-auto`;
 const COLUMN = "lg:w-[var(--panel-w,var(--panel-w-fit,min(46%,720px)))] lg:shrink-0";
 
 /**
@@ -194,6 +96,7 @@ const COLUMN = "lg:w-[var(--panel-w,var(--panel-w-fit,min(46%,720px)))] lg:shrin
  */
 export function PanelHost({
     panel,
+    tabs,
     session,
     open,
     expanded,
@@ -202,6 +105,7 @@ export function PanelHost({
     onLeft,
 }: PanelProps & {
     panel: FolderPanel;
+    tabs: ReactNode;
     open: boolean;
     onLeft: () => void;
 }) {
@@ -215,15 +119,18 @@ export function PanelHost({
         setWidth(savedWidth(id), null);
     }, [id]);
 
-    // Escape gives the conversation back, as it does for a dialog. A dialog of its own keeps the key:
-    // one Escape closes one thing.
+    // Escape gives the conversation back, as it does for a dialog. A dialog of its own keeps the key,
+    // a confirmation included: one Escape closes one thing.
     useEffect(() => {
         if (!expanded) {
             return undefined;
         }
 
         const onKey = (event: KeyboardEvent): void => {
-            if (event.key === "Escape" && document.querySelector('[role="dialog"]') === null) {
+            if (
+                event.key === "Escape" &&
+                document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+            ) {
                 setExpanded(false);
             }
         };
@@ -294,6 +201,7 @@ export function PanelHost({
         <aside
             ref={frame}
             data-slot="panel-host"
+            data-expanded={expanded ? "" : undefined}
             data-leaving={open ? undefined : ""}
             onAnimationEnd={(event) => {
                 // A child's own animation bubbles through here; only the panel's own end means it has left.
@@ -303,22 +211,54 @@ export function PanelHost({
             }}
             className={expanded ? OVER : DRAWER}
         >
-            {expanded ? null : <ResizeHandle storageKey={widthKey(id)} />}
+            {expanded ? null : (
+                <ResizeHandle
+                    edge="left"
+                    label="Resize panel"
+                    onResize={(wanted, save) => setWidth(wanted, save ? widthKey(id) : null)}
+                    base={(box) => box.getBoundingClientRect().width}
+                    onReset={() => {
+                        localStorage.removeItem(widthKey(id));
+                        setWidth(null, null);
+                    }}
+                />
+            )}
 
             {/* Pinned to the right edge while the panel widens: it comes in like a drawer, not a squashed card. */}
             <div className="flex min-h-0 flex-1 justify-end overflow-hidden">
                 <div className={`flex w-full min-w-0 flex-col ${expanded ? "" : COLUMN}`}>
-                    <header className="border-edge-soft flex items-center justify-between border-b px-3 py-2.5">
-                        <h2 className="text-interface text-ink font-medium">{panel.title}</h2>
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            title="Close"
-                            className="rounded-control text-muted hover:bg-raised flex size-6 items-center justify-center"
-                        >
-                            <X className="size-4" />
-                        </button>
-                    </header>
+                    <PaneHeader className="gap-2">
+                        {tabs}
+                        {/* Below `lg` the drawer is already the screen, so there is nothing to fill. */}
+                        <Hint label={expanded ? "Back to the sidebar" : "Full screen"}>
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={expanded ? "Back to the sidebar" : "Full screen"}
+                                aria-pressed={expanded}
+                                onClick={() => {
+                                    setExpanded(!expanded);
+                                }}
+                                className="max-lg:hidden"
+                            >
+                                {expanded ? (
+                                    <Minimize2 className="size-4" />
+                                ) : (
+                                    <Maximize2 className="size-4" />
+                                )}
+                            </Button>
+                        </Hint>
+                        <Hint label="Close">
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label="Close"
+                                onClick={onClose}
+                            >
+                                <X className="size-4" />
+                            </Button>
+                        </Hint>
+                    </PaneHeader>
 
                     <div className="flex min-h-0 flex-1 flex-col">
                         <ItemBoundary name={panelKey(panel)}>

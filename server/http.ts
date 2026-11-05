@@ -23,7 +23,18 @@ export type Route = {
     ) => Promise<void> | void;
 };
 
-export function readBytes(request: IncomingMessage): Promise<Buffer> {
+/** A failure that names the status its answer takes; `answerError` answers with it. */
+export class HttpError extends Error {
+    readonly status: number;
+
+    constructor(status: number, message: string) {
+        super(message);
+        this.status = status;
+    }
+}
+
+/** The request's body, refused past `limit` bytes: a route that takes a bigger one names its own limit. */
+export function readBytes(request: IncomingMessage, limit = MAX_BODY): Promise<Buffer> {
     return new Promise((done, reject) => {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -31,9 +42,9 @@ export function readBytes(request: IncomingMessage): Promise<Buffer> {
         request.on("data", (chunk: Buffer) => {
             size += chunk.length;
 
-            if (size > MAX_BODY) {
+            if (size > limit) {
                 request.destroy();
-                reject(new Error("body is too large"));
+                reject(new HttpError(413, "body is too large"));
 
                 return;
             }
@@ -50,15 +61,15 @@ export function readBytes(request: IncomingMessage): Promise<Buffer> {
 /** A body is read once per request: a route parses its own, and the caller after the route asks again. */
 const bodies = new WeakMap<IncomingMessage, Promise<unknown>>();
 
-/** The parsed body, or `undefined` for an empty one. */
-export function readJson(request: IncomingMessage): Promise<unknown> {
+/** The parsed body, or `undefined` for an empty one; a body past `limit` bytes is refused unread. */
+export function readJson(request: IncomingMessage, limit = MAX_BODY): Promise<unknown> {
     const known = bodies.get(request);
 
     if (known !== undefined) {
         return known;
     }
 
-    const body = parseJson(request);
+    const body = parseJson(request, limit);
 
     bodies.set(request, body);
 
@@ -70,8 +81,8 @@ export function readBody(request: IncomingMessage): Promise<unknown> | undefined
     return bodies.get(request);
 }
 
-async function parseJson(request: IncomingMessage): Promise<unknown> {
-    const text = (await readBytes(request)).toString("utf8");
+async function parseJson(request: IncomingMessage, limit: number): Promise<unknown> {
+    const text = (await readBytes(request, limit)).toString("utf8");
 
     if (text === "") {
         return undefined;
@@ -80,16 +91,8 @@ async function parseJson(request: IncomingMessage): Promise<unknown> {
     try {
         return JSON.parse(text);
     } catch {
-        throw new Error("body is not JSON");
+        throw new HttpError(400, "body is not JSON");
     }
-}
-
-export function record(value: unknown): Record<string, unknown> | undefined {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return undefined;
-    }
-
-    return Object.fromEntries(Object.entries(value));
 }
 
 export function string(value: unknown): string | undefined {
@@ -103,24 +106,25 @@ export function sessionIdOf(value: unknown): number | undefined {
         : undefined;
 }
 
-/** Whether a client's `accept-encoding` takes gzip: named as `gzip` or through `*`, unless refused with `q=0`. */
-function acceptsGzip(request: IncomingMessage): boolean {
-    const codings = (request.headers["accept-encoding"] ?? "").split(",").map((entry) => {
-        const [coding = "", ...params] = entry.split(";");
+/**
+ * The weight an `accept-encoding` header gives a coding: its own `q`, else `*`'s, else 0. A coding the header names
+ * outranks `*` even when it is refused, so `gzip;q=0, *` takes no gzip. `q=0` is a refusal.
+ */
+export function encodingWeights(header: string | undefined): (coding: string) => number {
+    const weights = new Map<string, number>();
 
-        return {
-            name: coding.trim().toLowerCase(),
-            refused: params.some((param) => /^q=0(?:\.0*)?$/i.test(param.trim())),
-        };
-    });
-    const takes = (name: string): boolean | undefined => {
-        const coding = codings.find((entry) => entry.name === name);
+    for (const part of (header ?? "").split(",")) {
+        const [name = "", ...params] = part.trim().toLowerCase().split(";");
+        const q = params.map((param) => /^\s*q\s*=\s*([\d.]+)\s*$/.exec(param)?.[1]).find(Boolean);
 
-        return coding === undefined ? undefined : !coding.refused;
-    };
+        weights.set(name.trim(), q === undefined ? 1 : Number(q));
+    }
 
-    return takes("gzip") ?? takes("*") ?? false;
+    return (coding) => weights.get(coding) ?? weights.get("*") ?? 0;
 }
+
+const acceptsGzip = (request: IncomingMessage): boolean =>
+    encodingWeights(request.headers["accept-encoding"])("gzip") > 0;
 
 /** The body gzipped for a client that takes it when the body is big enough to gain; `undefined` to send it plain. */
 function gzipBody(request: IncomingMessage, body: string): Buffer | undefined {
@@ -209,11 +213,13 @@ export function answer(
     response.end(gzipped ?? text);
 }
 
-/** 404 for something unknown, 400 for bad input, 500 for any other failure. */
+/** 404 for something unknown, 400 for bad input, the `HttpError`'s own status, 500 for any other failure. */
 export function answerError(response: ServerResponse, error: unknown, fallback: string): void {
     const message = error instanceof Error ? error.message : fallback;
 
-    if (error instanceof ActionNotFound) {
+    if (error instanceof HttpError) {
+        answer(response, error.status, { error: message });
+    } else if (error instanceof ActionNotFound) {
         answer(response, 404, { error: message });
     } else if (error instanceof ActionError || error instanceof URIError) {
         answer(response, 400, { error: message });

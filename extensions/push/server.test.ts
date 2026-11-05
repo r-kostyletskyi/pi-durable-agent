@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { ActionError, type CommitListener, type CommitView, type Host } from "../../server/sdk.ts";
+import { testHost } from "../../test/fixtures/host.ts";
 import { normalizeContact, type DeviceSubscription } from "./refs.ts";
 import { finishedPayload, notifyAll, type Transport } from "./send.ts";
 import { listen, pushActions } from "./server.ts";
@@ -260,27 +261,6 @@ void describe("push", () => {
             assert.equal(Object.keys((await store.read()).seen).length, 6);
         });
 
-        void it("keeps no queue entry once changes finish, and still serialises later ones", async () => {
-            const queues: unknown = Reflect.get(
-                globalThis,
-                Symbol.for("pi-durable-agent.push.queues"),
-            );
-
-            await ready();
-            await Promise.all([
-                call("prepare", { contact: "a@example.com" }),
-                call("prepare", { contact: "b@example.com" }),
-            ]);
-            await new Promise((resolve) => setImmediate(resolve));
-
-            assert.ok(queues instanceof Map);
-            assert.equal(queues.size, 0);
-
-            await call("subscribe", { subscription: device() });
-
-            assert.equal((await store.read()).subscriptions.length, 1);
-        });
-
         void it("does not replace a file it cannot read", async () => {
             await writeFile(join(dir, "push.json"), "{broken");
 
@@ -308,7 +288,7 @@ void describe("push", () => {
                     : Promise.resolve(result ?? 201);
             };
 
-            await notifyAll(store, transport, finishedPayload(7));
+            await notifyAll(store, transport, finishedPayload(7, "Fix the login", "/work/app"));
 
             return {
                 calls,
@@ -334,13 +314,13 @@ void describe("push", () => {
             );
         });
 
-        void it("sends a generic payload with the conversation link", async () => {
+        void it("sends the conversation's title, folder and link", async () => {
             const { calls } = await sent({ one: 201 });
             const payload: unknown = JSON.parse(calls[0]?.split("|")[1] ?? "");
 
             assert.deepEqual(payload, {
-                title: "Pi finished",
-                body: "A conversation has a new answer.",
+                title: "Fix the login",
+                body: "Finished · app",
                 url: "/?session=7",
                 tag: "session-7",
             });
@@ -374,46 +354,36 @@ void describe("push", () => {
     });
 
     void describe("listener", () => {
-        const wire = (using: PushStore = store) => {
+        const wire = (using: PushStore = store, seen = false, working = false, owner?: number) => {
             const listeners: CommitListener[] = [];
             const disposers: (() => void | Promise<void>)[] = [];
-            const host: Host = {
+            const host: Host = testHost({
                 name: "push",
                 cwd: dir,
                 dataDir: dir,
-                log: () => undefined,
                 onDispose: (dispose) => disposers.push(dispose),
                 onCommit: (listener) => listeners.push(listener),
-                shapeModelRequests: () => undefined,
-                registerModelProvider: () => () => undefined,
-                wrapModelFetch: () => undefined,
-                resolveModelAuth: () => Promise.resolve(undefined),
-                contextWindow: () => undefined,
-                sessionRequest: () => Promise.resolve(undefined),
-                sessionTitle: () => Promise.resolve(null),
-                sessionName: () => Promise.resolve(null),
-                sessionOwner: () => Promise.resolve(undefined),
-                setSessionTitle: () => Promise.resolve(),
-                readDoc: (doc) => Promise.resolve(doc.definition.initial()),
-                setSessionMark: () => undefined,
-                toolOwner: () => undefined,
-                folderGroup: () => undefined,
-                notifySessionChanged: () => undefined,
-                notify: () => undefined,
-            };
+                sessionSeen: () => Promise.resolve(seen),
+                sessionWorking: () => Promise.resolve(working),
+            });
             const sends: string[] = [];
 
-            listen(host, using, (_device, payload) => {
-                sends.push(payload);
+            listen(
+                host,
+                using,
+                (_device, payload) => {
+                    sends.push(payload);
 
-                return Promise.resolve(201);
-            });
+                    return Promise.resolve(201);
+                },
+                0,
+            );
 
             const commit = async (entries: unknown[], busy: boolean) => {
                 // Test data: ids are plain numbers here, branded in the real harness.
                 // oxlint-disable-next-line typescript/no-unsafe-type-assertion
                 const view = {
-                    session: { id: 3, cwd: null },
+                    session: { id: 3, cwd: null, ...(owner === undefined ? {} : { owner }) },
                     entries,
                     busy,
                 } as unknown as CommitView;
@@ -459,6 +429,39 @@ void describe("push", () => {
                 false,
             );
             assert.equal(sends.length, 1);
+        });
+
+        void it("sends nothing for a turn a browser saw end", async () => {
+            await ready();
+            await call("subscribe", { subscription: device() });
+
+            const { sends, commit } = wire(store, true);
+
+            await commit(entries(["pi.user"]), true);
+            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
+            assert.equal(sends.length, 0);
+        });
+
+        void it("sends nothing while the session is still working", async () => {
+            await ready();
+            await call("subscribe", { subscription: device() });
+
+            const { sends, commit } = wire(store, false, true);
+
+            await commit(entries(["pi.user"]), true);
+            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
+            assert.equal(sends.length, 0);
+        });
+
+        void it("sends nothing for a subagent's own turn", async () => {
+            await ready();
+            await call("subscribe", { subscription: device() });
+
+            const { sends, commit } = wire(store, false, false, 1);
+
+            await commit(entries(["pi.user"]), true);
+            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
+            assert.equal(sends.length, 0);
         });
 
         void it("sends for a turn that ended while the extension reloaded, once", async () => {

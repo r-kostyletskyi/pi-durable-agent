@@ -1,5 +1,5 @@
 /**
- * Web Push: a notification on your devices when Pi finishes a turn. The text is generic and the
+ * Web Push: a notification on your devices when Pi finishes a turn. It names the conversation and the
  * link opens the conversation. Needs a secure context (HTTPS or localhost) and a production build for the worker.
  */
 
@@ -87,7 +87,19 @@ export function pushActions(store: PushStore): Record<string, Action> {
 export const actions = (host: Host): Record<string, Action> =>
     pushActions(new PushStore(host.dataDir));
 
-export function listen(host: Host, store: PushStore, transport: Transport): void {
+/**
+ * How long a finished turn waits for a browser to say it was seen. A browser on that session, visible
+ * and focused, says so within a moment of the end, so a device in use is not pinged about it. The
+ * wait also lets a subagent's report start the parent's next turn before its end is judged.
+ */
+const SEEN_WAIT_MS = 5000;
+
+export function listen(
+    host: Host,
+    store: PushStore,
+    transport: Transport,
+    seenWaitMs = SEEN_WAIT_MS,
+): void {
     const completions = new Completions();
     let live = true;
     let queue: Promise<void> = Promise.resolve();
@@ -129,7 +141,24 @@ export function listen(host: Host, store: PushStore, transport: Transport): void
         // One notification for the conversation however many turns landed in it: the tag is the same
         // and a browser would fold them into one anyway.
         if (done > 0) {
-            void notifyAll(store, transport, finishedPayload(view.session.id)).catch(() => {
+            const { id, cwd, owner } = view.session;
+
+            // A subagent's own turn is not news: its owner reports when the whole job is done.
+            if (owner !== undefined) {
+                return;
+            }
+
+            void (async () => {
+                await new Promise((resolve) => setTimeout(resolve, seenWaitMs));
+
+                if ((await host.sessionSeen(id)) || (await host.sessionWorking(id))) {
+                    return;
+                }
+
+                const title = await host.sessionTitle(id);
+
+                await notifyAll(store, transport, finishedPayload(id, title, cwd));
+            })().catch(() => {
                 host.log("push: a notification could not be sent");
             });
         }

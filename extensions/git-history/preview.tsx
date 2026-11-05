@@ -8,7 +8,7 @@ import {
     type FileDiffMetadata,
 } from "@pierre/diffs";
 import { CodeView, type CodeViewDiffItem, type CodeViewHandle } from "@pierre/diffs/react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
     type ReactNode,
     type RefObject,
@@ -21,11 +21,22 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { Alert } from "@/components/ui/alert.tsx";
+import { Button } from "@/components/ui/button";
+import { Item, ItemContent } from "@/components/ui/item";
+import { Hint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 import { FileTree } from "./file-tree.tsx";
 import { FileMark } from "./icons.tsx";
-import { diffStyle, subscribeDiffStyle } from "./preferences.ts";
+import { PendingPane } from "./pending-pane.tsx";
+import {
+    changedFilesShown,
+    diffStyle,
+    setChangedFilesShown,
+    subscribeChangedFiles,
+    subscribeDiffStyle,
+} from "./preferences.ts";
 import type { ChangedFile, Changes } from "./refs.ts";
 import type { TreeFile } from "./tree.ts";
 
@@ -191,13 +202,14 @@ function FileHeader({
     onToggle: (header: HTMLButtonElement) => void;
 }) {
     return (
-        <button
-            type="button"
+        <Button
+            variant="ghost"
+            size="sm"
             aria-expanded={open}
             onClick={(event) => {
                 onToggle(event.currentTarget);
             }}
-            className="bg-panel border-edge-soft text-meta text-muted hover:bg-raised flex h-9 w-full items-center gap-2 border-t px-3 text-left font-mono"
+            className="bg-panel border-edge-soft hover:text-muted h-9 w-full gap-2 border-t px-3 text-left font-mono"
         >
             <ChevronRight
                 className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
@@ -213,7 +225,7 @@ function FileHeader({
             {counts.deleted > 0 ? (
                 <span className="text-danger shrink-0 tabular-nums">−{counts.deleted}</span>
             ) : null}
-        </button>
+        </Button>
     );
 }
 
@@ -222,33 +234,22 @@ function WithoutDiff({ files }: { files: ChangedFile[] }) {
     return (
         <ul>
             {files.map((file) => (
-                <li
-                    key={file.path}
-                    className="border-edge-soft text-meta flex items-center gap-2 border-t px-3 py-2"
-                >
-                    <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-                    {file.binary ? (
-                        <span className="text-muted shrink-0">binary</span>
-                    ) : (
-                        <span className="flex shrink-0 gap-2">
-                            <span className="text-ok">+{file.added}</span>
-                            <span className="text-danger">−{file.deleted}</span>
-                        </span>
-                    )}
-                    <span className="text-muted shrink-0">no text diff</span>
-                </li>
+                <Item key={file.path} asChild className="border-edge-soft text-meta border-t px-3">
+                    <li>
+                        <ItemContent className="truncate font-mono">{file.path}</ItemContent>
+                        {file.binary ? (
+                            <span className="text-muted shrink-0">binary</span>
+                        ) : (
+                            <span className="flex shrink-0 gap-2">
+                                <span className="text-ok">+{file.added}</span>
+                                <span className="text-danger">−{file.deleted}</span>
+                            </span>
+                        )}
+                        <span className="text-muted shrink-0">no text diff</span>
+                    </li>
+                </Item>
             ))}
         </ul>
-    );
-}
-
-/** The page's one scroll while the diff is not drawn yet, or cannot be: the same header, then a note. */
-function PendingPane({ header, children }: { header: ReactNode; children: ReactNode }) {
-    return (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-col gap-3 px-3 py-3">{header}</div>
-            {children}
-        </div>
     );
 }
 
@@ -262,6 +263,7 @@ export function PatchPreview({
     viewRef: RefObject<CodeViewHandle<undefined, undefined> | null>;
 }) {
     const style = useSyncExternalStore(subscribeDiffStyle, diffStyle);
+    const treeShown = useSyncExternalStore(subscribeChangedFiles, changedFilesShown);
     const [parsed, setParsed] = useState<{
         files: FileDiffMetadata[];
         error: string | null;
@@ -422,9 +424,7 @@ export function PatchPreview({
     if (parsed.error !== null) {
         return (
             <PendingPane header={header}>
-                <p role="alert" className="text-danger text-meta px-3 py-2">
-                    Could not render this diff: {parsed.error}
-                </p>
+                <Alert>Could not render this diff: {parsed.error}</Alert>
             </PendingPane>
         );
     }
@@ -451,8 +451,33 @@ export function PatchPreview({
         <div className="flex min-h-0 flex-1">
             {/* The tree is for a pointer and a wide screen; a phone reads the diff alone. */}
             {items.length < 2 ? null : (
-                <div className="border-edge-soft hidden w-60 shrink-0 flex-col border-r md:flex">
-                    <FileTree files={files} onPick={pick} />
+                <div
+                    className={cn(
+                        "border-edge-soft hidden shrink-0 flex-col border-r md:flex",
+                        treeShown ? "w-60" : "w-9",
+                    )}
+                >
+                    {/* Its own button, so a hidden tree keeps the way back on screen. */}
+                    <div className={cn("flex shrink-0 p-1", treeShown && "justify-end")}>
+                        <Hint label={treeShown ? "Hide files" : "Show files"}>
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={treeShown ? "Hide files" : "Show files"}
+                                aria-expanded={treeShown}
+                                onClick={() => {
+                                    setChangedFilesShown(!treeShown);
+                                }}
+                            >
+                                {treeShown ? (
+                                    <PanelLeftClose className="size-4" />
+                                ) : (
+                                    <PanelLeftOpen className="size-4" />
+                                )}
+                            </Button>
+                        </Hint>
+                    </div>
+                    {treeShown ? <FileTree files={files} onPick={pick} /> : null}
                 </div>
             )}
             <CodeView

@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,7 @@ import {
 import { ImageThumbs } from "../ui/attachments.tsx";
 import { Counts, DiffCard } from "../ui/diff.tsx";
 import { CodeBlock } from "../ui/markdown.tsx";
+import { PANE } from "../ui/pane.tsx";
 import { useSession } from "./session.ts";
 
 /** The current time, every second while `live`; a settled clock never redraws. */
@@ -115,7 +117,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
 /** A skill the model loaded, as the badge of a skill the person called. */
 function SkillBadge({ name }: { name: string }) {
     return (
-        <Badge className="border-warn/40 bg-warn/15 text-warn">
+        <Badge tone="warn">
             <Lightbulb />
             {name}
         </Badge>
@@ -157,11 +159,12 @@ function Mark({
                 : undefined;
 
     return (
-        <span className="bg-canvas ring-canvas relative shrink-0 rounded-full ring-3">
+        <span className="bg-canvas ring-canvas relative shrink-0 ring-3">
+            {/* Not a step: 19px is what puts this mark's centre on the timeline rule, 13px in at 22.5. */}
             <span
                 {...(label === undefined ? {} : { "aria-label": label, role: "img" })}
                 className={cn(
-                    "grid size-[19px] place-items-center rounded-full",
+                    "grid size-[19px] place-items-center",
                     tone === "done" && tool !== undefined && WARN_TOOLS.has(tool)
                         ? "bg-warn/15 text-warn"
                         : MARK_TONES[tone],
@@ -179,7 +182,7 @@ function Mark({
 
 function Pre({ children, tone }: { children: string; tone?: "danger" }) {
     return (
-        <ScrollArea className="rounded-control bg-sunken" viewportProps={{ className: "max-h-72" }}>
+        <ScrollArea className="bg-sunken" viewportProps={{ className: "max-h-72" }}>
             <pre
                 className={cn(
                     "text-meta px-2.5 py-2 font-mono whitespace-pre-wrap break-all",
@@ -200,7 +203,7 @@ function argsText(name: string, args: unknown): string {
 
 function ThoughtBody({ text }: { text: string }) {
     return (
-        <p className="rounded-control border-spark/30 bg-sunken text-tool text-muted border-l-2 px-3 py-2.5 whitespace-pre-wrap italic">
+        <p className="border-spark/30 bg-sunken text-ui text-muted border-l-2 px-3 py-2.5 whitespace-pre-wrap italic">
             {text}
         </p>
     );
@@ -259,10 +262,11 @@ function StepBody({
     );
 }
 
+// Not steps: a step's line is 34px, and 13px of indent is what lands the 19px mark's centre on the rule below.
 const STEP_HEAD =
     "hover:bg-raised/50 flex min-h-[34px] w-full min-w-0 items-center gap-2.5 pr-3.5 pl-[13px] text-left";
 
-/** Under a step's line, in line with its label. */
+/** Under a step's line, in line with its label. 42px is the indent, the mark and the row's 10px gap. */
 const STEP_BODY = "mt-1.5 mr-3.5 mb-3 ml-[42px] flex min-w-0 flex-col gap-2";
 
 function imageUrl(session: number, image: GroupImage): string {
@@ -304,7 +308,7 @@ function StepRow({
                     <Mark tone="thought" />
                     <span
                         className={cn(
-                            "text-ink font-mono text-[12.5px] font-semibold",
+                            "text-ink font-mono text-code font-semibold",
                             step.streaming && "shimmer",
                         )}
                     >
@@ -333,20 +337,20 @@ function StepRow({
                 />
                 <span
                     className={cn(
-                        "max-w-[45%] shrink-0 truncate font-mono text-[12.5px] font-semibold",
+                        "max-w-[45%] shrink-0 truncate font-mono text-code font-semibold",
                         skill === undefined ? "text-ink" : "text-warn",
                     )}
                 >
                     {skill ?? step.name}
                 </span>
-                <span className="text-muted min-w-0 flex-1 truncate font-mono text-[12.5px]">
+                <span className="text-muted text-code min-w-0 flex-1 truncate font-mono">
                     {subject ?? ""}
                 </span>
                 {outcome === undefined ? null : (
                     <span
                         {...(took === undefined ? {} : { title: `took ${formatDuration(took)}` })}
                         className={cn(
-                            "max-w-[40%] shrink-0 truncate font-mono text-[11px] tabular-nums",
+                            "max-w-[40%] shrink-0 truncate font-mono text-meta tabular-nums",
                             outcome.tone === "ok"
                                 ? "text-ok"
                                 : outcome.tone === "danger"
@@ -388,8 +392,8 @@ export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity"
 
     return (
         <>
-            <Collapsible className="group/fold rounded-card border-edge-soft min-w-0 overflow-hidden border">
-                <CollapsibleTrigger className="text-tool text-muted hover:bg-raised/50 hover:text-ink group-data-[state=open]/fold:border-edge-soft flex min-h-9 w-full min-w-0 items-center gap-2.5 px-3 text-left group-data-[state=open]/fold:border-b">
+            <Collapsible className={`group/fold ${PANE} min-w-0 overflow-hidden`}>
+                <CollapsibleTrigger className="text-ui text-muted hover:bg-raised/50 hover:text-ink group-data-[state=open]/fold:border-edge-soft flex min-h-9 w-full min-w-0 items-center gap-2.5 px-3 text-left group-data-[state=open]/fold:border-b">
                     <Chevron />
                     <span className={cn("min-w-0 flex-1 truncate", item.live && "shimmer")}>
                         {summarize(item.steps, thinking)}
@@ -397,15 +401,11 @@ export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity"
                     {skills.map((name) => (
                         <SkillBadge key={name} name={name} />
                     ))}
-                    {failed > 0 ? (
-                        <span className="bg-danger/15 text-danger shrink-0 rounded-full px-1.5 py-px text-[11px] font-medium">
-                            {failed} failed
-                        </span>
-                    ) : null}
+                    {failed > 0 ? <Badge tone="danger">{failed} failed</Badge> : null}
                     {item.startedAt === undefined || until === undefined ? null : (
                         <span
                             className={cn(
-                                "shrink-0 font-mono text-[11.5px] tabular-nums",
+                                "shrink-0 font-mono text-meta tabular-nums",
                                 item.live ? "text-accent" : "text-faint",
                             )}
                         >
@@ -416,9 +416,10 @@ export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity"
                 <CollapsibleContent>
                     {lone === undefined ? (
                         <div className="relative py-1.5">
-                            <span
-                                aria-hidden="true"
-                                className="bg-edge absolute top-5 bottom-5 left-[22px] w-px"
+                            {/* 22px is where the marks' centres are, so the 1px rule runs through each of them. */}
+                            <Separator
+                                orientation="vertical"
+                                className="bg-edge absolute top-5 bottom-5 left-[22px]"
                             />
                             {item.steps.map((step) => (
                                 <StepRow key={step.key} step={step} icons={icons} views={views} />

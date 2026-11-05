@@ -1,4 +1,4 @@
-import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area";
+import { ScrollArea as ScrollAreaPrimitive } from "radix-ui";
 import type { ComponentProps, Ref } from "react";
 
 import { cn } from "@/lib/utils";
@@ -55,7 +55,7 @@ export function ScrollBar({
             )}
             {...props}
         >
-            <ScrollAreaPrimitive.ScrollAreaThumb className="bg-edge hover:bg-faint relative flex-1 rounded-full transition-colors" />
+            <ScrollAreaPrimitive.ScrollAreaThumb className="bg-edge hover:bg-faint relative flex-1 transition-colors" />
         </ScrollAreaPrimitive.ScrollAreaScrollbar>
     );
 }
