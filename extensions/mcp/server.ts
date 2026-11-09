@@ -16,6 +16,7 @@ import { Type } from "typebox";
 import { ActionError, type Action, type Host } from "../../server/sdk.ts";
 import { messageOf } from "../../shared/guards.ts";
 import { Connections } from "./connections.ts";
+import { describeFailure } from "./oauth.ts";
 
 export const meta = {
     title: "MCP servers",
@@ -62,6 +63,27 @@ export const actions = (host: Host): Record<string, Action> => ({
 
         return connections.list();
     },
+    signIn: async ({ args }) => {
+        if (
+            typeof args !== "object" ||
+            args === null ||
+            !("name" in args) ||
+            typeof args.name !== "string"
+        ) {
+            throw new ActionError("args must be { name: string }");
+        }
+
+        const connections = connectionsOf(host);
+        let url: string | undefined;
+
+        try {
+            url = (await connections.signIn(args.name)).url;
+        } catch (error) {
+            throw new ActionError(describeFailure(error));
+        }
+
+        return { ...(url === undefined ? {} : { url }), state: connections.list() };
+    },
 });
 
 export default function createMcp(host: Host) {
@@ -69,6 +91,7 @@ export default function createMcp(host: Host) {
         join(getAgentDir(), "mcp.json"),
         join(host.dataDir, "mcp", "enabled.json"),
         host.log,
+        join(host.dataDir, "mcp", "oauth.json"),
     );
 
     instances.set(host, connections);

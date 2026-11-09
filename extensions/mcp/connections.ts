@@ -1,21 +1,45 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
 import {
+    McpAuthRequiredError,
     McpClient,
     StdioTransport,
     StreamableHttpTransport,
     type Tool,
 } from "@earendil-works/pi-mcp";
+import {
+    authorizeMcp,
+    McpOAuthAuthorizationRequiredError,
+    OAuthCallbackServer,
+    type OAuthChallenge,
+} from "@earendil-works/pi-mcp/oauth";
 
 import { serialize, writeJsonFile } from "../../server/sdk.ts";
 import { isRecord, messageOf } from "../../shared/guards.ts";
+import {
+    createAuthProvider,
+    describeFailure,
+    OAuthFile,
+    provider as oauthProvider,
+    registeredRedirects,
+    renderPage,
+    signInScope,
+    stateKey,
+    timedFetch,
+} from "./oauth.ts";
 import type { McpState, ServerInfo } from "./refs.ts";
+
+const CALLBACK_HOST = "127.0.0.1";
+const CALLBACK_PATH = "/callback";
+const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 
 const run = promisify(execFile);
 
 type Raw = Record<string, unknown>;
+type Flow = { callback?: OAuthCallbackServer };
 type Live = { client: McpClient; status: ServerInfo["status"]; error?: string; tools: Tool[] };
 
 /** Undefined for a missing file; a broken one throws. */
@@ -88,7 +112,26 @@ function failure(error: unknown): string {
     return typeof code === "string" ? `error ${code}` : "unknown failure";
 }
 
-async function transportOf(raw: Raw) {
+/**
+ * The URL of a server that signs in with OAuth: an HTTP server with no `Authorization` header, as in
+ * Pi's CLI. Only the names of the headers matter, so no `!` command runs to find out.
+ */
+function oauthUrl(raw: Raw): string | undefined {
+    if (typeof raw["command"] === "string" || typeof raw["url"] !== "string") {
+        return undefined;
+    }
+
+    const headers = isRecord(raw["headers"]) ? Object.keys(raw["headers"]) : [];
+
+    return headers.some((header) => header.toLowerCase() === "authorization")
+        ? undefined
+        : raw["url"];
+}
+
+async function transportOf(
+    raw: Raw,
+    auth?: ConstructorParameters<typeof StreamableHttpTransport>[0]["authProvider"],
+) {
     if (typeof raw["command"] === "string") {
         return new StdioTransport({
             command: raw["command"],
@@ -103,6 +146,7 @@ async function transportOf(raw: Raw) {
         return new StreamableHttpTransport({
             url: raw["url"],
             headers: await strings("headers", raw["headers"]),
+            ...(auth === undefined ? {} : { authProvider: auth }),
         });
     }
 
@@ -117,12 +161,23 @@ export class Connections {
     readonly #config: string;
     readonly #state: string;
     readonly #log: (line: string) => void;
+    readonly #oauth: OAuthFile;
     readonly #live = new Map<string, Live>();
+    /** The sign-in under way per server, if any. */
+    readonly #flows = new Map<string, Flow>();
+    /** The last challenge a server sent, for the sign-in that follows. */
+    readonly #challenges = new Map<string, OAuthChallenge>();
 
-    constructor(config: string, state: string, log: (line: string) => void) {
+    constructor(
+        config: string,
+        state: string,
+        log: (line: string) => void,
+        oauth: string = join(dirname(state), "oauth.json"),
+    ) {
         this.#config = config;
         this.#state = state;
         this.#log = log;
+        this.#oauth = new OAuthFile(oauth);
     }
 
     #servers(): [string, Raw][] {
@@ -200,6 +255,7 @@ export class Connections {
         }
 
         await this.#saveSwitch(name, enabled);
+        await this.#cancel(name);
         await this.#drop(name);
 
         if (enabled) {
@@ -212,7 +268,196 @@ export class Connections {
     }
 
     async close(): Promise<void> {
+        await Promise.all([...this.#flows.keys()].map((name) => this.#cancel(name)));
         await Promise.all([...this.#live.keys()].map((name) => this.#drop(name)));
+    }
+
+    /** Ends the sign-in under way: its callback server is closed, and what it still does is ignored. */
+    async #cancel(name: string): Promise<void> {
+        const flow = this.#flows.get(name);
+
+        this.#flows.delete(name);
+        await flow?.callback?.close().catch(() => undefined);
+    }
+
+    async #reconnect(name: string): Promise<void> {
+        const found = this.#servers().find(([one]) => one === name);
+
+        await this.#drop(name);
+
+        if (found !== undefined && this.#isOn(name, found[1])) {
+            await this.#connect(name, found[1]);
+        }
+    }
+
+    /**
+     * Starts the sign-in of one server. Returns the page to open, or nothing when the stored refresh
+     * token was enough. The rest happens in the background: the server connects once the user has
+     * signed in, or shows an error.
+     */
+    async signIn(name: string): Promise<{ url?: string }> {
+        const found = this.#servers().find(([one]) => one === name);
+
+        if (found === undefined) {
+            throw new Error(`no MCP server named "${name}"`);
+        }
+
+        if (!this.#isOn(name, found[1])) {
+            throw new Error(`MCP server "${name}" is off`);
+        }
+
+        const url = oauthUrl(found[1]);
+
+        if (url === undefined) {
+            throw new Error(`MCP server "${name}" does not use OAuth sign-in`);
+        }
+
+        await this.#cancel(name);
+
+        const flow: Flow = {};
+        const current = () => this.#flows.get(name) === flow;
+        const key = stateKey(name, url);
+        const store = this.#oauth.store(key);
+
+        this.#flows.set(name, flow);
+
+        try {
+            const stored = await this.#oauth.load(key);
+            const registered = registeredRedirects(stored?.clientInformation)[0];
+            // The registered client only works on its own redirect URI, hence its port.
+            const port = registered === undefined ? 0 : Number(new URL(registered).port);
+            const options = {
+                host: CALLBACK_HOST,
+                path: CALLBACK_PATH,
+                timeoutMs: SIGN_IN_TIMEOUT_MS,
+                renderPage,
+            };
+            let callback: OAuthCallbackServer;
+
+            try {
+                callback = await OAuthCallbackServer.listen({ ...options, port });
+            } catch (error) {
+                if (port === 0) {
+                    throw error;
+                }
+
+                callback = await OAuthCallbackServer.listen({ ...options, port: 0 });
+            }
+
+            flow.callback = callback;
+
+            if (!current()) {
+                await callback.close().catch(() => undefined);
+
+                return {};
+            }
+
+            if (stored !== undefined) {
+                const next = { ...stored };
+
+                // Every sign-in gets a fresh `state`. A registered client cannot use another redirect
+                // URI, and its tokens belong to it.
+                delete next.oauthState;
+
+                if (!registeredRedirects(stored.clientInformation).includes(callback.redirectUrl)) {
+                    delete next.clientInformation;
+                    delete next.tokens;
+                    delete next.tokensExpireAt;
+                }
+
+                await store.save(next);
+            }
+
+            let authorization: URL | undefined;
+            const auth = oauthProvider(url, callback.redirectUrl, store, (target) => {
+                authorization = target;
+            });
+            const challenge = this.#challenges.get(name);
+            const scope = signInScope(stored, challenge);
+            const request = {
+                serverUrl: url,
+                fetch: timedFetch(),
+                ...(challenge?.resourceMetadataUrl === undefined
+                    ? {}
+                    : { resourceMetadataUrl: challenge.resourceMetadataUrl }),
+                ...(scope === undefined ? {} : { scope }),
+                ...(challenge?.error === "insufficient_scope" ? { skipRefresh: true } : {}),
+            };
+
+            if ((await authorizeMcp(auth, request)) === "AUTHORIZED") {
+                if (current()) {
+                    this.#flows.delete(name);
+                    await callback.close().catch(() => undefined);
+                    await this.#reconnect(name);
+                }
+
+                return {};
+            }
+
+            if (authorization === undefined) {
+                throw new Error("the authorization server gave no sign-in page");
+            }
+
+            if (!current()) {
+                return {};
+            }
+
+            const state = await auth.state();
+            const path = new URL(
+                authorization.searchParams.get("redirect_uri") ?? callback.redirectUrl,
+            ).pathname;
+            const waiting = callback.waitForCallback(state, path);
+
+            void (async () => {
+                try {
+                    const { code, iss } = await waiting;
+
+                    if (!current()) {
+                        return;
+                    }
+
+                    await authorizeMcp(auth, {
+                        ...request,
+                        authorizationCode: code,
+                        ...(iss === undefined ? {} : { iss }),
+                    });
+
+                    if (current()) {
+                        this.#flows.delete(name);
+                        await callback.close().catch(() => undefined);
+                        await this.#reconnect(name);
+                    }
+                } catch (error) {
+                    if (current()) {
+                        this.#flows.delete(name);
+                        await callback.close().catch(() => undefined);
+                        this.#fail(name, describeFailure(error));
+                    }
+                }
+            })().catch((error: unknown) => {
+                this.#log(`mcp ${name}: ${describeFailure(error)}`);
+            });
+
+            return { url: authorization.href };
+        } catch (error) {
+            if (current()) {
+                this.#flows.delete(name);
+                await flow.callback?.close().catch(() => undefined);
+            }
+
+            throw error;
+        }
+    }
+
+    #fail(name: string, message: string): void {
+        const live = this.#live.get(name);
+
+        if (live !== undefined) {
+            live.status = "error";
+            live.error = message;
+        }
+
+        this.#log(`mcp ${name}: ${message}`);
     }
 
     async #drop(name: string): Promise<void> {
@@ -229,7 +474,17 @@ export class Connections {
         this.#live.set(name, live);
 
         try {
-            const transport = await transportOf(raw);
+            const url = oauthUrl(raw);
+            const transport = await transportOf(
+                raw,
+                url === undefined
+                    ? undefined
+                    : createAuthProvider({
+                          url,
+                          store: this.#oauth.store(stateKey(name, url)),
+                          onChallenge: (challenge) => this.#challenges.set(name, challenge),
+                      }),
+            );
 
             // Switched off while a `!` command ran: connecting now would start a server nobody holds.
             if (this.#live.get(name) !== live) {
@@ -244,12 +499,20 @@ export class Connections {
                 live.error = "the connection closed";
             });
         } catch (error) {
-            live.status = "error";
-            live.error = messageOf(error);
+            const needsSignIn =
+                error instanceof McpOAuthAuthorizationRequiredError ||
+                (error instanceof McpAuthRequiredError && oauthUrl(raw) !== undefined);
 
-            // Switched off while connecting: the failure is the switch, not news.
-            if (this.#live.get(name) === live) {
-                this.#log(`mcp ${name}: ${live.error}`);
+            if (needsSignIn) {
+                live.status = "auth";
+            } else {
+                live.status = "error";
+                live.error = messageOf(error);
+
+                // Switched off while connecting: the failure is the switch, not news.
+                if (this.#live.get(name) === live) {
+                    this.#log(`mcp ${name}: ${live.error}`);
+                }
             }
 
             await client.close().catch(() => undefined);

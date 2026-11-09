@@ -6,11 +6,14 @@ import type { ExtensionDetailsProps } from "@/sdk/types.ts";
 import { DetailsColumn, DetailsNote } from "@/ui/details.tsx";
 
 import { useMcp } from "./client.ts";
+import { SignIn } from "./sign-in.tsx";
+
+const REFRESH_MS = 3000;
 
 /** The servers from mcp.json, each with a switch. */
 export default function Details({ enabled, installed }: ExtensionDetailsProps) {
     const active = enabled && installed;
-    const { current, busy, error, change } = useMcp({ active });
+    const { current, busy, error, change, signIn } = useMcp({ active, refreshMs: REFRESH_MS });
 
     if (!active) {
         return <DetailsNote>Turn the extension on to see its servers.</DetailsNote>;
@@ -53,6 +56,13 @@ export default function Details({ enabled, installed }: ExtensionDetailsProps) {
                         </span>
                     </div>
                     {busy === server.name ? <Spinner className="text-faint" /> : null}
+                    {server.status === "auth" ? (
+                        <SignIn
+                            name={server.name}
+                            disabled={busy !== undefined}
+                            onSignIn={signIn}
+                        />
+                    ) : null}
                     <Switch
                         checked={server.status !== "off"}
                         disabled={busy !== undefined}

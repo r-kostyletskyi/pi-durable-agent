@@ -1,7 +1,7 @@
 import { actionRef } from "../../shared/extension-api.ts";
 import { isRecord } from "../../shared/guards.ts";
 
-const STATUSES = ["off", "connecting", "connected", "error"] as const;
+const STATUSES = ["off", "connecting", "connected", "auth", "error"] as const;
 
 export type ServerInfo = {
     name: string;
@@ -57,4 +57,14 @@ export const toggle = actionRef<{ name: string; enabled: boolean }, McpState>(
     "mcp",
     "toggle",
     parseState,
+);
+
+export const signIn = actionRef<{ name: string }, { url?: string; state: McpState }>(
+    "mcp",
+    "signIn",
+    (value) => {
+        const { url, state: next } = object(value);
+
+        return { state: parseState(next), ...(typeof url === "string" ? { url } : {}) };
+    },
 );

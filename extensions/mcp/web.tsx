@@ -14,6 +14,7 @@ import type { WebExtension } from "@/sdk/types.ts";
 
 import { useMcp } from "./client.ts";
 import type { ServerInfo } from "./refs.ts";
+import { SignIn } from "./sign-in.tsx";
 
 const REFRESH_MS = 5000;
 
@@ -22,7 +23,7 @@ function toneOf(servers: ServerInfo[]): string {
         return "text-danger";
     }
 
-    if (servers.some((server) => server.status === "connecting")) {
+    if (servers.some((server) => server.status === "connecting" || server.status === "auth")) {
         return "text-warn";
     }
 
@@ -38,6 +39,10 @@ function detail(server: ServerInfo): string {
         return `${String(server.tools)} tools`;
     }
 
+    if (server.status === "auth") {
+        return "sign-in needed";
+    }
+
     return server.status === "error" ? (server.error ?? "failed") : "connecting…";
 }
 
@@ -46,11 +51,13 @@ function Panel({
     problem,
     busy,
     onToggle,
+    onSignIn,
 }: {
     servers: ServerInfo[];
     problem: string | undefined;
     busy: string | undefined;
     onToggle: (name: string, on: boolean) => void;
+    onSignIn: (name: string) => Promise<string | undefined>;
 }) {
     return (
         <PopoverContent size="menu" side="top" aria-label="MCP servers" className="text-meta">
@@ -87,6 +94,13 @@ function Panel({
                         </ItemContent>
                         <ItemActions className="gap-2">
                             {busy === server.name ? <Spinner className="text-faint" /> : null}
+                            {server.status === "auth" ? (
+                                <SignIn
+                                    name={server.name}
+                                    disabled={busy !== undefined}
+                                    onSignIn={onSignIn}
+                                />
+                            ) : null}
                             <Switch
                                 checked={server.status !== "off"}
                                 disabled={busy !== undefined}
@@ -104,7 +118,7 @@ function Panel({
 }
 
 function McpStatus() {
-    const { current, busy, error, change } = useMcp({ refreshMs: REFRESH_MS });
+    const { current, busy, error, change, signIn } = useMcp({ refreshMs: REFRESH_MS });
     const [open, setOpen] = useState(false);
 
     if (current === undefined) {
@@ -139,6 +153,7 @@ function McpStatus() {
                 onToggle={(name, wanted) => {
                     void change(name, wanted);
                 }}
+                onSignIn={signIn}
             />
         </Popover>
     );

@@ -3,13 +3,13 @@ import { useEffect, useState } from "react";
 
 import { callAction } from "@/sdk/actions.ts";
 
-import { type McpState, state, toggle } from "./refs.ts";
+import { type McpState, signIn, state, toggle } from "./refs.ts";
 
 /**
  * The servers from mcp.json. With `refreshMs` the state is read again on that timer, since a server may still be
  * connecting when the page opens; without it, once. Nothing is read while `active` is false. A read that fails keeps
  * the last known state on screen, and `error` says so only while there is none. `change` switches one server and
- * reports why it could not.
+ * reports why it could not; `signIn` starts a server's OAuth sign-in and returns the page to open.
  */
 export function useMcp({
     active = true,
@@ -76,5 +76,25 @@ export function useMcp({
         }
     };
 
-    return { current, busy, error, change };
+    /** Starts the sign-in of one server and returns the page to open, if there is one. */
+    const startSignIn = async (name: string): Promise<string | undefined> => {
+        setBusy(name);
+        setError(undefined);
+
+        try {
+            const started = await callAction(signIn, { name }, null);
+
+            setCurrent(started.state);
+
+            return started.url;
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : "Something went wrong.");
+
+            return undefined;
+        } finally {
+            setBusy(undefined);
+        }
+    };
+
+    return { current, busy, error, change, signIn: startSignIn };
 }
