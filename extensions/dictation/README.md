@@ -18,7 +18,8 @@ context; pressing it shows an error instead of recording. Microphone access need
   still reads, taking the defaults for the two it lacks.
 - The model dropdown lists the whisper and parakeet GGUFs under `~/.cache/huggingface/hub` with
   their names and sizes, the `large-v3-turbo` `Q8_0` first, and says so when there is none. A
-  parakeet ignores the language hint and detects it instead. The model holds ~900 MB
+  parakeet knows only the languages its name says (`parakeet-unified-en` is English only), and a
+  language it lacks is refused with the languages it has. Ukrainian needs a whisper. The model holds ~900 MB
   with Metal, so it loads when a recording starts and goes after `idleMinutes` without a dictation;
   `0` lets it go as soon as the dictation that needed it ends. A failed load is tried again at the
   next one, and a chosen model whose file is gone says which path it wanted.

@@ -58,7 +58,8 @@ const HUB = join(homedir(), ".cache", "huggingface", "hub");
 
 /**
  * The Handy families the dropdown offers, by the prefix Handy's cache gives their repos. Whisper
- * takes the language the setting names; parakeet detects it and ignores the hint.
+ * takes the language the setting names; a parakeet knows the languages its name says (`-en` only
+ * English) and refuses any other.
  */
 const REPOS = ["whisper-", "parakeet-"].map((family) => `models--handy-computer--${family}`);
 
@@ -174,6 +175,19 @@ export class Dictation {
             loaded = await this.#model();
         } catch (failure) {
             throw this.#failed(failure);
+        }
+
+        const { languages } = loaded.capabilities;
+
+        // transcribe.cpp refuses a language the model lacks with a bare status 10; this says which
+        // model and what to change. An empty list is a model that does not say, so it gets the hint.
+        if (said !== "auto" && languages.length > 0 && !languages.includes(said)) {
+            this.#rest();
+
+            throw new HttpError(
+                400,
+                `The dictation model knows only ${languages.join(", ")}, not ${said}. Choose a whisper model or another language in the Dictation settings.`,
+            );
         }
 
         try {

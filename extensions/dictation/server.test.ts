@@ -38,6 +38,24 @@ function skipReason(): string | undefined {
     return existsSync(first) ? undefined : `the Handy model ${first} is not here`;
 }
 
+/** A Ukrainian recording needs a whisper: an English-only parakeet refuses `uk`. */
+function whisperSkipReason(): string | undefined {
+    const reason = skipReason();
+
+    if (reason !== undefined) {
+        return reason;
+    }
+
+    return candidates().some((path) => basename(path).startsWith("whisper-"))
+        ? undefined
+        : "no Handy whisper GGUF under ~/.cache/huggingface/hub";
+}
+
+/** An English-only parakeet, the model that cannot take a Ukrainian hint. */
+function englishOnly(): string | undefined {
+    return candidates().find((path) => basename(path).startsWith("parakeet-unified-en-"));
+}
+
 type Disposal = Parameters<Host["onDispose"]>[0];
 
 /** A host with only what the routes and the actions read: the data directory and the disposal hook. */
@@ -395,15 +413,56 @@ void describe("candidates", () => {
 void describe("the model", () => {
     void it(
         "transcribes a Ukrainian recording on this machine",
-        { skip: skipReason() },
+        { skip: whisperSkipReason() },
         async () => {
             const dir = await tempDir("dictation-model");
             const local = new Dictation(dir);
+            const whisper = candidates().find((path) => basename(path).startsWith("whisper-"));
 
             try {
+                await new DictationStore(dir).write({
+                    language: "uk",
+                    model: whisper ?? null,
+                    idleMinutes: 10,
+                });
+
                 const text = await local.text(await spoken(dir));
 
                 assert.match(text.toLowerCase(), /диктування/, `recognised: ${text}`);
+            } finally {
+                local.dispose();
+                await rm(dir, { recursive: true, force: true });
+            }
+        },
+    );
+});
+
+void describe("a model without the language the settings name", () => {
+    void it(
+        "is refused with the model's languages, not transcribe.cpp's status 10",
+        {
+            skip:
+                skipReason() ??
+                (englishOnly() === undefined ? "no English-only parakeet" : undefined),
+        },
+        async () => {
+            const dir = await tempDir("dictation-language");
+            const local = new Dictation(dir);
+
+            try {
+                await new DictationStore(dir).write({
+                    language: "uk",
+                    model: englishOnly() ?? null,
+                    idleMinutes: 10,
+                });
+
+                await assert.rejects(local.text(await spoken(dir)), (error: unknown) => {
+                    assert.ok(error instanceof Error);
+                    assert.equal(Reflect.get(error, "status"), 400);
+                    assert.match(error.message, /knows only en, not uk/);
+
+                    return true;
+                });
             } finally {
                 local.dispose();
                 await rm(dir, { recursive: true, force: true });
