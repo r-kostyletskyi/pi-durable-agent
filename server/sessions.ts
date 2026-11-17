@@ -158,7 +158,9 @@ async function stamped(tx: Tx, id: ConversationId): Promise<number | null> {
 export class Sessions {
     readonly #harness: Harness;
     readonly #model: ModelRef;
+    readonly #level: ModelThinkingLevel;
     readonly #models: ModelCatalog;
+    readonly #available: (() => Promise<readonly { provider: string; id: string }[]>) | undefined;
     readonly #context: Context;
     readonly #open = new Map<ConversationId, Opened>();
     /** The first question of a conversation, once it has one: it never changes, and names the session. */
@@ -166,30 +168,33 @@ export class Sessions {
 
     constructor(options: {
         harness: Harness;
+        /** What a session starts with when no default was chosen, or the chosen one is gone. */
         model: ModelRef;
+        /** The thinking level that goes with `model`; "off" when not given. */
+        level?: ModelThinkingLevel;
         models: ModelCatalog;
+        /** The models that can be used now. Without it, a chosen default is never judged gone. */
+        available?: () => Promise<readonly { provider: string; id: string }[]>;
         context: Context;
     }) {
         this.#harness = options.harness;
         this.#model = options.model;
+        this.#level = options.level ?? "off";
+        this.#available = options.available;
         this.#models = options.models;
         this.#context = options.context;
     }
 
     async create(cwd: string): Promise<Conversation> {
-        const chosen = await this.defaults();
-        const model = chosen?.model ?? this.#model;
+        const chosen = await this.starting();
+        const model = chosen.model;
         const conversation = await this.#harness.createConversation(
             {
                 ownership: { kind: "ownerless" },
                 agent: {
                     model,
                     cwd,
-                    thinkingLevel: supportedLevel(
-                        this.#models,
-                        model,
-                        chosen?.thinkingLevel ?? "off",
-                    ),
+                    thinkingLevel: supportedLevel(this.#models, model, chosen.thinkingLevel),
                 },
             },
             this.#context,
@@ -198,6 +203,44 @@ export class Sessions {
         await this.touch(conversation.id);
 
         return conversation;
+    }
+
+    /**
+     * The model and level a new session starts with: the one chosen with "Make default" while it can still be
+     * used, else the fallback. The saved choice is left as it is, so a model that comes back is used again.
+     */
+    async starting(
+        available?: readonly { provider: string; id: string }[],
+    ): Promise<{ model: ModelRef; thinkingLevel: ModelThinkingLevel }> {
+        const chosen = await this.defaults();
+
+        return chosen !== undefined && (await this.#usable(chosen.model, available))
+            ? chosen
+            : { model: this.#model, thinkingLevel: this.#level };
+    }
+
+    /**
+     * False only when the list of usable models is known, is not empty, and lacks the model. A list that cannot be
+     * read, or is empty (nothing signed in yet), says nothing about the model, so the choice is trusted.
+     */
+    async #usable(
+        model: ModelRef,
+        given?: readonly { provider: string; id: string }[],
+    ): Promise<boolean> {
+        if (given === undefined && this.#available === undefined) {
+            return true;
+        }
+
+        try {
+            const available = given ?? (await this.#available?.()) ?? [];
+
+            return (
+                available.length === 0 ||
+                available.some((m) => m.provider === model.provider && m.id === model.modelId)
+            );
+        } catch {
+            return true;
+        }
     }
 
     /** The model chosen with "Make default", if any. */

@@ -189,8 +189,10 @@ One build runs at a time — a second click waits for the build already writing 
 
 The tailnet proxy and its `Host` requirement are in [running.md](running.md#on-the-phone).
 
-- `MODEL` — `provider/modelId`, default `openai/gpt-6.1-sol`. Signs in through `~/.pi/agent`
-  (`ModelRuntime.create()`), the same logins the `pi` command uses.
+- `MODEL` — `provider/modelId`. Signs in through `~/.pi/agent` (`ModelRuntime.create()`), the same
+  logins the `pi` command uses. Without it the fallback model is Pi's own `defaultProvider` and
+  `defaultModel` from `~/.pi/agent/settings.json` (with `defaultThinkingLevel`), read once at boot,
+  and without those `openai/gpt-6.1-sol`. See [the default model](#the-default-model).
 - `PORT` — default 8788. Not 8787: Pi Pocket runs there on this machine.
 - `data/state.sqlite` — the only state, gitignored. Delete it for a clean conversation.
 - `PI_DURABLE_DATA_DIR` — the folder of `state.sqlite` and the other data files, default `data/` in the
@@ -258,8 +260,38 @@ A conversation runs its tools where it was created: the folder of its agent docu
 where the server runs. A folder that is gone ends every call with `Working directory does not
 exist: <folder>`; the conversation stays readable all the same.
 
-The default model is the `app.settings` session document. It survives a restart; `MODEL` is used
-until one is chosen. `live.queued` is `pi.inbox`'s messages; `live.status` is what extensions add. `live.revision` moves when an extension called `host.notifySessionChanged` for the session (at most once per 250 ms) and is absent before that.
+<a id="the-default-model"></a>The default model is the `app.settings` session document, saved with
+"Make default". It survives a restart. A new session (`Sessions.starting()`, also the `default` of
+`GET /api/models`) takes it only while it is among the models that can be used now. Otherwise it
+takes the fallback, in this order: `MODEL`, then Pi's `defaultProvider`/`defaultModel` (its thinking
+level is clamped to what the model supports), then `openai/gpt-6.1-sol`. The saved choice is not
+deleted, so a model that comes back is used again.
+
+"Can be used now" is `ModelRuntime.getAvailableSnapshot()`: the models of providers with credentials,
+as of the last availability pass. It is not awaited and does not wait for model discovery. Creating a
+session reads the snapshot; `GET /api/models` reuses the list it has just fetched with
+`getAvailable()`. The saved choice is kept when it cannot be judged: a snapshot that is empty
+(nothing signed in, or not computed yet) or a list that cannot be read says nothing. A provider that
+registers later (an extension still loading) is not in the snapshot until it does, so a default on
+it gives way to the fallback until then.
+
+Pi's settings are what `SettingsManager.create(cwd)` reads: the global `~/.pi/agent/settings.json`
+merged with the project's `.pi/settings.json`, the project's winning. The fallback reads them once at boot.
+
+Model catalogs are refreshed over the network, in the background, by `CatalogRefresh`
+(`server/model-default.ts`): once after the extensions load (every provider), and again for a
+provider each time an extension registers or removes one. Nothing waits for it. The runtime decides
+whether the network is allowed, so `PI_OFFLINE` disables it. A run has a 15 s limit. Providers learn
+their real model list this way (the `kiro-acp` models, for one), so the picker stops offering models
+a provider no longer serves.
+
+Registering or removing a provider makes Pi rebuild its providers, which silently aborts every
+refresh in flight. So a run is debounced (300 ms after the last change); a provider leaves the
+pending set only when a run that no registration interrupted ended without an error for it; an
+interrupted one is asked again by the next run. A provider that fails is logged once per run and
+asked again only with the next registration change, never in a loop. Stopping aborts it all.
+
+`live.queued` is `pi.inbox`'s messages; `live.status` is what extensions add. `live.revision` moves when an extension called `host.notifySessionChanged` for the session (at most once per 250 ms) and is absent before that.
 
 ## The web shell
 

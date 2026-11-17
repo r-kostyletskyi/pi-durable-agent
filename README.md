@@ -24,7 +24,7 @@ pnpm dev
 
 `pnpm dev` starts the server on `127.0.0.1:8788` and Vite with hot reload on `localhost:5190`; open
 the Vite address. Vite proxies `/api` to the server. State is kept in `data/` (git-ignored), in a
-SQLite file. `MODEL` (`provider/modelId`) and `PORT` change the default model and the server port.
+SQLite file. `MODEL` (`provider/modelId`) sets the model a new session starts on when no usable default was saved with "Make default" (else Pi's own default), and `PORT` the server port.
 
 `pnpm start` builds the shell and serves it from the server alone on port 8788. Running it on a
 phone: [docs/running.md](docs/running.md).

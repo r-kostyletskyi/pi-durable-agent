@@ -19,6 +19,7 @@ import { executionEnv } from "./execution-env.ts";
 import { extensionSessions } from "./extension-sessions.ts";
 import { Extensions } from "./extensions/extensions.ts";
 import { type Lifecycle, listen } from "./lifecycle.ts";
+import { CatalogRefresh, fallbackModel } from "./model-default.ts";
 import { shapeModelRequests } from "./model-requests.ts";
 import { observeNewConversations } from "./new-conversations.ts";
 import { Sessions, supportedLevel } from "./sessions.ts";
@@ -30,7 +31,6 @@ const context = BACKGROUND_CONTEXT;
 const DIST = resolve(import.meta.dirname, "../dist");
 const PORT = Number(process.env["PORT"] ?? 8788);
 const DATA_DIR = resolve(process.env["PI_DURABLE_DATA_DIR"] ?? join(process.cwd(), "data"));
-const MODEL = process.env["MODEL"] ?? "openai/gpt-6.1-sol";
 /** How long stopping may wait for running work; what is still running resumes in the next process. */
 const STOP_LIMIT_MS = 10_000;
 /** `scripts/serve.ts` starts the server again when it exits with this code, and only it can. */
@@ -49,12 +49,12 @@ let lifecycle: Lifecycle;
 let mounted: ReturnType<typeof mountRoutes> | undefined;
 
 /** Opens everything that touches storage. Runs once the lock and the port are ours. */
-async function boot(): Promise<void> {
-    const [provider, modelId, ...rest] = MODEL.split("/");
-
-    if (provider === undefined || modelId === undefined || rest.length > 0) {
-        throw new Error(`MODEL must be "provider/modelId", not "${MODEL}"`);
-    }
+/** Resolves to the model a new session starts with, for the start-up line. */
+async function boot(): Promise<string> {
+    // `MODEL`, else Pi's own default, else the built-in one; a `MODEL` that is not `provider/modelId` stops the boot.
+    const fallback = fallbackModel(process.env["MODEL"]);
+    const { provider, modelId } = fallback.model;
+    const label = `${provider}/${modelId}`;
 
     // The extensions' host calls back into the streams and the sessions, and the sessions open after the extensions
     // load: what a service needs that does not exist yet is read through a function when it is called.
@@ -75,7 +75,7 @@ async function boot(): Promise<void> {
         listChanged: (id) => {
             sessionStream.changed(id);
         },
-        model: MODEL,
+        model: label,
     });
     const sessionStream = sessionsStream({
         sessions: () => sessions,
@@ -99,6 +99,18 @@ async function boot(): Promise<void> {
     await mkdir(join(DATA_DIR, "uploads"), { recursive: true });
 
     const models = await ModelRuntime.create();
+    const shutdown = new AbortController();
+    const catalogRefresh = new CatalogRefresh(models, {
+        signal: shutdown.signal,
+        log: console.error,
+    });
+
+    lifecycle.onStop(() => {
+        shutdown.abort();
+        catalogRefresh.stop();
+
+        return Promise.resolve();
+    });
 
     const registry = createRegistry();
     const cwd = process.cwd();
@@ -120,17 +132,7 @@ async function boot(): Promise<void> {
         contextWindow: windowOf,
         resolveModelAuth: async (providerId, signal) =>
             (await models.getAuth(providerId, { signal }))?.auth,
-        registerModelProvider: (native) => {
-            models.registerNativeProvider(native);
-
-            return () => {
-                // A reload registers the next version before this one's disposers run, and those
-                // must not take the provider that is in force now.
-                if (models.getRegisteredNativeProvider(native.id) === native) {
-                    models.unregisterProvider(native.id);
-                }
-            };
-        },
+        registerModelProvider: (native) => catalogRefresh.register(native),
         sessionRequest: (session) => hostSessions.request(session),
         sessionPrompt: (session) => hostSessions.prompt(session),
         sessionContext: (session) => hostSessions.contextOf(session),
@@ -163,6 +165,7 @@ async function boot(): Promise<void> {
     lifecycle.onStop(() => extensions.dispose());
     await extensions.load();
     extensions.watch();
+    catalogRefresh.refreshAll();
 
     const storage = await openNodeSqliteStorage(join(DATA_DIR, "state.sqlite"));
 
@@ -200,12 +203,19 @@ async function boot(): Promise<void> {
         agent: {
             model: { provider, modelId },
             cwd,
-            thinkingLevel: supportedLevel(models, { provider, modelId }, "off"),
+            thinkingLevel: supportedLevel(models, { provider, modelId }, fallback.thinkingLevel),
         },
     });
 
     const rootId = Number(root.id);
-    const sessions = new Sessions({ harness, model: { provider, modelId }, models, context });
+    const sessions = new Sessions({
+        harness,
+        model: fallback.model,
+        level: fallback.thinkingLevel,
+        models,
+        available: () => Promise.resolve(models.getAvailableSnapshot()),
+        context,
+    });
     extensions.onChange(conversations.republish);
 
     const stopObserving = observeNewConversations(harness, (id) => {
@@ -226,7 +236,7 @@ async function boot(): Promise<void> {
     mounted = mountRoutes({
         dist: DIST,
         listChanged: sessionStream.changed,
-        model: MODEL,
+        model: label,
         rootId: () => rootId,
         restart: SUPERVISED
             ? () => {
@@ -247,7 +257,7 @@ async function boot(): Promise<void> {
             list: sessionStream.rows,
             watch: sessionStream.watch,
         },
-        models: { models, sessions, fallback: { provider, modelId } },
+        models: { models, sessions },
         files: { dataDir: DATA_DIR },
         extensions: {
             extensions,
@@ -262,6 +272,8 @@ async function boot(): Promise<void> {
         return Promise.resolve();
     });
     harness.resume();
+
+    return label;
 }
 
 let stopping = false;
@@ -301,8 +313,10 @@ async function main(): Promise<void> {
         ),
     });
 
+    let started: string;
+
     try {
-        await boot();
+        started = await boot();
     } catch (error) {
         await lifecycle.stop().catch((stopError: unknown) => {
             console.error(stopError);
@@ -318,7 +332,7 @@ async function main(): Promise<void> {
     process.on("SIGTERM", () => {
         stop(0);
     });
-    console.log(`pi-durable-agent: http://127.0.0.1:${PORT} · ${MODEL}`);
+    console.log(`pi-durable-agent: http://127.0.0.1:${PORT} · ${started}`);
 }
 
 main().catch((error: unknown) => {

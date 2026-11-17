@@ -84,13 +84,8 @@ function modelInfo(model: Model<Api>) {
     };
 }
 
-export function modelRoutes(deps: {
-    models: ModelRuntime;
-    sessions: Sessions;
-    /** The `MODEL` setting: what a new session starts with until a default is chosen. */
-    fallback: { provider: string; modelId: string };
-}) {
-    const { models, sessions, fallback } = deps;
+export function modelRoutes(deps: { models: ModelRuntime; sessions: Sessions }) {
+    const { models, sessions } = deps;
 
     return new Hono<ApiEnv>()
         .get("/api/models", async (c) => {
@@ -99,18 +94,15 @@ export function modelRoutes(deps: {
             const enabled = enabledModels();
             const scoped = scopedModels(enabled, list, available);
 
-            const stored = await sessions.defaults();
+            const starting = await sessions.starting(available);
 
             return c.json({
                 scoped: scoped.map(modelInfo),
                 all: list.map(modelInfo),
-                default:
-                    stored === undefined
-                        ? {
-                              ...fallback,
-                              thinkingLevel: supportedLevel(models, fallback, "off"),
-                          }
-                        : { ...stored.model, thinkingLevel: stored.thinkingLevel },
+                default: {
+                    ...starting.model,
+                    thinkingLevel: supportedLevel(models, starting.model, starting.thinkingLevel),
+                },
             });
         })
         .post(
