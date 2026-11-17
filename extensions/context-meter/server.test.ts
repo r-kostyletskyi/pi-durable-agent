@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AssistantMessage, StopReason, Usage } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, Model, StopReason, Tool, Usage } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 
-import type { CommitListener, Host } from "../../server/sdk.ts";
+import type { CommitListener, Host, SessionPrompt } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
 import { breakdown as breakdownRef } from "./refs.ts";
 import contextMeter, { actions } from "./server.ts";
@@ -85,12 +85,57 @@ const host: Host = testHost({
     toolOwner: (tool) => OWNERS.get(tool),
 });
 
-const commits: CommitListener[] = [];
+/** The model a session would send to, as the core resolves it for a prompt. */
+const MODEL: Model<Api> = {
+    id: "claude-opus-4",
+    name: "Claude Opus 4",
+    api: "anthropic-messages",
+    provider: "anthropic",
+    baseUrl: "https://example.test",
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    reasoning: false,
+    contextWindow: WINDOW,
+    maxTokens: 8192,
+};
 
-contextMeter({ ...host, onCommit: (listener) => commits.push(listener) });
+/** The prompt the core renders for a session's next request, tagged as generation tags it. */
+function promptOf(sections: [string, string][], tools: string[]): SessionPrompt {
+    return {
+        model: MODEL,
+        sections: sections.map(([key, text]) => ({ key, text })),
+        tools: tools.map((name): Tool => ({
+            name,
+            description: `what ${name} does`,
+            parameters: { type: "object", properties: {} },
+        })),
+    };
+}
 
-async function breakdownOf(id: number, entries: readonly EntryRecord[]) {
-    await commits[0]?.({ session: { id, cwd: "/work" }, entries, busy: false });
+/**
+ * Runs the action for one session's entries, with the prompt the core would render for it: what
+ * `host.sessionPrompt` answers, and the context the core reads for `host.sessionContext`. The view the server
+ * publishes holds only the newest `window` of them, as Pi 1.5's does.
+ */
+async function breakdownOf(
+    id: number,
+    entries: readonly EntryRecord[],
+    prompt?: SessionPrompt,
+    window = entries.length,
+) {
+    const listeners: CommitListener[] = [];
+
+    contextMeter({
+        ...host,
+        sessionPrompt: () => Promise.resolve(prompt),
+        sessionContext: () => Promise.resolve(entries),
+        onCommit: (listener) => listeners.push(listener),
+    });
+    await listeners[0]?.({
+        session: { id, cwd: "/work" },
+        entries: entries.slice(-window),
+        busy: false,
+    });
 
     const action = actions["breakdown"];
 
@@ -134,6 +179,37 @@ void test("groups the tools one extension installed into one row, where its firs
         rows.reduce((sum, row) => sum + (row.parts?.length ?? 1), 0),
         5,
     );
+});
+
+void test("measures the whole context, not the window of recent entries the view holds", async () => {
+    const context = [
+        prompted(1, ["agent_spawn", "web_search"]),
+        asked(2, "read the whole repository"),
+        answered(3, "claude-opus-4", "stop", {
+            input: 9_000,
+            output: 100,
+            cacheRead: 0,
+            cacheWrite: 0,
+        }),
+        asked(4, "and now summarise it"),
+        answered(5, "claude-opus-4", "stop", {
+            input: 12_000,
+            output: 200,
+            cacheRead: 0,
+            cacheWrite: 0,
+        }),
+    ];
+    const whole = await breakdownOf(8, context);
+    // The view's window starts at the last question: the system entry and the first answer are outside it.
+    const windowed = await breakdownOf(8, context, undefined, 2);
+
+    assert.equal(whole?.calibrated, true, "the first answer calibrates the rows");
+    assert.deepEqual(
+        whole?.tools.map((row) => row.name),
+        ["agent_spawn", "web_search"],
+        "the rows replay the system entries from the start",
+    );
+    assert.deepEqual(windowed, whole, "and the window changes nothing");
 });
 
 void test("reports the last priced answer when a failed request follows it", async () => {
@@ -195,4 +271,57 @@ void test("counts a stop after tokens started, where the provider already priced
 
     assert.equal(full?.used, 190_000);
     assert.equal(full?.model, "anthropic/claude-opus-5");
+});
+
+void test("shows what a session with nothing in it will send, marked as an estimate", async () => {
+    const full = await breakdownOf(
+        5,
+        [],
+        promptOf(
+            [
+                ["rules", "Project folder: /work\n\nYou are a coding agent."],
+                ["notes", "<notes>\nkeep it small\n</notes>"],
+            ],
+            ["agent_spawn", "agent_send", "bash"],
+        ),
+    );
+
+    assert.equal(full?.estimate, true);
+    assert.equal(full?.calibrated, false);
+    assert.equal(full?.model, "anthropic/claude-opus-4");
+    assert.equal(full?.window, WINDOW);
+    // The tags a tagged section carries are not part of what the row says.
+    assert.deepEqual(
+        full?.sections.map((section) => [section.name, section.preview]),
+        [
+            ["rules", "Project folder: /work You are a coding agent."],
+            ["notes", "keep it small"],
+        ],
+    );
+    // The tools are grouped as an answer's are, and the sum is every row's own tokens.
+    assert.deepEqual(
+        full?.tools.map((row) => row.name),
+        ["subagents", "bash"],
+    );
+    assert.equal(full?.tools[0]?.parts?.length, 2);
+    assert.equal(
+        full?.used,
+        [...(full?.sections ?? []), ...(full?.tools ?? [])].reduce(
+            (sum, part) => sum + part.tokens,
+            0,
+        ),
+    );
+    assert.ok((full?.used ?? 0) > 0);
+});
+
+void test("has nothing to show when the core cannot name the session's model", async () => {
+    assert.equal(await breakdownOf(6, []), null);
+});
+
+void test("has nothing to show for a session that holds a question but no priced answer", async () => {
+    // The first question is already in the context: the first request's prompt would leave it out.
+    assert.equal(
+        await breakdownOf(7, [asked(7, "read the whole repository")], promptOf([], ["bash"])),
+        null,
+    );
 });

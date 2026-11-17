@@ -6,7 +6,7 @@ The core server, as it is now: several conversations, one event stream, one way 
 POST /api/messages  ──▶ conversation.submit()  ──▶ durable generation task
                                               │ commits
                                               ▼
-GET /api/events     ◀── broadcast()  ◀── viewState.subscribe()
+GET /api/events     ◀── broadcast()  ◀── Conversation.watch()
 GET /api/history        { entries, more } of the durable log, older than `before`
 GET /api/health         { ok, model, cwd, home, session }
 GET /api/extensions     { installed, failed, extensions: [{ name, title, description, enabled, installed, error? }] }
@@ -16,17 +16,35 @@ POST /api/restart       { ok } then exit 75, for `scripts/serve.ts` to start the
 POST /api/build         { ok, log } rebuilds `dist/` with the checkout's Vite; no restart needed
 ```
 
-- `server/main.ts` — the HTTP surface, the harness, the subscription.
+- `server/main.ts` — the composition root: opens the lock, the port and the harness, builds the streams and the
+  extension loader, mounts the routes, and stops them. It keeps no long-lived state of its own beyond what boot
+  creates.
+- `server/app.ts` — the Hono app: the host, same-origin and HEAD gates, the list refresh after a route, and every
+  route (`mountRoutes`, whose type is `AppType`).
+- `server/streams/` — the two event streams: `conversation.ts` (attach and detach, the last state of each session,
+  the `hello`, live frames), `hello.ts` (the byte-cut first page), `sessions.ts` (the list: whole, then rows),
+  `event-stream.ts` (a frame written to many responses, the heartbeat).
+- `server/extension-sessions.ts` — what an extension may ask of one session: its next request, its context, its
+  first prompt.
+- `server/sessions.ts` and `server/session-list.ts` — a session's documents and rows, and the diff the list
+  stream sends ([sessions.md](sessions.md)).
+- `server/conversation-id.ts` — `idOf`, the one place a plain session number becomes a `ConversationId`.
 - `server/history.ts` — the older transcript, paged back from the entry log.
-- `server/extensions.ts` — the loader ([extensions.md](extensions.md)).
+- `server/extensions/` — the extension loader ([extensions.md](extensions.md)): `extensions.ts` owns what is
+  installed and registered; `contract.ts` (the types an extension sees), `host.ts` (the host one version is
+  handed), `versions.ts` (the live version of each folder and the ones draining), `watcher.ts`,
+  `discovery.ts`, `module-exports.ts`, `resolve-hook.ts`, `collision.ts`, `listeners.ts`.
+- `server/errors.ts`, `server/image-types.ts`, `server/user-entry.ts` — leaves that a route, a service and the
+  projection all read.
 - `server/projection.ts` — the harness's committed view → `shared/protocol.ts`.
 - `shared/protocol.ts` — the only contract the browser sees.
 
 ## Why the view, not the callbacks
 
-`root.viewState()` is committed state. Every event on the wire is derived from it, never from a
-stream handler. A browser that connects mid-run gets a `hello` with the newest page of the transcript
-and the live state, so nothing has to be replayed and nothing can arrive out of order.
+`Conversation.watch()` hands over the conversation's committed state: a window of its entries and its
+documents. Every event on the wire is derived from it, never from a stream handler. A browser that
+connects mid-run gets a `hello` with the newest page of the transcript and the live state, so nothing
+has to be replayed and nothing can arrive out of order.
 
 ## Bytes over a slow link
 
@@ -38,28 +56,30 @@ A compressed stream flushes every frame as it is written, so the first paint cos
 body under a kilobyte stays plain.
 
 `hello` is also cut by bytes: the newest entries up to `HELLO_BYTES` (128 KB, about a second at
-1 Mbit/s and about 35 KB gzipped). Opening a session shows its last turns; a session whose view was
-cut says `more`, and the transcript asks `/api/history` for the rest as it scrolls up, exactly as it
-already does for what a compaction set aside. The newest entry is always sent, so one huge entry
-cannot open an empty screen.
+1 Mbit/s and about 35 KB gzipped). Opening a session shows its last turns; a session whose window
+does not start the conversation, or that this cut shortened, says `more`, and the transcript asks
+`/api/history` for the rest as it scrolls up. The newest entry is always sent, so one huge entry
+cannot open an empty screen. The window counts entries, not bytes (an answer or a tool call can be
+hundreds of kilobytes), so the cut stays: 100 entries can be far over 128 KB.
 
-## The view is not the whole conversation
+## The view is a window
 
-The view is the **active** transcript: it starts at the newest head marker. A compaction — automatic
-when a request would not fit the model's window, and a model with a smaller window can bring that on
-by itself — writes a `pi.compaction` entry with a head, and from then on the view no longer carries
-anything before it. The entries are still in storage; they are simply not in the view.
+The view holds the newest **50 entries** and grows with appends to **100**; past that it drops its
+oldest in one step, back to 50. Head markers such as `pi.compaction` stay where they were written, and
+a compaction hides nothing: the entries it summarized are in the window like any other. A view that opened on
+50 entries or fewer holds the whole conversation until it passes 100.
 
-So the start of a long conversation is reached through `GET /api/history`, not through the stream:
+The view says what is before it: `view.before`, the id of the entry just ahead of the window, absent
+when the window starts the conversation. So the start of a long conversation is reached through
+`GET /api/history`, not through the stream:
 
 ```text
 GET /api/history?session=7&before=7463   → { entries: [...], more: false }
 ```
 
-`hello` carries the same fact in one bit: `more`, true when there is older history than the oldest
-entry it just sent. A page it cut from the view is older history by definition, so that answer costs
-no read; a page that is the whole view asks the log (`hasOlder()`), so a screen that already holds
-the whole conversation never asks for a page it cannot get.
+`hello` carries the same fact in one bit: `more`, true when the view has a `before` or the byte cut left
+entries out. It is read from the same value the page is cut from, so there is no read and no race,
+and a screen that already holds the whole conversation never asks for a page it cannot get.
 
 `before` is the oldest entry the browser already has; the answer is older than it, oldest entry
 first. `server/history.ts` reads the entry log (`conversation.entries()`, descending with its
@@ -68,14 +88,21 @@ without the assistant that called it would be dropped by the transcript's groupi
 whether older entries are left. Nothing here is cached: the log is append-only, so a page asked for
 twice is the same page.
 
-## Entries: tail or replace
+Extensions get the window too: a commit listener's `entries` is the window, and `host.sessionContext`
+reads the entries the next request is built from.
 
-`entries` are immutable, so a commit usually only appends. The server remembers the ids every
-connected browser already has:
+## Entries: appends by id
 
-- the new ids **extend** what was sent → send only the tail, `replace: false`;
-- anything else changed (a reset or a compaction rewrote the active transcript) → send all of it,
-  `replace: true`.
+`entries` are immutable and ids only grow, so a commit only appends, and the browser upserts by id.
+The server keeps one number per session, the newest entry id it has sent, and a commit sends the
+entries of the window above it. It never compares the window with the last one: the window drops its
+oldest entries when it is trimmed, which would look like a rewrite and send 50 entries a browser
+already holds. A browser keeps every entry it was sent; the window only limits what the server
+computes and what a new `hello` carries.
+
+Known limit: if one watch call folds more than 50 appended entries (the watch merges the commits made
+while its listener runs), the entries between what a browser holds and the window are never sent. A
+commit that writes a few entries, a subagent's or a run's, cannot do that.
 
 The live answer is not an entry. It arrives as `live`, at most one frame per 250 ms per session
 (`LIVE_FRAME_MS`; the first goes at once, the commits inside a window become one at its end, and an
@@ -84,8 +111,10 @@ A `text` or `thinking` block in a `live` frame carries only the end the client l
 the offset it starts at; the server remembers what each client holds, and a block that is not a
 continuation of it goes whole, without `from`. A `toolCall` block carries its `args` only when they
 differ from the block the client holds at that position (same `id` and `name`, equal JSON); a call
-that was already sent goes without them, and the client keeps what it has. A running tool's output
-is not sent.
+that was already sent goes without them, and the client keeps what it has. The call still being
+written, the last block of the streamed answer, goes out with `args: {}`: Pi 1.5 parses its arguments
+as they stream, and every frame would carry them whole again. They arrive once the answer moves past
+the call, or with the entry. A running tool's output is not sent.
 
 ## Messages from application authors
 
@@ -121,7 +150,7 @@ convention, not an authentication or trust boundary, and folding a card does not
 
 Every value taken from a document is `unknown` until narrowed. `recordOf()` in `shared/guards.ts` is the
 one way to take a record out of it, so a document that an older version of this file wrote cannot
-crash the process. The other assertion is in `server/main.ts`: a session id from the browser (a plain number) becomes
+crash the process. The other assertion is `idOf` in `server/conversation-id.ts`: a session id from the browser (a plain number) becomes
 a `ConversationId`, with a disable comment that says why. Anything else that needs an `as` is a design smell.
 
 ## Running it
@@ -136,7 +165,8 @@ server runs under `scripts/serve.ts`, so the Restart button in Settings starts i
 
 For production, run `pnpm start`: build the web into `dist/`, then run the server on
 `127.0.0.1:8788`. One process serves both the web and API. Stop it with Ctrl+C.
-The command does not configure Tailscale or install an auto-start service.
+The command does not configure Tailscale or install an auto-start service. Reaching it from a phone
+is in [running.md](running.md#on-the-phone).
 
 ### Restarting the server from the app
 
@@ -157,16 +187,7 @@ its first 4000 characters, which on a failure is the error and its file:line.
 No restart follows: `server/static.ts` reads `dist/` per request, so a reload loads the new shell.
 One build runs at a time — a second click waits for the build already writing `dist/`.
 
-To expose it privately through Tailscale Serve, configure a free HTTPS port once:
-
-```bash
-tailscale serve --bg --https=8443 http://127.0.0.1:8788
-```
-
-Check `tailscale serve status` first: do not replace another app's proxy. Serve stays configured
-between app restarts; `pnpm start` starts only the app. Use Serve, not public Funnel. Anyone allowed
-to reach this endpoint through Tailscale can control the agent; restrict access with Tailscale rules.
-The proxy must preserve the public `Host` for extension origin checks.
+The tailnet proxy and its `Host` requirement are in [running.md](running.md#on-the-phone).
 
 - `MODEL` — `provider/modelId`, default `openai/gpt-6.1-sol`. Signs in through `~/.pi/agent`
   (`ModelRuntime.create()`), the same logins the `pi` command uses.
@@ -186,7 +207,7 @@ permanent and not part of the schema; never delete it while a server runs. If st
 session, the server logs `pi-durable-agent: storage session failed` and the original error to stderr,
 and nothing else.
 
-## Beyond the first conversation
+## The API
 
 ```text
 GET  /api/sessions           the list: name (null while the first question names it), title (what the row shows),
@@ -196,8 +217,9 @@ GET  /api/sessions/events    SSE: { type: "sessions", sessions } at once, then a
                              when an extension has something to say about a session
 POST /api/sessions           { cwd } → a new conversation with the default model
 POST /api/sessions/archive   { session, archived }  sidebar visibility only
-POST /api/sessions/delete    { session }  gone from every list; see [session-delete.md](session-delete.md)
-POST /api/sessions/seen      { session }  its latest run is seen; see [sessions-live.md](sessions-live.md)
+POST /api/sessions/title     { session, title }  a name by hand; "" goes back to the first question
+POST /api/sessions/delete    { session }  gone from every list; see [sessions.md](sessions.md#delete)
+POST /api/sessions/seen      { session }  its latest run is seen; see [sessions.md](sessions.md#seen)
 POST /api/messages           { session, text, files, mode? }  mode: steer | followUp | interrupt
 POST /api/queued/withdraw    { session, id } → { result }  result: aborted | already_placed | settled | not_found
                              deletes the `pi.inbox` item; 400 bad id (an unknown session is a 500, as everywhere)
@@ -207,6 +229,29 @@ POST /api/default            { model: { provider, modelId }, thinkingLevel }  �
 POST /api/extensions/:extension/actions/:action   { session?, args? } → { result }
                              400 bad body or ActionError · 404 unknown extension, action or session · 500
 ```
+
+## Routing
+
+`server/app.ts` builds the app: one Hono instance with middleware in front of every route — the
+`Host` gate that blocks DNS rebinding, the built shell for a path outside `/api/`
+(`server/static.ts`), the same-origin gate for `/api/`, and the session-list bookkeeping that runs
+after the route. Each `server/routes/<group>.ts` returns a chained sub-app, so a route declares its
+path and method instead of a regular expression in a table.
+
+A route checks its input with a Zod schema, declared in the route file: `jsonBody` for the JSON body
+and `queryOf` for the query string (`server/validate.ts`), and the handler reads the result from
+`c.req.valid("json")` or `c.req.valid("query")`. A refused request answers 400 with `{ error }`, one
+sentence per route. `jsonBody` reads the body through `readJson`, so a body past 100 MB answers 413 and
+one that is not JSON answers 400, and it records the session the body names for the list refresh.
+The browser's client (`hc`, in `web/src/lib/api.ts`) reads its types from the routes through
+`AppType` (`server/app-type.ts`), so a route answers with `c.json(body, status)` rather than writing
+JSON by hand; a raw write has no type for the browser, and the client parses that answer itself.
+Three things do write the response, and return `RESPONSE_ALREADY_SENT` so the adapter leaves it
+alone: the two event streams, a file's bytes (`/api/entry-image`, `/api/uploads`, and the two answers
+gzipped for size, `/api/sessions` and `/api/history`), and an extension's own HTTP, which still hands
+the extension the raw `{ request, response, path }` it always had.
+`@hono/node-server`'s `getRequestListener` plugs the app into the `node:http` server that
+`server/lifecycle.ts` keeps owning (admission before ready, shutdown, one 500 fallback).
 
 A conversation runs its tools where it was created: the folder of its agent document is the
 `cwd` of every tool call, taken at each use, so a session started in a worktree works there and not
@@ -228,7 +273,6 @@ origin as the API. `GET` and `HEAD` only (others get 405); `/` is `index.html`.
 - A path that leaves `dist/` or has bad escapes is refused (404, 400).
 - No fallback to `index.html`: the app routes by query string, so a missing file is a 404.
 - Without a build, every such path is a 404; the API is not affected.
-
-## Not here yet
-
-Auth.
+- A tab left open across a restart keeps its old JavaScript and talks to the new server over the same
+  `EventSource`; nothing reloads it except the Rebuild button's Reload. The typed client trusts the answer's
+  shape, so a route whose shape changed under an open tab shows as a missing field there.

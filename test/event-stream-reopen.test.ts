@@ -8,18 +8,15 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
+import { type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { createServer as createViteServer } from "vite";
-
-import type { Chromium } from "../extensions/browser/lib/cdp.ts";
 import { answer, writeEvent } from "../server/http.ts";
 import type { ClientEntry, ServerEvent, SessionsEvent } from "../shared/protocol.ts";
+import { defaultAnswer } from "./fixtures/api-defaults.ts";
+import { findChromium, withBrowserApp, type ApiHandler, type Found } from "./fixtures/browser.ts";
 
 const SESSION = 1;
 const FIRST = "the page the first stream carried";
@@ -39,11 +36,6 @@ const READY = TRANSCRIPT_SHOWN("ready");
 const SHELL_SHOWN = `document.querySelector("textarea") !== null`;
 const FIRST_SHOWN = TRANSCRIPT_SHOWN(FIRST);
 const TAIL_SHOWN = TRANSCRIPT_SHOWN(TAIL);
-
-/** A record read by key: what Chromium hands back from `Runtime.evaluate` is untyped JSON. */
-function field(value: unknown, key: string): unknown {
-    return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-}
 
 /** As much of the conversation as the stream carries: a message the person typed. */
 function said(id: number, text: string): ClientEntry {
@@ -89,37 +81,6 @@ type Screen = {
     until: (expression: string, within: number) => Promise<boolean>;
 };
 
-/** The Chromium the app is opened in, as the extension that owns it exposes it. */
-type Browser = {
-    launch: (executable: string, profile: string, extra: readonly string[]) => Promise<Chromium>;
-    findBrowser: () => string | undefined;
-};
-
-/**
- * Driving Chromium is an extension's job, so the core's tests cannot import it statically: a checkout without
- * `extensions/browser` would fail to run this file instead of skipping it.
- */
-async function loadBrowser(): Promise<Browser | undefined> {
-    try {
-        const [cdp, discovery] = await Promise.all([
-            import("../extensions/browser/lib/cdp.ts"),
-            import("../extensions/browser/lib/discovery.ts"),
-        ]);
-
-        return {
-            launch: (executable, profile, extra) => cdp.Chromium.launch(executable, profile, extra),
-            findBrowser: discovery.findBrowser,
-        };
-    } catch (error) {
-        // Only an absent folder skips: a file that is there and broken must fail the test, not hide it.
-        if (!(error instanceof Error) || Reflect.get(error, "code") !== "ERR_MODULE_NOT_FOUND") {
-            throw error;
-        }
-
-        return undefined;
-    }
-}
-
 /** An answer a proxy gives while nothing listens behind it: the browser does not retry one. */
 function restarting(response: ServerResponse): void {
     answer(response, 502, { error: "the server is restarting" });
@@ -134,35 +95,12 @@ function open(response: ServerResponse): void {
  * while it is down, then the events of a live one. Everything it needs, it asks for on its own; `when` looks at what
  * it does.
  */
-async function withApp(
-    chromium: Browser,
-    executable: string,
-    when: (screen: Screen) => Promise<void>,
-): Promise<void> {
+async function withApp(found: Found, when: (screen: Screen) => Promise<void>): Promise<void> {
     const asked = { events: 0, sessions: 0 };
     // Assigned by the answer the drop belongs to: the transcript's own schedule decides when the stream dies.
     let drop: () => void = () => undefined;
 
-    // A cache of its own: `node_modules/.vite` belongs to the dev server, and a second Vite writing its
-    // dependencies there makes that server re-optimize and reload the page under the person using it.
-    const viteCache = await mkdtemp(join(tmpdir(), "reopen-vite-"));
-    const profile = await mkdtemp(join(tmpdir(), "reopen-browser-"));
-    const vite = await createViteServer({
-        server: { middlewareMode: true, hmr: false },
-        cacheDir: viteCache,
-        appType: "spa",
-    });
-    const server = createServer((request, response) => {
-        const url = new URL(request.url ?? "/", "http://127.0.0.1");
-
-        if (!url.pathname.startsWith("/api/")) {
-            vite.middlewares(request, response, () => {
-                response.writeHead(404).end();
-            });
-
-            return;
-        }
-
+    const api: ApiHandler = (_request, response, url) => {
         if (url.pathname === "/api/health") {
             answer(response, 200, {
                 model: "faux/m1",
@@ -218,97 +156,31 @@ async function withApp(
         }
 
         // Everything else the shell asks for is not what this test is about: an empty answer keeps it quiet.
-        answer(response, 200, {});
-    });
-    let browser: Chromium | undefined;
+        answer(response, 200, defaultAnswer(url.pathname));
+    };
 
-    try {
-        await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-        const address = server.address();
-
-        assert.ok(address !== null && typeof address === "object");
-
-        browser = await chromium.launch(executable, profile, []);
-        const connection = browser.connection;
-        const opened = await connection.send("Target.createTarget", { url: "about:blank" });
-        const attached = await connection.send("Target.attachToTarget", {
-            targetId: opened.targetId,
-            flatten: true,
-        });
-        const page = String(attached.sessionId);
-        const read = async (expression: string): Promise<unknown> => {
-            const result = await connection.send(
-                "Runtime.evaluate",
-                { expression, returnByValue: true, awaitPromise: true },
-                page,
-            );
-
-            return field(field(result, "result"), "value");
-        };
-        const seen = async (expression: string): Promise<boolean> =>
-            (await read(expression)) === true;
-        const until = async (expression: string, within: number): Promise<boolean> => {
-            const end = Date.now() + within;
-
-            while (Date.now() < end) {
-                if (await seen(expression)) {
-                    return true;
-                }
-
-                await delay(100);
-            }
-
-            return await seen(expression);
-        };
-
-        await connection.send("Page.enable", {}, page);
-        await connection.send(
-            "Page.navigate",
-            { url: `http://127.0.0.1:${String(address.port)}/?session=${String(SESSION)}` },
-            page,
-        );
-
+    await withBrowserApp(found, api, async (page) => {
+        await page.open(`/?session=${String(SESSION)}`);
         await when({
             asked,
             drop: () => {
                 drop();
             },
-            seen,
-            until,
+            seen: page.seen,
+            until: page.until,
         });
-    } finally {
-        if (browser !== undefined) {
-            browser.kill();
-            await browser.exited;
-        }
-
-        server.closeAllConnections();
-        await new Promise<void>((done) => server.close(() => done()));
-        await vite.close();
-        await rm(viteCache, { recursive: true, force: true });
-        await rm(profile, { recursive: true, force: true });
-    }
+    });
 }
 
 void describe("a stream the browser closed for good", () => {
     void it("is opened again, keeping the transcript it already had", async (t) => {
-        const chromium = await loadBrowser();
+        const found = await findChromium(t);
 
-        if (chromium === undefined) {
-            t.skip("needs extensions/browser to drive Chromium");
-
+        if (found === undefined) {
             return;
         }
 
-        const executable = chromium.findBrowser();
-
-        if (executable === undefined) {
-            t.skip("this machine has no Chromium to open the app in");
-
-            return;
-        }
-
-        await withApp(chromium, executable, async (screen) => {
+        await withApp(found, async (screen) => {
             assert.equal(await screen.until(SHELL_SHOWN, LOAD_MS), true, "the app is on screen");
             assert.equal(
                 await screen.until(FIRST_SHOWN, REOPEN_MS),

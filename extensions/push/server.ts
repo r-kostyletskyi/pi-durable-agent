@@ -4,14 +4,14 @@
  */
 
 import { defineExtension } from "@earendil-works/pi-durable";
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 
 import { ActionError, type Action, type CommitView, type Host } from "../../server/sdk.ts";
-import { Completions } from "./completion.ts";
 import { normalizeContact } from "./refs.ts";
-import { finishedPayload, notifyAll, sendWithWebPush, type Transport } from "./send.ts";
-import { PushStore, withoutEndpoints, withSeen, withSubscription } from "./store.ts";
-import { validateEndpoint, validateSubscription } from "./subscription.ts";
+import { Completions } from "./server/completion.ts";
+import { finishedPayload, notifyAll, sendWithWebPush, type Transport } from "./server/send.ts";
+import { PushStore, withoutEndpoints, withSeen, withSubscription } from "./server/store.ts";
+import { validateEndpoint, validateSubscription } from "./server/subscription.ts";
 
 export const meta = {
     title: "Push notifications",
@@ -48,7 +48,7 @@ export function pushActions(store: PushStore): Record<string, Action> {
             }
 
             return await store.update((file) => {
-                const vapid = file.vapid ?? webpush.generateVAPIDKeys();
+                const vapid = file.vapid ?? generateVAPIDKeys();
 
                 return {
                     file: { ...file, contact, vapid },

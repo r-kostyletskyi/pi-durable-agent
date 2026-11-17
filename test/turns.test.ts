@@ -7,15 +7,10 @@ import type {
     ClientImage,
     ClientLive,
 } from "../shared/protocol.ts";
+import { imagesOf, outcomeOf, summarize, testOutcome } from "../web/src/lib/step-summary.ts";
+import { sameTurn } from "../web/src/lib/turn-equality.ts";
 import type { Item, Step, Turn, TurnStats } from "../web/src/lib/turns.ts";
-import {
-    imagesOf,
-    outcomeOf,
-    sameTurn,
-    summarize,
-    testOutcome,
-    turnsOf,
-} from "../web/src/lib/turns.ts";
+import { turnsOf } from "../web/src/lib/turns.ts";
 
 const IDLE: ClientLive = { busy: false, usage: { input: 0, output: 0, cost: 0 } };
 
@@ -547,6 +542,33 @@ void describe("outcomeOf", () => {
         assert.deepEqual(
             outcomeOf({ ...read, result: { ...read.result, images: [{ mimeType: "image/png" }] } }),
             { text: "1 image" },
+        );
+    });
+
+    void it("counts the displayed edit rather than every line of its replacement argument", () => {
+        const edit = step(
+            "edit",
+            { edits: [{ oldText: "same\nold\nsame", newText: "same\nnew\nsame" }] },
+            "ok",
+        );
+        assert.deepEqual(
+            outcomeOf({
+                ...edit,
+                result: { ...edit.result, diff: " 1 same\n-2 old\n+2 new\n 3 same" },
+            }),
+            {
+                text: "+1 −1",
+                tone: "ok",
+                counts: { added: 1, removed: 1 },
+            },
+        );
+        assert.deepEqual(
+            outcomeOf({ ...edit, result: { ...edit.result, diff: "unrecognized diff" } }),
+            {
+                text: "+3 −3",
+                tone: "ok",
+                counts: { added: 3, removed: 3 },
+            },
         );
     });
 

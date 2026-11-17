@@ -434,7 +434,7 @@ void describe("learning", () => {
             assert.equal(answer.headers["cache-control"], "no-store");
             assert.equal(
                 answer.body,
-                await readFile(new URL("./quiz.js", import.meta.url), "utf8"),
+                await readFile(new URL("./assets/quiz.js", import.meta.url), "utf8"),
             );
             assert.match(answer.body, /learning\.quiz/);
         });

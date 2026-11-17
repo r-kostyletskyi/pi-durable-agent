@@ -1,14 +1,15 @@
 # Layout
 
 Flush panels, one 1px rule between them, and one flat status bar underneath. Brutalist on purpose:
-no gaps, no rounded corners, no shadows on the shell.
+no gaps, no rounded corners (there is no `--radius-*` name), no shadows on the shell. A shadow belongs
+to what floats over it: menus, popovers, tooltips, toasts, dialogs (`shadow-float`).
 
 ```text
 ┌────────────────┬───────────────────────────────────────┬────────────┐
 │ Sessions       │ Session name            ⎇ branch       │ (Settings  │
 │ 264px, drag    ├───────────────────────────────────────┤ sheet over │
-│ folder pill    │ transcript  (the only scroller)        │ the app,   │
-│ list of rows   │                                        │ 360px)     │
+│ folders, rows  │ transcript  (the only scroller)        │ the app,   │
+│                │                                        │ 360px)     │
 │                ├───────────────────────────────────────┤            │
 │                │ composer                               │            │
 ├────────────────┴───────────────────────────────────────┴────────────┤
@@ -34,18 +35,14 @@ animation stay with the caller. The transcript's header and a page's are the oth
 that is not archived, under `Working`, `Not viewed`, and `Recent` (the newest 20). A row shows its
 mark, title, folder and time. `?session=N` is a session; moving between them adds a history step,
 so Back returns home. There is no router: two places do not need one, and these are the links
-pushes already send. See [sessions-live.md](sessions-live.md).
+pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
 
 ## Sidebar
 
-- **Top**: the app icon at the left edge, which goes home, `Sessions`, the collapse button at the
-  right edge, and a pill with the folder the conversation
-  works in; on the home page, the folder of the last session opened. The pill opens a list of the folders
-  that sessions use, with the session count of each; choosing one opens its latest session. A folder
-  that is a git worktree is listed under the folder it belongs to, and choosing that folder shows
-  its worktrees' sessions too. The
-  `+` (new session) button opens `FolderPicker`: it browses the server's folders (hidden ones
-  optional), lists recent folders and favourites (kept through `/api/favourites`), and creates a
+- **Top**, one row: the app icon at the left edge, which goes home, `Sessions`, the extensions' list
+  filters (`sessionFilter`), the archive switch and search, a rule, then new session and the collapse button. The `+`
+  (new session) button opens `FolderPicker`: it browses the server's folders
+  (hidden ones optional), lists recent folders and favourites (kept through `/api/favourites`), and creates a
   session in the folder you open.
   `FolderPicker`, the model menu, and the attachment preview are all `Dialog` modals
   (`components/ui/dialog.tsx`): Escape closes them, focus stays inside and returns on close. The
@@ -61,16 +58,33 @@ pushes already send. See [sessions-live.md](sessions-live.md).
   The caret is the selection — Up/Down move it inside the list it is in
   (left: Home, Computer, favourites, recents; right: the folder's subfolders). Tab crosses from the
   left list to the right one; there it follows the normal focus order, and Shift+Tab returns left.
-  On the right, Left goes to the parent folder and Right into the one under the caret; after either
-  move the first subfolder takes the caret, and an empty folder focuses the pane itself.
+  On the right, Left goes to the parent folder and Right into the one under the caret. Going into a
+  folder puts the caret on its first subfolder; coming back up puts it on the row of the folder it
+  came from, and only a folder that row is not in the list leaves it on the first one. An empty
+  folder focuses the pane itself.
   Enter, and the Open button alike, start a session in the highlighted row, or in the folder on
-  screen when no row is highlighted (`web/src/shell/folder-picker-keys.ts`). `Ctrl+A` then `C` opens
+  screen when no row is highlighted (`web/src/shell/folder-picker/folder-picker-keys.ts`). `Ctrl+A` then `C` opens
   this picker (`session.new.pick`); each extension's option in the footer is asked about that same
   folder.
-- **List**: a row per session: a state dot (idle `faint`, working `warn`), the title, and how long ago
-  its newest run started (`now`, `5m`, `2h`, `3d`, then a date). The title is the first thing that
-  was asked, cut at 80 characters. Rows are grouped `Today`, `Yesterday`, `This week`, `Older`, each
-  with its count; a session with no known time is under `Older` and shows no time.
+- **List**: one group per folder, then a row per session: a state dot (idle `faint`, working `warn`), the
+  title, and how long ago its newest run started (`now`, `5m`, `2h`, `3d`, then a date). The title is the
+  first thing that was asked, cut at 80 characters; a session with no known time shows none. A folder
+  that is a git worktree has its sessions in the group of the folder it belongs to. Sessions with no folder
+  are last, under `no folder`.
+- **Folders**: a header with a fold chevron, the folder's icon, its name and the count of its sessions.
+  A group shows its five newest sessions, indented under the header; `N more` opens the next five with the same motion as the fold,
+  and `Less` goes back to five; they share the width of the rows. The open session is always reachable: its page opens by itself, and
+  while searching every hit is open. A folded folder with a working or unseen session shows that session's
+  mark on its header. Pressing the header folds it; dragging it (a mouse moves 8px, a finger rests 250ms,
+  so a click and a scroll stay what they are) reorders the folders. The `⋯` menu starts a new session in the folder and opens it, renames the folder (a name
+  shown instead of its own; the folder on disk is untouched, an empty name goes back), colours its icon
+  with one of the eight `tag-*` hues, and moves it up or down for those who cannot drag. The order, the
+  folds, the names and the colours are kept on the server: `GET`/`PUT /api/folder-layout` read and replace
+  `data/folders.json` (`{ order, collapsed, folders: { [path]: { name?, color? } } }`), and the sidebar reads
+  it again when the tab comes back to the front, so a phone and a computer show the same list. A folder
+  `order` does not name goes first, worked in last first. How many pages each folder has open is the
+  browser's own (`localStorage`, `sidebarFolderShown`). `shift+left` / `shift+right` step through the rows
+  as they are drawn, across folders, skipping what is folded or still behind `more`.
 - **Started from another session**: a session with `parent` (the one it was started from) is not a
   row while that parent is in the full session list, whatever the folder, archive or search
   filter. The folder counts, the group counts and the search follow the rows shown. When such a
@@ -95,14 +109,16 @@ pushes already send. See [sessions-live.md](sessions-live.md).
   `localStorage` (`sidebarWidth`); a double click on the edge puts it back to 264px.
 - **Under the list**: extensions may add an area with its own height (`sidebarBottom`, see
   [extensions.md](extensions.md#under-the-session-list)), with a drag handle between it and the list.
-- The search field is not drawn yet.
+- **Search** (the magnifier in the header, or `session.search`) is a fuzzy search over the titles of every
+  folder's sessions, hits grouped by folder; Escape closes it and gives the focus back where it was.
 - Hidden below `lg`, where the conversation takes the screen. There, the panel icon in the
   conversation header opens the list as a full-screen sheet; choosing a session closes it.
 
 ## Conversation
 
 - **Header**: the session title, the `title` slot in a small line under it (the branch badge of
-  `extensions/git-branch`, from `sm`, and the worktree badge of `extensions/git-worktree`). The folder is the sidebar's. One "Extensions" button
+  `extensions/git-branch`, from `sm`, and the worktree badge of `extensions/git-worktree`), the
+  extensions' `header` items. The folder is the sidebar's. One "Extensions" button
   at the right of this row toggles the right sidebar: its top row is a tab strip, one tab per extension
   panel and then one per page. A panel tab shows the panel there; a page tab opens the page in place
   of the conversation, under the same strip, and the sidebar closes.
@@ -122,9 +138,11 @@ pushes already send. See [sessions-live.md](sessions-live.md).
   its active tab on arrival, the page's own layer takes focus when it shows a detail, and closing
   returns focus to the composer. The page's body
   does not scroll by itself: the page owns its one scroll.
-- **Transcript**: the one scroll container, centred at `max-w-[46rem]`.
-    - **What is loaded**: the event stream carries the active view, which starts at the newest
-      compaction; the entries before it are asked for as the reader scrolls up. Within 240px of the
+- **Transcript**: the one scroll container, centred at `--chat-width`: the Width setting in the
+  Appearance dialog, `comfortable` (46rem, the default), `wide` (72rem) or `full` (`web/src/lib/width.ts`).
+  The composer follows the same width, so their edges line up.
+    - **What is loaded**: the event stream carries a window of the newest 50 to 100 entries; the
+      entries before it are asked for as the reader scrolls up. Within 240px of the
       top, `web/src/lib/conversation.ts` calls `/api/history?before=<oldest id>`
       ([server.md](server.md)), and the page is added in front. The spinner (`earlier messages`)
       sits at the top of the transcript and sticks there while a page is on its way. The scroll
@@ -149,7 +167,11 @@ pushes already send. See [sessions-live.md](sessions-live.md).
       read as "live" or "broken", and a compaction is neither. The messages above it stay on screen:
       they are the conversation, they are just no longer what the model is sent. The mark is
       `pi.compaction`'s entry, projected as `kind: "compaction"` and placed by `turnsOf`.
-    - A person's message: a `raised` card on the right, at most 80% wide. What it carries is a chip:
+    - A person's message: a full-width `panel` block with a `stripe` of `accent` down its left edge,
+      not a right-aligned bubble. Its recorded time appears at the bottom right as `HH:mm` in the
+      browser's local time zone, beside the content rather than on a separate row. The shared shadcn
+      tooltip shows the local date and time as `DD.MM.YYYY, HH:mm:ss` on hover or keyboard focus.
+      Older messages without a recorded time show no clock. What it carries is a chip:
       a 28px picture, a name and a weight, and a click opens the picture in the viewer. Not full width
       in the message: a photo that size pushes the answer it is about off the screen, and the viewer
       is one click away. A tool's pictures under an activity line are chips too.
@@ -159,7 +181,7 @@ pushes already send. See [sessions-live.md](sessions-live.md).
       the picture does not fill is a button that closes the viewer — on a phone that is most of the
       screen. Arrows and `ArrowLeft`/`ArrowRight` step between the pictures of one message without
       wrapping, and a new picture starts whole. The zoom is `react-zoom-pan-pinch`;
-      `web/src/ui/attachments.tsx` owns the viewer.
+      `web/src/ui/lightbox.tsx` is the viewer, opened from `web/src/ui/attachments.tsx`.
     - **Quoting an answer**: words selected inside an answer bring a `Quote` button past their
       right corner, off the end of the line; a tap takes them to the composer, where they wait as a
       `panel` card with a quote mark in its corner, above what is being written. A quote is the
@@ -179,7 +201,15 @@ pushes already send. See [sessions-live.md](sessions-live.md).
       Opened, it is a timeline: a line per step with its status, name, subject and time; a step opens
       to its arguments and output. The grouping is `web/src/lib/turns.ts`, after Pi Pocket's `turns.js`.
       An opened `edit` is a diff card (`details.diff` of its result, line numbers, the changed words
-      marked); an opened `write` is its file as a highlighted code block.
+      marked); an opened `write` is its file as a highlighted code block. The card and extension diff
+      lists share Pierre, theme roles and layout through `web/src/ui/diff/`. `web/src/lib/diff.ts`
+      adapts the numbered tool output to a partial unified patch; Pierre owns parsing, word changes
+      and layout. Skipped context is not reconstructed, and the server's truncation notice stays
+      below the card. Display diffs do not carry EOF newline metadata. Malformed input or a failed
+      renderer keeps the original text visible. The renderer loads only when the card opens; summary
+      counts need neither Pierre nor Highlights. Cards stay in the transcript's scroll, while diff lists
+      own a bounded, virtualized viewport. Appearance's layout applies to both; viewers narrower than
+      560 px use Unified without changing the saved choice.
 - **Composer**: `sunken` card, textarea grows with its content from 2 to 10 lines (including wrapped
   lines), then scrolls internally. Native CSS `field-sizing: content` also shrinks it when text is
   removed or sent. `Enter` sends, `Shift+Enter` breaks the line. A command typed in the box
@@ -208,13 +238,16 @@ and a click on the scrim, `Esc` or the close button closes it, and focus returns
 stays raised while the sheet is open. The sheet is 360px wide from `sm` up, over the status bar too;
 below `sm` it fills the screen. It is a `Sheet`
 (`components/ui/sheet.tsx`, over the dialog primitive) that is unmounted when closed, so its sections
-read afresh at each open. Under the Session block (model, folder), extension sections sit under group
+read afresh at each open. The first section shows the session's model and folder; the switches of the
+extensions that declare `meta.toggle` follow; then the extensions' settings sections sit under group
 headings (Agent, Device, Other) as accordion rows, closed by default; the rows left open are kept per
 device ([extensions.md](extensions.md)). A section can be split into subsections: its open row then
-lists them as indented accordion rows of their own. Under them is a footer row with two icon
-buttons: a puzzle ("Extensions") that opens a modal to turn extensions on and off
-([extensions.md](extensions.md)), and a palette ("Appearance: theme") that opens a modal with one
-card per flavour ([theme.md](theme.md)). Both modals are full screen below `sm` and a centred card
+lists them as indented accordion rows of their own. Under them is a footer row of icon buttons: a
+puzzle ("Extensions") that opens a modal to turn extensions on and off
+([extensions.md](extensions.md)); a palette ("Appearance: theme") that opens a modal with one card per
+flavour ([theme.md](theme.md)), the transcript width, and the diff layout; Restart, which asks
+`POST /api/restart`; and Rebuild, which asks `POST /api/build` ([running.md](running.md)). Both
+modals are full screen below `sm` and a centred card
 from `sm` up; their content scrolls.
 
 ## Status bar
@@ -230,11 +263,13 @@ under the composer, and its branch beside its title.
 | extension fields | `status` export of a folder  | only with that extension on |
 
 The state is a button: after it, how many other sessions work (`· 2 working`) and finished unseen
-(`· 1 new`), counted from the session list stream. A click opens a menu above it: the open session
+(`· 1 new`), counted from the session list stream ([sessions.md](sessions.md)). A click opens a menu above it: the open session
 first, on `raised`, then the working and the unseen ones (`sunken` under the pointer), each a link
 that opens it, then `All sessions` for the home page.
 
-The bar has three slots (`start`, `center`, `end`) that extensions fill.
+The bar has three slots (`start`, `center`, `end`) that extensions fill. Below `sm` the `end` items are
+hidden. On a coarse pointer (a finger) the bar is taller and a bar control gains reach around its square
+(`REACH` in `components/ui/button.tsx`), except a row's own menu button, which sits inside a link.
 
 ## Under the composer
 
@@ -243,6 +278,26 @@ context meter (`extensions/context-meter`), then the fields (`cache` from `exten
 `tok/s` from `extensions/tokens-per-second`), then `↑in ↓out · $cost` from the `pi.usage` document.
 It never grows a second line: what does not fit wraps out of sight whole, so on a phone the last ones
 go first.
+
+## Notifications
+
+The app root mounts one `Toaster` (`web/src/components/ui/sonner.tsx`, over Sonner); any file imports `toast`
+from `web/src/lib/toast.ts`. It is core UI, not an extension: a notice must survive closing a sidebar or
+changing session. Sonner owns animation, stacking, announcements, timeout pausing and reduced motion; its
+own skin is off, and the wrapper uses only theme roles, light flavours included.
+
+- **Bottom centre**, above the mobile safe area: plain notices, closed after three seconds or by hand. Undo on
+  an archive lasts four. Failed writes never show success.
+- **Top right**, below the panel headers, six seconds: a session's own notice, with its title and a line
+  about it. A click anywhere on it opens that session. These arise when another session's run ends
+  (`extensions/finished`) or when an extension has something to say about a session (`host.notify` with
+  `session`, such as a bash command killed by its timeout). The session on screen gets none: its transcript
+  already says what happened.
+- Session notices ride the session list stream, which every tab holds whether or not it shows a session, so
+  a tab on the home page hears about a session it is not looking at ([sessions.md](sessions.md#live-state)).
+  A notice about the app itself, such as an extension that reloaded, keeps to the conversation streams and
+  the bottom centre. `web/src/lib/notice.ts` decides which, `web/src/shell/session-alert.tsx` draws; each
+  toast has an id, so dismissing one never dismisses the ones beside it.
 
 ## Stacking
 

@@ -15,7 +15,7 @@ An extension UI slot cannot reach them. All of it is in `pwa.ts` (a Vite plugin)
   `--role-panel` roles. No colour is written twice. Its name is `Pi`; the document title starts as
   `Pi` and, while a conversation is open, is `Pi · <session>` (`web/src/App.tsx`).
 - `sw.js`. It has a version (a hash of the worker, manifest, built HTML, precache list and icon bytes) and a precache list: `/`, the entry chunk with
-  its static imports, CSS, and the icons. Lazy chunks (Shiki itself, its languages and themes) and
+  its static imports, CSS, and the icons. Lazy chunks (Pierre Diffs and Highlights) and
   the two mono font files are not precached: the browser fetches them on first use and its HTTP
   cache (`immutable`) keeps them. Offline, before they were ever fetched, mono text falls back to
   the system mono font.
@@ -43,6 +43,6 @@ cached. Tests: `test/pwa.test.ts` runs the real `web/sw.js` against a fake Cache
 
 ## Push
 
-The worker also carries the `sw.js` of each extension folder; today that is `extensions/push/sw.js`,
+The worker also carries the `assets/sw.js` of each extension folder: `extensions/push/assets/sw.js`,
 which shows push notifications and opens the conversation on a click
 ([Push notifications](../extensions/push/README.md)). The core worker has no push code.

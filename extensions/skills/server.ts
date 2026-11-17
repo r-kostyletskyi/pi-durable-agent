@@ -22,7 +22,7 @@ import {
     skillBlock,
 } from "../../server/sdk.ts";
 import type { SkillMode, SkillProblem, SkillRow, SkillSource, SkillsView } from "./refs.ts";
-import { type Modes, readModes, writeMode } from "./settings.ts";
+import { type Modes, readModes, writeMode } from "./server/settings.ts";
 
 export const meta = {
     title: "Skills",

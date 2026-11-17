@@ -7,10 +7,10 @@
 import { defineExtension, section } from "@earendil-works/pi-durable";
 
 import { type Action, ActionError, type Host } from "../../server/sdk.ts";
-import { compose } from "./prompt.ts";
 import { localDate, parseConfig } from "./refs.ts";
 import type { PersonalConfig } from "./refs.ts";
-import { readConfig, writeConfig } from "./settings.ts";
+import { compose } from "./server/prompt.ts";
+import { readConfig, writeConfig } from "./server/settings.ts";
 
 export const meta = {
     title: "Personal",

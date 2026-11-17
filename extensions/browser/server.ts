@@ -1,6 +1,6 @@
 /**
  * Browser: a real Chromium on this machine. Pi drives it with the `browser` tool; the person
- * watches and uses the same page in the Browser panel. Ported from Pi Pocket (see lib/NOTICE.md).
+ * watches and uses the same page in the Browser panel. Ported from Pi Pocket (see server/NOTICE.md).
  *
  * A call is not replayed after a restart (clicking twice is not harmless), and the page itself
  * does not survive one: its address comes back when it opens again, not what was typed on it.
@@ -11,19 +11,27 @@ import { join } from "node:path";
 
 import { awaitWithContext } from "@earendil-works/chord/context";
 import { AgentDoc, defineExtension, defineTool, section } from "@earendil-works/pi-durable";
-import { Type } from "typebox";
+import { bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 
-import { ActionError, type Action, type Host, writeJsonFile } from "../../server/sdk.ts";
+import {
+    ActionError,
+    type Action,
+    answer,
+    type Host,
+    type HttpHandler,
+    writeJsonFile,
+} from "../../server/sdk.ts";
 import { messageOf, recordOf } from "../../shared/guards.ts";
-import { Browsers } from "./lib/browsers.ts";
-import { BrowserError } from "./lib/cdp.ts";
-import type { BrowserPage, LogEntry, Saved, Target } from "./lib/page.ts";
-import { displayUrl, normalizeUrl } from "./lib/urls.ts";
-import { presetOf, viewportFrom } from "./lib/viewport.ts";
+import { Browsers } from "./server/browsers.ts";
+import { BrowserError } from "./server/cdp.ts";
+import type { BrowserPage, LogEntry, Saved, Target } from "./server/page.ts";
+import { displayUrl, normalizeUrl } from "./server/urls.ts";
+import { presetOf, viewportFrom } from "./server/viewport.ts";
 
 export const meta = {
     title: "Browser",
     description: "A real Chromium that Pi drives and you watch in the Browser panel.",
+    toggle: true,
 };
 
 const ACTIONS = [
@@ -185,100 +193,101 @@ export default function createBrowser(host: Host) {
         name: "browser",
         description:
             "Use a real web browser (Chromium on this machine) that the person watches live. Open pages (local dev servers, files, sites), read them as a snapshot with element refs, click, type, take screenshots you can see, read console errors, and run JavaScript in the page.",
-        parameters: Type.Object({
-            action: Type.Union(
-                ACTIONS.map((action) => Type.Literal(action)),
-                {
-                    description:
-                        "navigate (url), snapshot, screenshot, click/hover (ref, selector, label, or x and y), type (text into ref/selector/label, or the focused element), press (key), select (value in a select element), scroll (to ref/selector/label, or by dy), wait (text, selector, or timeoutMs), evaluate (script), console, back, forward, reload, viewport.",
-                },
-            ),
-            url: Type.Optional(
-                Type.String({
-                    description:
-                        "navigate: an http(s) URL, host:port such as localhost:5173, or a path to an HTML file on this machine.",
-                }),
-            ),
-            ref: Type.Optional(
-                Type.String({ description: "An element ref from the last snapshot, such as e12." }),
-            ),
-            selector: Type.Optional(
-                Type.String({
-                    description: "Instead of ref: a CSS selector. wait: wait until it is visible.",
-                }),
-            ),
-            label: Type.Optional(
-                Type.String({
-                    description:
-                        "Instead of ref: the element's visible text or label, such as a button's text.",
-                }),
-            ),
-            x: Type.Optional(
-                Type.Number({
-                    description:
-                        "click, hover: a point in CSS pixels of the viewport, as seen in a screenshot (one shown smaller says how to scale its points).",
-                }),
-            ),
-            y: Type.Optional(Type.Number()),
-            text: Type.Optional(
-                Type.String({
-                    description:
-                        "type: the text to type (empty clears the field). wait: text to wait for.",
-                }),
-            ),
-            submit: Type.Optional(Type.Boolean({ description: "type: press Enter afterwards." })),
-            append: Type.Optional(
-                Type.Boolean({
-                    description: "type: add to what the field holds instead of replacing it.",
-                }),
-            ),
-            key: Type.Optional(
-                Type.String({
-                    description:
-                        "press: a key or combination, such as Enter, Escape, Tab, ArrowDown, Control+A.",
-                }),
-            ),
-            value: Type.Optional(
-                Type.String({ description: "select: the option's value or text." }),
-            ),
-            dy: Type.Optional(
-                Type.Number({
-                    description:
-                        "scroll: pixels down (negative: up). Default: most of a screen down.",
-                }),
-            ),
-            script: Type.Optional(
-                Type.String({
-                    description:
-                        "evaluate: JavaScript run in the page: an expression or statements (top-level await works), or a body that ends with return. Its value comes back as JSON.",
-                }),
-            ),
-            viewport: Type.Optional(
-                Type.String({
-                    description:
-                        "viewport: mobile (390×844), tablet (820×1180), desktop (1280×800), or WIDTHxHEIGHT.",
-                }),
-            ),
-            fullPage: Type.Optional(
-                Type.Boolean({
-                    description: "screenshot: the whole page, not only what fits the viewport.",
-                }),
-            ),
-            timeoutMs: Type.Optional(
-                Type.Number({
-                    description:
-                        "navigate, wait: how long to wait in milliseconds (default 30000 for navigate, 10000 for wait).",
-                }),
-            ),
-            snapshot: Type.Optional(
-                Type.Boolean({
-                    description: "After an action that changes the page: also return its snapshot.",
-                }),
-            ),
-            clear: Type.Optional(
-                Type.Boolean({ description: "console: clear the lines after reading them." }),
-            ),
-        }),
+        parameters: obj(
+            {
+                action: union(
+                    ACTIONS.map((action) => lit(action)),
+                    {
+                        description:
+                            "navigate (url), snapshot, screenshot, click/hover (ref, selector, label, or x and y), type (text into ref/selector/label, or the focused element), press (key), select (value in a select element), scroll (to ref/selector/label, or by dy), wait (text, selector, or timeoutMs), evaluate (script), console, back, forward, reload, viewport.",
+                    },
+                ),
+                url: opt(
+                    str({
+                        description:
+                            "navigate: an http(s) URL, host:port such as localhost:5173, or a path to an HTML file on this machine.",
+                    }),
+                ),
+                ref: opt(
+                    str({ description: "An element ref from the last snapshot, such as e12." }),
+                ),
+                selector: opt(
+                    str({
+                        description:
+                            "Instead of ref: a CSS selector. wait: wait until it is visible.",
+                    }),
+                ),
+                label: opt(
+                    str({
+                        description:
+                            "Instead of ref: the element's visible text or label, such as a button's text.",
+                    }),
+                ),
+                x: opt(
+                    num({
+                        description:
+                            "click, hover: a point in CSS pixels of the viewport, as seen in a screenshot (one shown smaller says how to scale its points).",
+                    }),
+                ),
+                y: opt(num()),
+                text: opt(
+                    str({
+                        description:
+                            "type: the text to type (empty clears the field). wait: text to wait for.",
+                    }),
+                ),
+                submit: opt(bool({ description: "type: press Enter afterwards." })),
+                append: opt(
+                    bool({
+                        description: "type: add to what the field holds instead of replacing it.",
+                    }),
+                ),
+                key: opt(
+                    str({
+                        description:
+                            "press: a key or combination, such as Enter, Escape, Tab, ArrowDown, Control+A.",
+                    }),
+                ),
+                value: opt(str({ description: "select: the option's value or text." })),
+                dy: opt(
+                    num({
+                        description:
+                            "scroll: pixels down (negative: up). Default: most of a screen down.",
+                    }),
+                ),
+                script: opt(
+                    str({
+                        description:
+                            "evaluate: JavaScript run in the page: an expression or statements (top-level await works), or a body that ends with return. Its value comes back as JSON.",
+                    }),
+                ),
+                viewport: opt(
+                    str({
+                        description:
+                            "viewport: mobile (390×844), tablet (820×1180), desktop (1280×800), or WIDTHxHEIGHT.",
+                    }),
+                ),
+                fullPage: opt(
+                    bool({
+                        description: "screenshot: the whole page, not only what fits the viewport.",
+                    }),
+                ),
+                timeoutMs: opt(
+                    num({
+                        description:
+                            "navigate, wait: how long to wait in milliseconds (default 30000 for navigate, 10000 for wait).",
+                    }),
+                ),
+                snapshot: opt(
+                    bool({
+                        description:
+                            "After an action that changes the page: also return its snapshot.",
+                    }),
+                ),
+                clear: opt(bool({ description: "console: clear the lines after reading them." })),
+            },
+            { open: true },
+        ),
         // Pages are shared and stateful: a round's calls run in order.
         executionMode: "sequential",
         execute: async (args, api, context) => {
@@ -580,6 +589,57 @@ async function readable<T>(work: Promise<T>): Promise<T> {
     }
 }
 
+/**
+ * `GET /frame?session=<id>&after=<seq>`: the next screencast frame after `after` as a JPEG body, waiting up to
+ * 25 seconds; 204 when none came. Binary, so the panel decodes it off the main thread as a blob.
+ */
+export const http = (host: Host): HttpHandler => {
+    const browsers = browsersOf(host);
+
+    return async ({ request, response, path }) => {
+        const url = new URL(path, "http://localhost");
+        const id = Number(url.searchParams.get("session"));
+
+        if (request.method !== "GET" || url.pathname !== "/frame") {
+            answer(response, 404, { error: "not found" });
+
+            return;
+        }
+
+        if (!Number.isInteger(id) || id <= 0) {
+            answer(response, 400, { error: "session must be a positive integer" });
+
+            return;
+        }
+
+        // A tab that went away stops waiting, so its long poll does not keep the screencast running.
+        const gone = new AbortController();
+
+        response.once("close", () => {
+            gone.abort();
+        });
+        const after = Number(url.searchParams.get("after")) || 0;
+        const frame = await browsers.page(id)?.frame(after, gone.signal);
+
+        if (frame === undefined) {
+            response.writeHead(204, { "cache-control": "no-store" }).end();
+
+            return;
+        }
+
+        response
+            .writeHead(200, {
+                "content-type": "image/jpeg",
+                "content-length": frame.data.length,
+                "cache-control": "no-store",
+                "x-seq": String(frame.seq),
+                "x-width": String(frame.width),
+                "x-height": String(frame.height),
+            })
+            .end(frame.data);
+    };
+};
+
 export const actions = (host: Host): Record<string, Action> => {
     const browsers = browsersOf(host);
     const idOf = ({ session }: Parameters<Action>[0]): number => {
@@ -603,23 +663,6 @@ export const actions = (host: Host): Record<string, Action> => {
         state: (call) => browsers.state(idOf(call)),
 
         logs: (call) => browsers.page(idOf(call))?.logs() ?? [],
-
-        async frame(call) {
-            const page = browsers.page(idOf(call));
-            const after = Number(recordOf(call.args)?.["after"]) || 0;
-            const frame = await page?.frame(after);
-
-            if (frame === undefined) {
-                return null;
-            }
-
-            return {
-                seq: frame.seq,
-                width: frame.width,
-                height: frame.height,
-                image: frame.data.toString("base64"),
-            };
-        },
 
         async input(call) {
             const events = recordOf(call.args)?.["events"];

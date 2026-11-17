@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { defineExtension } from "@earendil-works/pi-durable";
 
 import { type Action, type Host, readJsonFile } from "../../server/sdk.ts";
-import { mergeKeymap, type Keymap } from "./lib.ts";
+import { mergeKeymap, type Keymap } from "./refs.ts";
 
 export const meta = {
     title: "Hotkeys",
     description:
-        "Keyboard shortcuts for new session, the sidebar's folder menu, session search, renaming, switching sessions and collapsing the sidebar. Rebind them in data/hotkeys.json.",
+        "Keyboard shortcuts for new session, session search, renaming, switching sessions, collapsing the sidebar and Git history's commit list. Rebind them in data/hotkeys.json.",
 };
 
 export default function hotkeys(host: Host) {

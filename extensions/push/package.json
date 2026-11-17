@@ -3,13 +3,13 @@
     "private": true,
     "type": "module",
     "dependencies": {
-        "web-push": "3.6.7"
+        "web-push": "4.0.0"
     },
     "devDependencies": {
         "@types/web-push": "3.6.4"
     },
     "peerDependencies": {
-        "@earendil-works/pi-durable": "1.4.0",
+        "@earendil-works/pi-durable": "1.5.0",
         "react": "^19.3.1"
     }
 }

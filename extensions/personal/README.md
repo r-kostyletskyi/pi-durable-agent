@@ -4,7 +4,7 @@
 plan (PDP), to the system prompt as one `personal` section. The section is tagged, as sections are
 by default.
 
-- **Where it is set.** Settings → Personal, in two subsections of `web.tsx`. Instructions: a text
+- **Where it is set.** Settings → Personal, in two subsections (`web/`). Instructions: a text
   area (Markdown). Learning plan (PDP): a "Send to the agent" switch that opens a guidance text area
   (with a reset to the default) and a list of topics, each with a deadline and a done box. Each
   subsection loads, edits and saves only its own part; a save reads the latest config and replaces

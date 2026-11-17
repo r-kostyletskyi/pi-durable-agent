@@ -8,7 +8,8 @@ import { setTimeout } from "node:timers/promises";
 import { createRegistry, type Registry } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 
-import { ActionError, ActionNotFound, Extensions, parseActionBody } from "../server/extensions.ts";
+import { ActionError, ActionNotFound } from "../server/errors.ts";
+import { Extensions } from "../server/extensions/extensions.ts";
 import type { ExtensionNotice } from "../shared/protocol.ts";
 
 const CALLS = "__extensionTestCalls";
@@ -352,6 +353,76 @@ void describe("Extensions disposers", () => {
             message: "Extension “alpha” removed",
         });
         assert.deepEqual(calls(), ["v1", "v2"]);
+    });
+
+    void it("reloads for a change in server/, and not for web/, assets/ or fixtures/", async () => {
+        const helper = (tag: string): string => `export const value = "${tag}";`;
+
+        await write(
+            "alpha",
+            `import { value } from "./server/helper.ts";\nexport default function (host) {\n    globalThis.${CALLS}.push(value);\n    return { name: host.name };\n}\n`,
+        );
+        await mkdir(join(dir, "alpha", "server"));
+        await mkdir(join(dir, "alpha", "web"));
+        await mkdir(join(dir, "alpha", "assets"));
+        await mkdir(join(dir, "alpha", "fixtures"));
+        await writeFile(join(dir, "alpha", "server", "helper.ts"), helper("h1"));
+        await extensions.load();
+        // macOS FSEvents can still deliver the writes above to a watcher started right after them.
+        await setTimeout(500);
+        extensions.watch();
+
+        await writeFile(join(dir, "alpha", "web", "use-thing.ts"), "export {};\n");
+        await mkdir(join(dir, "alpha", "web", "nested"));
+        await writeFile(join(dir, "alpha", "web", "nested", "item.ts"), "export {};\n");
+        await writeFile(join(dir, "alpha", "assets", "script.ts"), "export {};\n");
+        await writeFile(join(dir, "alpha", "fixtures", "data.ts"), "export {};\n");
+        await setTimeout(600);
+        assert.deepEqual(notices, []);
+        assert.deepEqual(calls(), ["h1"]);
+
+        assert.deepEqual(
+            await noticeFor(
+                () => writeFile(join(dir, "alpha", "server", "helper.ts"), helper("h2")),
+                1,
+            ),
+            { level: "success", message: "Extension “alpha” reloaded" },
+        );
+        assert.deepEqual(calls(), ["h1", "h2"]);
+    });
+
+    void it("reloads once for one save however often watch() was called", async () => {
+        await write("alpha", source({ tags: ["v1"] }));
+        await extensions.load();
+        // macOS FSEvents can still deliver the writes above to a watcher started right after them.
+        await setTimeout(500);
+        extensions.watch();
+        extensions.watch();
+
+        await noticeFor(() => write("alpha", source({ tags: ["v2"] })), 1);
+        // A second reload would arrive within the settle time of the first; this is far past it.
+        await setTimeout(600);
+
+        assert.equal(notices.length, 1);
+        assert.deepEqual(calls(), ["v1"]);
+    });
+
+    void it("does not reload after dispose, whichever watch() call saw the save", async () => {
+        await write("alpha", source({ tags: ["v1"] }));
+        await extensions.load();
+        await setTimeout(500);
+        extensions.watch();
+        extensions.watch();
+
+        // The save settles 150 ms later; dispose comes first.
+        await write("alpha", source({ tags: ["v2"] }));
+        await setTimeout(50);
+        await extensions.dispose();
+        const after = notices.length;
+        await setTimeout(600);
+
+        assert.equal(notices.length, after);
+        assert.ok(!calls().includes("v2"));
     });
 
     void it("keeps failures from untouched folders during a targeted reload", async () => {
@@ -830,28 +901,6 @@ export default function (host) {
         }
     });
 
-    void it("checks the action request body", () => {
-        assert.deepEqual(parseActionBody(undefined), { session: undefined, args: undefined });
-        assert.deepEqual(parseActionBody({}), { session: undefined, args: undefined });
-        assert.deepEqual(parseActionBody({ session: 3, args: { a: 1 } }), {
-            session: 3,
-            args: { a: 1 },
-        });
-
-        for (const bad of [
-            [],
-            "x",
-            5,
-            null,
-            { session: 0 },
-            { session: -1 },
-            { session: 1.5 },
-            { session: "1" },
-        ]) {
-            assert.throws(() => parseActionBody(bad), ActionError);
-        }
-    });
-
     void it("a failed install keeps the old actions and status", async () => {
         const version = (value: number, tools: string): string =>
             `export default function (host) { return { name: host.name, tools: ${tools} }; }
@@ -920,12 +969,28 @@ export const status = () => ({ text: "v${value}" });`;
         );
     });
 
+    void it("lists a folder with meta.toggle, also while it is off", async () => {
+        await write("alpha", withMeta('{ title: "A", description: "D", toggle: true }'));
+        await write("beta", withMeta('{ title: "B", description: "D", toggle: false }'));
+        await writeFile(join(root, "extensions.json"), JSON.stringify({ disabled: ["alpha"] }));
+        await extensions.load();
+
+        assert.deepEqual(
+            extensions.list.map((entry) => [entry.name, entry.enabled, entry.toggle]),
+            [
+                ["alpha", false, true],
+                ["beta", true, undefined],
+            ],
+        );
+    });
+
     void it("fails a folder whose meta is bad", async () => {
         for (const bad of [
             "{ title: 'T' }",
             "{ title: '', description: 'D' }",
             "'text'",
             "{ title: 1, description: 'D' }",
+            "{ title: 'T', description: 'D', toggle: 'yes' }",
         ]) {
             await write("alpha", withMeta(bad));
             await extensions.load();

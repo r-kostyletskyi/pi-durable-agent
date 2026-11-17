@@ -1,12 +1,16 @@
 /** The model picker: the catalog, scoped by Pi's `enabledModels`, and the default for new sessions. */
 
 import { type Api, getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai";
-import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import { type ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { Hono } from "hono";
+import { z } from "zod";
 
-import { recordOf } from "../../shared/guards.ts";
-import { answer, readJson, type Route, string } from "../http.ts";
+import type { ApiEnv } from "../http.ts";
 import { type Sessions, supportedLevel } from "../sessions.ts";
+import { jsonBody, ThinkingLevel } from "../validate.ts";
+
+const ModelBody = z.object({ provider: z.string(), modelId: z.string() });
+const DefaultBody = z.object({ model: ModelBody, thinkingLevel: ThinkingLevel });
 
 /** Read through the manager that saves it, so a model added here is in the next read. */
 export function enabledModels(): string[] | undefined {
@@ -85,100 +89,65 @@ export function modelRoutes(deps: {
     sessions: Sessions;
     /** The `MODEL` setting: what a new session starts with until a default is chosen. */
     fallback: { provider: string; modelId: string };
-}): Route[] {
+}) {
     const { models, sessions, fallback } = deps;
 
-    return [
-        {
-            method: "GET",
-            path: /^\/api\/models$/,
-            handle: async (_request, response) => {
-                const available = await models.getAvailable();
-                const list = models.getModels();
-                const enabled = enabledModels();
-                const scoped = scopedModels(enabled, list, available);
+    return new Hono<ApiEnv>()
+        .get("/api/models", async (c) => {
+            const available = await models.getAvailable();
+            const list = models.getModels();
+            const enabled = enabledModels();
+            const scoped = scopedModels(enabled, list, available);
 
-                const stored = await sessions.defaults();
+            const stored = await sessions.defaults();
 
-                answer(response, 200, {
-                    scoped: scoped.map(modelInfo),
-                    all: list.map(modelInfo),
-                    default:
-                        stored === undefined
-                            ? {
-                                  ...fallback,
-                                  thinkingLevel: supportedLevel(models, fallback, "off"),
-                              }
-                            : { ...stored.model, thinkingLevel: stored.thinkingLevel },
-                });
-            },
-        },
-        {
-            method: "POST",
-            path: /^\/api\/scoped$/,
-            handle: async (request, response) => {
-                const payload = recordOf(await readJson(request));
-                const provider = string(payload?.["provider"]);
-                const modelId = string(payload?.["modelId"]);
-
-                if (provider === undefined || modelId === undefined) {
-                    answer(response, 400, { error: "provider and modelId are required" });
-
-                    return;
-                }
-
+            return c.json({
+                scoped: scoped.map(modelInfo),
+                all: list.map(modelInfo),
+                default:
+                    stored === undefined
+                        ? {
+                              ...fallback,
+                              thinkingLevel: supportedLevel(models, fallback, "off"),
+                          }
+                        : { ...stored.model, thinkingLevel: stored.thinkingLevel },
+            });
+        })
+        .post(
+            "/api/scoped",
+            jsonBody(ModelBody, "provider and modelId are required"),
+            async (c) => {
+                const { provider, modelId } = c.req.valid("json");
                 const available = await models.getAvailable();
 
                 await addEnabledModel(
                     `${provider}/${modelId}`,
                     available.map((model) => `${model.provider}/${model.id}`),
                 );
-                answer(response, 200, { provider, modelId });
+
+                return c.json({ provider, modelId }, 200);
             },
-        },
-        {
-            method: "DELETE",
-            path: /^\/api\/scoped$/,
-            handle: async (request, response) => {
-                const payload = recordOf(await readJson(request));
-                const provider = string(payload?.["provider"]);
-                const modelId = string(payload?.["modelId"]);
-
-                if (provider === undefined || modelId === undefined) {
-                    answer(response, 400, { error: "provider and modelId are required" });
-
-                    return;
-                }
+        )
+        .delete(
+            "/api/scoped",
+            jsonBody(ModelBody, "provider and modelId are required"),
+            async (c) => {
+                const { provider, modelId } = c.req.valid("json");
 
                 await removeEnabledModel(`${provider}/${modelId}`);
-                answer(response, 200, { provider, modelId });
+
+                return c.json({ provider, modelId }, 200);
             },
-        },
-        {
-            method: "POST",
-            path: /^\/api\/default$/,
-            handle: async (request, response) => {
-                const payload = recordOf(await readJson(request));
-                const model = recordOf(payload?.["model"]);
-                const provider = string(model?.["provider"]);
-                const modelId = string(model?.["modelId"]);
-                const thinkingLevel = MODEL_THINKING_LEVELS.find(
-                    (known) => known === payload?.["thinkingLevel"],
-                );
+        )
+        .post(
+            "/api/default",
+            jsonBody(DefaultBody, "model and thinkingLevel are required"),
+            async (c) => {
+                const { model, thinkingLevel } = c.req.valid("json");
 
-                if (
-                    provider === undefined ||
-                    modelId === undefined ||
-                    thinkingLevel === undefined
-                ) {
-                    answer(response, 400, { error: "model and thinkingLevel are required" });
+                await sessions.setDefaults(model, thinkingLevel);
 
-                    return;
-                }
-
-                await sessions.setDefaults({ provider, modelId }, thinkingLevel);
-                answer(response, 200, { provider, modelId, thinkingLevel });
+                return c.json({ ...model, thinkingLevel }, 200);
             },
-        },
-    ];
+        );
 }

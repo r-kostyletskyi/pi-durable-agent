@@ -7,19 +7,21 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { createServer as createViteServer } from "vite";
-
-import type { Chromium } from "../extensions/browser/lib/cdp.ts";
 import { answer, readJson, writeEvent } from "../server/http.ts";
 import { recordOf } from "../shared/guards.ts";
 import type { SessionsEvent } from "../shared/protocol.ts";
+import { defaultAnswer } from "./fixtures/api-defaults.ts";
+import {
+    findChromium,
+    withBrowserApp,
+    type ApiHandler,
+    type Found,
+    type Page,
+} from "./fixtures/browser.ts";
 
 const SESSION = 1;
 const HOME = "/Users/vantuh";
@@ -115,11 +117,6 @@ function words(value: unknown): string[] {
     return Array.isArray(value) ? value.map((entry: unknown) => String(entry)) : [];
 }
 
-/** A record read by key: what Chromium hands back from `Runtime.evaluate` is untyped JSON. */
-function field(value: unknown, key: string): unknown {
-    return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-}
-
 const SESSIONS: SessionsEvent = {
     type: "sessions",
     sessions: [
@@ -142,46 +139,17 @@ const SESSIONS: SessionsEvent = {
 
 /** The repository's checkouts, as `git worktree list` names them, read from a folder inside one of them. */
 function worktreesAt(cwd: unknown): unknown[] {
+    // Each session here starts at the top of its worktree, so the root is the folder it starts in.
     const rows = [
-        { name: "main", path: MAIN, main: true },
-        { name: "feature-one", path: ONE, main: false },
-        { name: "feature-two", path: TWO, main: false },
-        { name: LONG, path: THREE, main: false },
+        { name: "main", path: MAIN, root: MAIN, main: true },
+        { name: "feature-one", path: ONE, root: ONE, main: false },
+        { name: "feature-two", path: TWO, root: TWO, main: false },
+        { name: LONG, path: THREE, root: THREE, main: false },
     ];
 
     return typeof cwd === "string" && rows.some((row) => row.path === cwd)
         ? rows.map((row) => ({ ...row, current: row.path === cwd }))
         : [];
-}
-
-type Browser = {
-    launch: (executable: string, profile: string, extra: readonly string[]) => Promise<Chromium>;
-    findBrowser: () => string | undefined;
-};
-
-/**
- * Driving Chromium is an extension's job, so the core's tests cannot import it statically: a checkout without
- * `extensions/browser` would fail to run this file instead of skipping it.
- */
-async function loadBrowser(): Promise<Browser | undefined> {
-    try {
-        const [cdp, discovery] = await Promise.all([
-            import("../extensions/browser/lib/cdp.ts"),
-            import("../extensions/browser/lib/discovery.ts"),
-        ]);
-
-        return {
-            launch: (executable, profile, extra) => cdp.Chromium.launch(executable, profile, extra),
-            findBrowser: discovery.findBrowser,
-        };
-    } catch (error) {
-        // Only an absent folder skips: a file that is there and broken must fail the test, not hide it.
-        if (!(error instanceof Error) || Reflect.get(error, "code") !== "ERR_MODULE_NOT_FOUND") {
-            throw error;
-        }
-
-        return undefined;
-    }
 }
 
 /** What the app asked and what it said, read while it runs. */
@@ -198,31 +166,11 @@ type Asked = {
 
 /** The app the person uses, served from its sources over a server that answers for `git-worktree`. */
 async function withApp(
-    chromium: Browser,
-    executable: string,
-    when: (read: (expression: string) => Promise<unknown>, asked: Asked) => Promise<void>,
+    found: Found,
+    when: (page: Page, asked: Asked) => Promise<void>,
 ): Promise<void> {
     const asked: Asked = { folders: [], sifted: [], created: [], saved: [] };
-    // A cache of its own: `node_modules/.vite` belongs to the dev server, and a second Vite writing its
-    // dependencies there makes that server re-optimize and reload the page under the person using it.
-    const viteCache = await mkdtemp(join(tmpdir(), "worktrees-vite-"));
-    const profile = await mkdtemp(join(tmpdir(), "worktrees-browser-"));
-    const vite = await createViteServer({
-        server: { middlewareMode: true, hmr: false },
-        cacheDir: viteCache,
-        appType: "spa",
-    });
-    const server = createServer((request, response) => {
-        const url = new URL(request.url ?? "/", "http://127.0.0.1");
-
-        if (!url.pathname.startsWith("/api/")) {
-            vite.middlewares(request, response, () => {
-                response.writeHead(404).end();
-            });
-
-            return;
-        }
-
+    const api: ApiHandler = (request, response, url) => {
         if (url.pathname === "/api/health") {
             answer(response, 200, { cwd: ONE, home: HOME, model: "faux/m1", session: SESSION });
 
@@ -362,54 +310,13 @@ async function withApp(
         }
 
         // Everything else the shell asks for is not what this test is about: an empty answer keeps it quiet.
-        answer(response, 200, {});
+        answer(response, 200, defaultAnswer(url.pathname));
+    };
+
+    await withBrowserApp(found, api, async (page) => {
+        await page.open(`/?session=${String(SESSION)}`);
+        await when(page, asked);
     });
-    let browser: Chromium | undefined;
-
-    try {
-        await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-        const address = server.address();
-
-        assert.ok(address !== null && typeof address === "object");
-
-        browser = await chromium.launch(executable, profile, []);
-        const connection = browser.connection;
-        const opened = await connection.send("Target.createTarget", { url: "about:blank" });
-        const attached = await connection.send("Target.attachToTarget", {
-            targetId: opened.targetId,
-            flatten: true,
-        });
-        const page = String(attached.sessionId);
-        const read = async (expression: string): Promise<unknown> => {
-            const result = await connection.send(
-                "Runtime.evaluate",
-                { expression, returnByValue: true, awaitPromise: true },
-                page,
-            );
-
-            return field(field(result, "result"), "value");
-        };
-
-        await connection.send("Page.enable", {}, page);
-        await connection.send(
-            "Page.navigate",
-            { url: `http://127.0.0.1:${String(address.port)}/?session=${String(SESSION)}` },
-            page,
-        );
-
-        await when(read, asked);
-    } finally {
-        if (browser !== undefined) {
-            browser.kill();
-            await browser.exited;
-        }
-
-        server.closeAllConnections();
-        await new Promise<void>((done) => server.close(() => done()));
-        await vite.close();
-        await rm(viteCache, { recursive: true, force: true });
-        await rm(profile, { recursive: true, force: true });
-    }
 }
 
 /** The picker, open, over the app: the two clicks of the sidebar, then the folder list. */
@@ -434,36 +341,13 @@ async function openPicker(
 
 void describe("the folder picker of a session in a worktree", () => {
     void it("opens at the repository, leaves worktrees out, and starts the session in the one chosen", async (t) => {
-        const chromium = await loadBrowser();
+        const found = await findChromium(t);
 
-        if (chromium === undefined) {
-            t.skip("needs extensions/browser to drive Chromium");
-
+        if (found === undefined) {
             return;
         }
 
-        const executable = chromium.findBrowser();
-
-        if (executable === undefined) {
-            t.skip("this machine has no Chromium to open the app in");
-
-            return;
-        }
-
-        await withApp(chromium, executable, async (read, asked) => {
-            const until = async (expression: string, within: number): Promise<boolean> => {
-                const end = Date.now() + within;
-
-                while (Date.now() < end) {
-                    if ((await read(expression)) === true) {
-                        return true;
-                    }
-
-                    await delay(100);
-                }
-
-                return (await read(expression)) === true;
-            };
+        await withApp(found, async ({ read, until }, asked) => {
             const untilAsked = async (check: (asked: Asked) => boolean): Promise<boolean> => {
                 const end = Date.now() + SHOWN_MS;
 
@@ -577,36 +461,13 @@ void describe("the folder picker of a session in a worktree", () => {
     });
 
     void it("takes a worktree or a new one, never both, and the picked folder again once it moves", async (t) => {
-        const chromium = await loadBrowser();
+        const found = await findChromium(t);
 
-        if (chromium === undefined) {
-            t.skip("needs extensions/browser to drive Chromium");
-
+        if (found === undefined) {
             return;
         }
 
-        const executable = chromium.findBrowser();
-
-        if (executable === undefined) {
-            t.skip("this machine has no Chromium to open the app in");
-
-            return;
-        }
-
-        await withApp(chromium, executable, async (read, asked) => {
-            const until = async (expression: string, within: number): Promise<boolean> => {
-                const end = Date.now() + within;
-
-                while (Date.now() < end) {
-                    if ((await read(expression)) === true) {
-                        return true;
-                    }
-
-                    await delay(100);
-                }
-
-                return (await read(expression)) === true;
-            };
+        await withApp(found, async ({ read, until }, asked) => {
             const untilAsked = async (check: (asked: Asked) => boolean): Promise<boolean> => {
                 const end = Date.now() + SHOWN_MS;
 
@@ -693,36 +554,13 @@ void describe("the folder picker of a session in a worktree", () => {
     });
 
     void it("cannot submit the worktrees of a folder for one browsed to before its answer", async (t) => {
-        const chromium = await loadBrowser();
+        const found = await findChromium(t);
 
-        if (chromium === undefined) {
-            t.skip("needs extensions/browser to drive Chromium");
-
+        if (found === undefined) {
             return;
         }
 
-        const executable = chromium.findBrowser();
-
-        if (executable === undefined) {
-            t.skip("this machine has no Chromium to open the app in");
-
-            return;
-        }
-
-        await withApp(chromium, executable, async (read, asked) => {
-            const until = async (expression: string, within: number): Promise<boolean> => {
-                const end = Date.now() + within;
-
-                while (Date.now() < end) {
-                    if ((await read(expression)) === true) {
-                        return true;
-                    }
-
-                    await delay(100);
-                }
-
-                return (await read(expression)) === true;
-            };
+        await withApp(found, async ({ read, until }, asked) => {
             const untilAsked = async (check: (asked: Asked) => boolean): Promise<boolean> => {
                 const end = Date.now() + SHOWN_MS;
 

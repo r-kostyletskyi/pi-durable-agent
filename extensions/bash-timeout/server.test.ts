@@ -37,7 +37,7 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import { Type } from "typebox";
+import { obj, str } from "@earendil-works/pi-schema";
 
 import type { Action, Host } from "../../server/sdk.ts";
 import { ActionError } from "../../server/sdk.ts";
@@ -391,6 +391,24 @@ void describe("bash timeout", () => {
         ]);
     });
 
+    void it("leaves a result the harness wrote for a call that never reached beforeTool, as Pi 1.5 hands it on", async () => {
+        const { captured, api, settle } = callIn(dir);
+        const refused = { id: "call-9", name: "bash", arguments: { cmd: "sleep 91" } };
+        const result: ToolExecutionResult = {
+            isError: true,
+            diagnostics: [
+                {
+                    severity: "error",
+                    code: "invalid_arguments",
+                    message: "command: required property is missing",
+                },
+            ],
+        };
+
+        assert.equal(await settle(refused, result, api), undefined);
+        assert.deepEqual(captured.said, [], "no notice for a command that never ran");
+    });
+
     void it("keeps the one decision a call was admitted with, whatever the setting says later", async () => {
         const capped = callIn(dir, 5);
         const asked = { id: "call-6", name: "bash", arguments: { command: "sleep 91" } };
@@ -427,7 +445,7 @@ void describe("bash timeout", () => {
 const NestedBash = defineTool({
     name: "nested-bash",
     description: "Runs a bash command as a nested call and reports what that call was told.",
-    parameters: Type.Object({ command: Type.String() }),
+    parameters: obj({ command: str() }, { open: true }),
     async execute(args, api, context) {
         const nested = await api.executeTool("bash", { command: args.command }, context);
 

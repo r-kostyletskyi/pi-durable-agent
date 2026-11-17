@@ -31,6 +31,7 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 
 import { ActionError, type CommitListener, type Host } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
+import { schemasSent } from "../../test/fixtures/tool-schemas.ts";
 import {
     agents as agentsRef,
     profiles as profilesRef,
@@ -130,6 +131,7 @@ void describe("subagents", () => {
     let wiring: Wiring;
     let host: Host;
     let registry: ReturnType<typeof createRegistry>;
+    let installed: ReturnType<typeof subagents>;
     let previousAgentDir: string | undefined;
     let previousHome: string | undefined;
     const faux = fauxProvider({
@@ -224,7 +226,8 @@ void describe("subagents", () => {
         registry = createRegistry();
 
         registry.install(CodingTools);
-        registry.install(subagents(host));
+        installed = subagents(host);
+        registry.install(installed);
         harness = await Harness.open(
             await openNodeSqliteStorage(join(dir, "state.sqlite")),
             { models, registry, env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? dir }) },
@@ -438,9 +441,13 @@ void describe("subagents", () => {
             tools: "tools: {read: true}",
             error: /tools.*list of names/,
         },
-        { label: "model override", extra: { model: profileModel }, error: /additional/i },
-        { label: "thinking override", extra: { thinking: "low" }, error: /additional/i },
-        { label: "thinkingLevel override", extra: { thinkingLevel: "low" }, error: /additional/i },
+        { label: "model override", extra: { model: profileModel }, error: /unknown field/i },
+        { label: "thinking override", extra: { thinking: "low" }, error: /unknown field/i },
+        {
+            label: "thinkingLevel override",
+            extra: { thinkingLevel: "low" },
+            error: /unknown field/i,
+        },
     ]) {
         void it(`rejects ${test.label} without creating an agent`, async () => {
             if (test.fields !== undefined || test.tools !== undefined) {
@@ -649,9 +656,38 @@ void describe("subagents", () => {
             const { parent: parentPrompt, child } = await prompts("");
 
             assert.match(parentPrompt, /Profiles:/);
+            assert.match(parentPrompt, /Repository facts/);
+            assert.match(parentPrompt, /independent review/);
+            assert.match(parentPrompt, /one writer per worktree/);
+            assert.match(parentPrompt, /only when a profile of that name is listed/);
             assert.match(child, /RULES-TEXT/);
             assert.match(child, /ALL-SKILLS/);
             assert.doesNotMatch(child, /Profiles:/);
+            assert.doesNotMatch(child, /Repository facts|independent review|one writer/);
+        });
+
+        void it("has no delegation policy once the extension is uninstalled", async () => {
+            registry.install(
+                defineExtension({
+                    name: "stand-in",
+                    sections: [section("other", () => "OTHER-TEXT")],
+                }),
+            );
+            registry.uninstall(installed);
+
+            let prompt = "";
+
+            faux.setResponses([
+                (request) => {
+                    prompt = systemOf(request);
+
+                    return fauxAssistantMessage("ok");
+                },
+            ]);
+            await (await parent.submit({ type: "input", content: "hi" }, context)).wait(context);
+
+            assert.match(prompt, /OTHER-TEXT/);
+            assert.doesNotMatch(prompt, /## Agents|Repository facts|Profiles:/);
         });
     });
 
@@ -758,7 +794,11 @@ void describe("subagents", () => {
 
             assert.equal(spawned.isError, true, cwd);
             assert.ok(spawned.text.includes(cwd), spawned.text);
-            assert.doesNotMatch(spawned.text, /additional/i, "refused by the tool, not the schema");
+            assert.doesNotMatch(
+                spawned.text,
+                /unknown field/i,
+                "refused by the tool, not the schema",
+            );
             assert.deepEqual(spawned.childIds, [], cwd);
         }
 
@@ -1607,6 +1647,59 @@ void describe("subagents", () => {
 
             assert.deepEqual(await strip(parent.id), { parent: null, agents: [] });
             assert.deepEqual(await strip(null), { parent: null, agents: [] });
+        });
+    });
+});
+
+void describe("agent tool parameters", () => {
+    void it("hand the model these schemas: agent_spawn closed, the others open", () => {
+        assert.deepEqual(schemasSent(subagents(testHost({ name: "subagents" }))), {
+            agent_spawn: {
+                type: "object",
+                required: ["agent", "task"],
+                properties: {
+                    agent: {
+                        type: "string",
+                        description: "Profile name, from the Agents section of the prompt.",
+                    },
+                    task: { type: "string", description: "Self-contained task for the new agent." },
+                    name: {
+                        type: "string",
+                        description:
+                            "Name to address it by later; defaults to the title-cased profile name.",
+                    },
+                    cwd: {
+                        type: "string",
+                        description:
+                            "Absolute folder the new agent's tools work in, e.g. a git worktree path; omit to inherit this conversation's folder.",
+                    },
+                },
+                additionalProperties: false,
+            },
+            agent_send: {
+                type: "object",
+                required: ["name", "message"],
+                properties: {
+                    name: { type: "string", description: "Exact name of the agent." },
+                    message: { type: "string", description: "What to send." },
+                },
+            },
+            agent_stop: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                    name: { type: "string", description: "Exact name of the agent." },
+                },
+            },
+            agent_status: {
+                type: "object",
+                properties: {
+                    name: {
+                        type: "string",
+                        description: "Exact name of one agent; omit to list them all.",
+                    },
+                },
+            },
         });
     });
 });

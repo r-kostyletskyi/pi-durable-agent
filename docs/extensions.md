@@ -5,19 +5,9 @@ extension by name; the loader only knows folders.
 
 ## The contract
 
-```text
-extensions/git-branch/
-  server.ts       default export (host) => Extension | undefined; may export `status` and `actions`
-  server.test.ts  its tests, run by `pnpm test`; never loaded
-  package.json    private workspace package: own dependencies and shared host peers
-  README.md       usage, configuration, behavior and limits of this extension
-  refs.ts         action refs and types shared with `web.tsx`
-  web.tsx         status items and settings sections (the browser loads it)
-  sw.js           optional: plain script the build appends to the production service worker
-```
-
 Only `server.ts` is required for the server, and only `web.tsx` for the browser. `api.ts` (typed
-dependencies between extensions) does not exist yet.
+dependencies between extensions) does not exist yet. The files an extension may have, and where they
+go, are in [The layout](#the-layout) below.
 
 ```ts
 import { defineExtension } from "@earendil-works/pi-durable";
@@ -44,6 +34,51 @@ Rules the loader enforces, and why:
 | A folder without `server.ts` is skipped    | The server installs nothing for it, and `GET /api/extensions` does not list it. The browser still loads its `web.tsx` |
 | Names starting with `_` or `.` are skipped | A place to park a folder under construction                                                                           |
 | A failed folder keeps its last version     | A typo must not take a working feature away                                                                           |
+
+## The layout
+
+Every extension has the same shape, so a reader knows where a file is before opening the folder.
+
+```text
+extensions/<name>/
+  package.json     name `@pi-durable-agent/<name>` and the extension's own dependencies
+  README.md        usage, configuration, behaviour and limits; every extension has one
+  server.ts        entry, found by the server loader by name
+  server.test.ts   tests of what server.ts installs
+  web.tsx          entry, found by the browser glob by name
+  details.tsx      entry, found by the Extensions dialog glob by name
+  refs.ts          the contract between the halves: action refs, shared types, parsers;
+                   browser-safe, no Node imports
+  server/          server-only code server.ts imports; Node APIs allowed; tests beside the file
+  web/             browser-only code web.tsx and details.tsx import: one exported component per
+                   file, hooks in use-*.ts, browser helpers; tests beside the file
+  assets/          fonts, icons, scripts and other files read by path (`sw.js` is one)
+  fixtures/        test data
+  LICENSE.*        notices for copied code, kept beside the code they cover
+```
+
+Rules:
+
+- **The top level holds only the names above.** Every other file goes into `server/` or `web/`. The
+  three entries are found by name, so they cannot move; everything else can, and putting it in a
+  folder named after its runtime keeps it there. `test/extension-layout.test.ts` fails when a file
+  outside the list appears.
+- **The folder says where the code runs.** `server/` may import Node; `web/` is bundled by Vite and
+  must not; `refs.ts` is imported by both. A Node import reaching the browser bundle is the mistake
+  this prevents, and it is the one Vite reports late.
+- **Entries only wire.** `server.ts` builds the tools, prompt sections, hooks and actions from
+  `server/`; `web.tsx` and `details.tsx` register components from `web/`. Logic lives in the folders.
+- **Optional parts stay absent.** A server-only extension has no `web.tsx` and no `web/`; an empty
+  folder is never created.
+- **Shared code is `refs.ts`.** If it outgrows ~300 lines it becomes a `shared/` folder, imported by
+  both halves; not before.
+- **Reload follows the folder.** A change in `server.ts`, `refs.ts` or under `server/` reinstalls the
+  extension. A change under `web/`, `assets/` or `fixtures/`, in `web.tsx`, `details.tsx`, a test or a
+  Markdown file does not. Helper imports inside the folder carry the entry's version, so the
+  reinstalled extension runs the edited `server/*.ts`.
+- **The core's server code comes from `sdk.ts` only.** An entry imports `../../server/sdk.ts`; a file in
+  the extension's own `server/` imports `../../../server/sdk.ts`. Its own `server/` folder is imported as
+  `./server/` or `../server/` (oxlint tells the two apart).
 
 ## Package dependencies
 
@@ -81,6 +116,10 @@ export const meta = {
 ```
 
 - Both fields must be non-empty strings. Otherwise the folder fails with a reason that names `meta`.
+- `toggle: true` (optional, boolean) also puts a switch for the folder in the Settings panel, under
+  "Extensions", so the owner need not open the Extensions dialog. The row is drawn by the core from
+  `GET /api/extensions`, so it stays when the folder is off. `extensions/browser`, `extensions/mcp` and
+  `extensions/subagents` set it.
 - Without `meta` the title is the folder's name and the description is empty.
 - The owner can turn each folder on or off. The choice is stored on the server in
   `extensions.json` in the data directory: `{ "disabled": ["folder"] }`. A missing or broken file
@@ -121,7 +160,7 @@ about the app; `composer`, the line under the composer, for what one conversatio
 in a small line under the conversation's title. It may also have a
 `label`, and a `meter` (`fill` 0 to 1, `tone` `warn` or `danger`). `contextWindow(provider, model)` gives a
 model's window from the catalog. Below `sm`, `end` fields are hidden and a `center` field loses its label.
-`extensions/context-meter` draws its own `composer` item in `web.tsx` instead, because it opens a popover on click; its server half serves the breakdown as an action and reads `host.contextWindow`.
+`extensions/context-meter` draws its own `composer` item in `web.tsx` instead, because it opens a popover on click; its server half serves the breakdown as an action, reading `host.contextWindow` and, before a session's first request, `host.sessionPrompt`.
 
 The field travels in `live.status` of the event stream, keyed by the folder's name. The core knows no
 field by name: install the folder and it appears, remove the folder and the next event drops it.
@@ -225,7 +264,7 @@ export default { status: [{ id: "cwd", slot: "start", component: Item }] } satis
 
 ### The service worker facet
 
-A folder may hold `sw.js`: a plain script with no imports. The build appends it, wrapped in an
+A folder may hold `assets/sw.js`: a plain script with no imports. The build appends it, wrapped in an
 IIFE, to the production worker, so a feature can handle `push` or `notificationclick` without a
 change to `web/sw.js`. It does not run in `pnpm dev` (no worker is registered there), and it is
 never turned off with the folder's switch: the worker is built from the files present. Check any
@@ -242,8 +281,7 @@ own control may ask to fill the conversation instead of the drawer, and the shel
 under it. The body stays mounted across the toggle, so a live view inside it keeps its state; Escape,
 closing the panel and changing session all return it to the drawer. The core draws no expand button of
 its own: a panel that does not ask never expands. `extensions/browser` is the example: its
-frames travel as base64 through an action that waits for the next one, as extensions have no
-routes of their own. A panel may add `badge`, a component that gets `StatusProps` and returns a
+frames are JPEG bodies from its raw HTTP route, long-polled while the tab is in front. A panel may add `badge`, a component that gets `StatusProps` and returns a
 number (or text) for a small count on its tab, or `null` for none; the core draws
 the pill and hides it when the component returns nothing. `extensions/notes` is the example.
 
@@ -261,8 +299,10 @@ position and a running answer survive the visit.
   own `navigate(sub)` adds a step the same way, so Back walks its sub-locations. Session links
   (`/?session=N`, the sidebar, Home) drop the page; a deep link opens it directly.
 - **The component** gets `PageProps`: `session` (never null — a page exists inside one session),
-  `sub` (its own place from the address, undefined at the root), `navigate(sub)` and `close(focus?)`
-  (back to the conversation; `close("composer")` asks the shell to put the caret there).
+  `sub` (its own place from the address, undefined at the root), `navigate(sub)`, `back()` and
+  `close(focus?)` (back to the conversation; `close("composer")` asks the shell to put the caret
+  there). `back()` is the frame's back arrow without the click — to the parent sub-location, adding
+  no history step of its own — so a page's own keys go back the way a person's click does.
 - **The frame owns the way out.** Close always returns to the conversation. The back arrow appears
   only when the address has a sub-location, and goes to its parent — the sub without its last
   segment, or the page root. That step uses the history entry behind it only when that entry is the
@@ -275,6 +315,9 @@ position and a running answer survive the visit.
 - **`tab: false`** leaves the page out of the right sidebar's tabs and out of the Extensions button's
   fallback (and the button does not exist for an extension set whose only pages are tabless). The page
   still routes and renders as any other, reached by its address or by a [header item](#header-items)'s `openPage`.
+- **No URL space of its own.** A page is a slot in the shell: its `sub` is a location inside that page, and
+  the extension decides what it means. An extension that needs its own HTTP endpoints uses the raw HTTP seam
+  ([Raw HTTP and composer drafts](#raw-http-and-composer-drafts)).
 - `extensions/git-history` is the example: the history list and a commit's detail are two
   sub-locations of one page, and it is `tab: false`, entered from its header badge.
 
@@ -317,14 +360,14 @@ on the rows at once.
 ### Filters in the session list
 
 `web.tsx` may export `sessionFilter: [{ id, component }]`. The component is drawn in the sidebar's
-list header, before the archive button, inside an error boundary, and draws the whole control
-itself: an icon button fits the row. The extension that has nothing to filter by draws nothing. It gets
+header, before the archive button, inside an error boundary, and draws the whole control
+itself: a 24px icon button (`size="icon-sm"`) fits the header. The extension that has nothing to filter by draws nothing. It gets
 `setMatch(match)`: the predicate the list keeps, or `null` for every session. Call it from an effect
 or a handler, never while rendering, and only when the answer moved — a new function re-renders the
 list and every row.
 
-The folder scope, the fuzzy search and the archive switch still apply on top, and the counts in the
-folder menu stay as they were: a filter narrows the list, it does not re-count the folders.
+The fuzzy search and the archive switch still apply on top; a filter runs before the sessions are grouped
+by folder, so a folder with none left disappears, and the count in a folder header is what is left.
 `extensions/tags` draws a filter icon there that opens a checklist of tags, counts the chosen ones
 on the icon, and keeps every session that carries at least one chosen tag.
 
@@ -344,7 +387,7 @@ session starts in, and a throw keeps the picker open. Either answer reaches the 
 which the option says next to its own field: no caption is drawn for it. A failure is said, not
 held, so a refusal worth another try can be retried; changing the option's values clears it.
 `extensions/git-worktree` makes the worktree there, so the session starts in it without the core
-knowing what a worktree is (see [Git worktrees](../extensions/git-worktree/README.md)).
+knowing what a worktree is (see [Git worktree](../extensions/git-worktree/README.md)).
 
 `omit(folders)` answers which of those folders the picker leaves out of its lists — favourites,
 recents and the folder being browsed alike — so an option can keep a folder it already offers from
@@ -373,14 +416,19 @@ setCommandKeys("session.new", null); // the command shows no key again
 - **One owner per command.** The last extension to state a command's keys keeps them, and
   `null` clears them, whoever stated them last. A folder states its keys from an effect and clears
   them in that effect's cleanup, so a folder that is turned off or deleted leaves no label behind.
+- **An extension's own command is named `extension.<folder>.<command>`.** `ShellCommand` accepts
+  any such name without the core knowing the folder, and the component that owns the action states
+  the handler with `useShellCommand`; `extensions/git-history`'s header item opens its commit list
+  that way. The key for it is stated in the folder that binds keys, here `extensions/hotkeys`, which
+  knows the name and nothing else about it.
 - **Stating the same sequence again wakes nobody**: the store compares what it holds, so an effect
   that runs on every render does not loop the hints that read it.
 - **Reading them:** `useCommandKeys(command)` in a component (it re-renders when the keys change),
   `commandKeys(command)` for the value alone, or `subscribeCommandKeys(listener)` for a store of your
   own. The core's own renderer is `CommandKeys` in `web/src/ui/command-keys.tsx`: one `Kbd` per key
   in a `KbdGroup`, and nothing at all while no extension states any, for
-  [Tooltip](ui-primitives.md#12-tooltip)'s `keys` slot.
-- `extensions/hotkeys` is the one extension that states keys today: the first binding of each
+  `Hint`'s `keys` slot (`web/src/components/ui/tooltip.tsx`).
+- `extensions/hotkeys` is the one extension that states keys: the first binding of each
   command, its prefix's own keys first, so the sidebar's search hint reads `meta` `a` `f` under
   `data/hotkeys.json`'s prefix.
 
@@ -395,9 +443,11 @@ setCommandKeys("session.new", null); // the command shows no key again
 | `dataDir`               | Where the app keeps its state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `log`                   | One line to the server's output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `onDispose`             | Registers cleanup for the timers and subscriptions this version holds. It runs once: after a newer version is installed or the folder is removed and the tool calls, actions and HTTP requests this version had running have ended, or at once when the server stops. A disposer that throws is logged; the others still run                                                                                                                                                                                                                                                                                                                                                 |
-| `onCommit`              | Registers a listener `(view: CommitView) => void \| Promise<void>` called after every commit of every conversation, with `{ session: { id, cwd, owner? }, entries, busy }`; `owner` is the id of the session that started this one (a task-owned conversation), absent for a session a person created. It is removed when this version is replaced, turned off or deleted; a throw is logged without data                                                                                                                                                                                                                                                                    |
+| `onCommit`              | Registers a listener `(view: CommitView) => void \| Promise<void>` called after every commit of every conversation, with `{ session: { id, cwd, owner? }, entries, busy }`, where `entries` is the view's window, the newest 50 to 100 entries, not the whole conversation (read that with `sessionContext`); `owner` is the id of the session that started this one (a task-owned conversation), absent for a session a person created. It is removed when this version is replaced, turned off or deleted; a throw is logged without data                                                                                                                                  |
 | `onSessionGone`         | Registers a listener `(session: number) => void \| Promise<void>` called when a session is deleted, so a version can end what it opened for that session — a shell, a page — instead of holding it until the next reload. It is removed when this version is replaced, turned off or deleted; a throw is logged without data and stops neither the other listeners nor the delete. Deleting a session does not delete the sessions it started, so the hook fires for the one id only                                                                                                                                                                                         |
 | `sessionRequest`        | `(session) => Promise<{ model, messages, send } \| undefined>`: the conversation's model, the messages its next request would send, and one request on top through the same model runtime, on the hour-long cache. `send(messages, signal, options?)` takes `{ systemPrompt, maxTokens, cacheRetention, sessionId, reasoning }` for a request of its own — the messages you pass are what is sent, not the conversation's. For work that reuses the cache and adds nothing to the transcript; see [Keep warm](../extensions/keep-warm/README.md)                                                                                                                             |
+| `sessionPrompt`         | `(session) => Promise<{ model, sections, tools } \| undefined>`: the sections and tool declarations an empty session's first request will carry, rendered as generation renders them — tagged unless the section opts out, an empty or throwing one left out — with no entry written and no model called. The harness's view, not a provider payload. Undefined for a session with entries, an unknown one, no model chosen, or a model outside the catalog; see [Context meter](../extensions/context-meter/README.md)                                                                                                                                                      |
+| `sessionContext`        | `(session) => Promise<EntryRecord[] \| undefined>`: the entries the conversation's next request is built from, its newest head marker and everything since, read from the harness when called. Undefined for a session the server does not know; see [Context meter](../extensions/context-meter/README.md)                                                                                                                                                                                                                                                                                                                                                                  |
 | `sessionTitle`          | `(session) => Promise<string \| null>`: the name the sidebar shows — the one set by hand from `app.title`, else the conversation's first question — or null while it has neither. Titles belong to the core, so an extension that names a conversation in its own UI asks instead of guessing                                                                                                                                                                                                                                                                                                                                                                                |
 | `sessionName`           | `(session) => Promise<string \| null>`: the name someone gave it, by hand or through an extension, without the first question the sidebar falls back to. This is the "is it named yet?" question; `sessionTitle` is the "what do I show?" one                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `sessionOwner`          | `(session) => Promise<number \| undefined>`: the id of the conversation that started this one, read from the conversation record. It does not depend on commit publication, so it answers while that conversation's own commits are still on their way; `undefined` covers a conversation a person created and one the core does not know at all                                                                                                                                                                                                                                                                                                                             |
@@ -408,7 +458,7 @@ setCommandKeys("session.new", null); // the command shows no key again
 | `notifySessionChanged`  | `(session) => void`: says that something about the session changed which its own commits do not show, such as a conversation this extension started for it. Within 250 ms the server sends that session's `live` event again with a new `revision`, and a web component reads it as `session.revision` in `StatusProps`. Many calls in the window make one event                                                                                                                                                                                                                                                                                                             |
 | `notify`                | `(notice: { level: "success" \| "error", message, session?, description? }) => void`: a toast in every open browser tab. With `session` it is that session's own toast, top right for six seconds, and it rides the session list stream, which every tab holds whether or not it shows a session: `message` is the session's title, `description` the line under it, a click opens the session, and a tab already showing that session stays silent, since its transcript shows what happened. Without `session` it is the plain notice the loader sends, in the bottom centre, on the conversation streams a tab showing a session holds. A throw is the caller's to handle |
 | `registerModelProvider` | `(provider: Provider) => () => void`: puts a pi-ai provider in the catalog and in front of the model picker, and returns how to take it out. The registration goes with this extension version                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `folderGroup`           | `(resolve: (cwd) => Promise<string \| undefined>) => void`: says which folder a session's folder is shown under in the sidebar's folder menu and in the new session picker, such as the repository a worktree belongs to; undefined leaves it a folder of its own, and a throw counts the same. The first answer in folder order wins. It goes with this extension version, and the list is sent again when it changes                                                                                                                                                                                                                                                       |
+| `folderGroup`           | `(resolve: (cwd) => Promise<string \| undefined>) => void`: says which folder a session's folder is shown under in the sidebar and in the new session picker, such as the repository a worktree belongs to; undefined leaves it a folder of its own, and a throw counts the same. The first answer in folder order wins. It goes with this extension version, and the list is sent again when it changes                                                                                                                                                                                                                                                                     |
 
 For `sessionRequest.send`, omitted `reasoning` inherits the session's thinking level; `"off"`
 explicitly disables thinking for that request.
@@ -473,7 +523,7 @@ A failure looks like this, and the server keeps serving. `extensions` has an `er
 
 A reload imports `server.ts` again under a new `?v=` URL. A resolve hook gives the same query to every
 file that `server.ts` imports from inside its own folder, also in subfolders, so a changed helper runs
-its new code. Packages, `node_modules`, and files outside the folder (such as `server/extensions.ts`)
+its new code. Packages, `node_modules`, and files outside the folder (such as `server/extensions/extensions.ts`)
 get no query and stay single instances. Each reload keeps the old module graph (`server.ts` and its
 helpers) in memory until the process restarts. A module's top-level state is not kept across a reload. Keep
 state in documents or in `data/`, never in a module. Cleanup goes in `host.onDispose`.
@@ -494,7 +544,7 @@ to the watcher. What happens in `pnpm dev`:
 
 ## What an extension may not do
 
-- Import another extension's files. Later this goes through `api.ts` and `host.need` / `host.want`.
+- Import another extension's files. The declared route, `api.ts` with `host.need` / `host.want`, is not built yet.
 - Read or write the core's SQLite directly.
 - Add a name to `RESERVED`.
 
@@ -503,40 +553,42 @@ to the watcher. What happens in `pnpm dev`:
 Each extension's usage, configuration, behavior and limits live in its own `README.md`.
 This document holds the shared contract; feature guides link here instead of repeating it.
 
+- [Agent Browser](../extensions/agent-browser/README.md)
 - [Anthropic subscription](../extensions/anthropic-subscription/README.md)
 - [Session names](../extensions/auto-session-name/README.md)
 - [Bash timeout](../extensions/bash-timeout/README.md)
+- [Bash view](../extensions/bash-view/README.md)
+- [Browser](../extensions/browser/README.md)
+- [Cache hit](../extensions/cache-hit/README.md)
 - [Caveman](../extensions/caveman/README.md)
 - [Code mode](../extensions/codemode/README.md)
+- [Context meter](../extensions/context-meter/README.md)
 - [Dictation](../extensions/dictation/README.md)
-- [Git history and embedded review](../extensions/git-history/README.md)
-- [Git worktrees](../extensions/git-worktree/README.md)
+- [Files](../extensions/files/README.md)
+- [Finished runs](../extensions/finished/README.md)
+- [Git branch](../extensions/git-branch/README.md)
+- [Git history & review](../extensions/git-history/README.md)
+- [Git worktree](../extensions/git-worktree/README.md)
 - [Hotkeys](../extensions/hotkeys/README.md)
 - [Image limit](../extensions/image-limit/README.md)
 - [Keep warm](../extensions/keep-warm/README.md)
-- [Kiro ACP models](../extensions/kiro-acp/README.md)
+- [Kiro ACP](../extensions/kiro-acp/README.md)
 - [Learning lessons](../extensions/learning/README.md)
 - [MCP servers](../extensions/mcp/README.md)
 - [Notes](../extensions/notes/README.md)
 - [Pause](../extensions/pause/README.md)
 - [Personal](../extensions/personal/README.md)
 - [Ponytail](../extensions/ponytail/README.md)
+- [Rules prompt](../extensions/prompt/README.md)
 - [Push notifications](../extensions/push/README.md)
 - [Skills](../extensions/skills/README.md)
 - [Subagents](../extensions/subagents/README.md)
+- [Tags](../extensions/tags/README.md)
 - [Terminal](../extensions/terminal/README.md)
+- [Tokens per second](../extensions/tokens-per-second/README.md)
 - [Usage limits](../extensions/usage-limits/README.md)
-- [Fetching a page](../extensions/web-fetch/README.md)
+- [Web fetch](../extensions/web-fetch/README.md)
 - [Web search](../extensions/web-search/README.md)
-
-## Planned, with where each comes from
-
-| Folder  | What it is                                                | Source                              |
-| ------- | --------------------------------------------------------- | ----------------------------------- |
-| `files` | File browser in the drawer                                | Pi Pocket's file browser, rewritten |
-| `web`   | The page the agent is working on, beside the conversation | Pi Pocket core, adapted             |
-
-None of these exist yet. A folder is added when its feature is built, never as a placeholder.
 
 ## Adding one
 
@@ -550,18 +602,14 @@ None of these exist yet. A folder is added when its feature is built, never as a
 
 Deleting the folder is the whole removal, tests included.
 
-## Not built
-
-The browser has no extension-owned routes or URL space of its own. A page is a slot in the shell:
-its `sub` is a location inside that page, and the extension decides what it means. Anything that
-needs its own HTTP endpoints uses the raw HTTP seam ([Raw HTTP and composer drafts](#raw-http-and-composer-drafts)).
-
 ## Header items
 
 `web.tsx` may export `header: [{ id, component }]`. A header item gets the same `StatusProps`
 as a status item plus `openPage(id, sub?)`, which opens one of the same extension's own pages (at
 `sub`, in one history step, closing any open panel). It renders before the Extensions toggle, follows
 the extension's enabled switch and has its own error boundary. The shell knows no feature by name.
+`order` places it among the other items as a status item's does: lower first, unset is `0`, folder
+order among equals; `extensions/terminal` sets `-1` to sit before Git history's badge.
 
 [Git history](../extensions/git-history/README.md#header-badge-and-push) uses this slot for its badge.
 
@@ -602,8 +650,7 @@ session) and `openSession(id)`, the app's own navigation. On a phone it also clo
 | Handle height        | 10        | 16         |
 | Area cap, no saved h | 224       | 296        |
 
-The values come from the approved agents-area mockup (`docs/mockups/`); the arithmetic is
-`web/src/lib/sidebar-bottom.ts`. `extensions/subagents` uses this slot for the agents of the open
+The arithmetic is `web/src/lib/sidebar-bottom.ts`. `extensions/subagents` uses this slot for the agents of the open
 session.
 
 ## Markers in the status popover
@@ -688,7 +735,7 @@ not installed; the component must respect both props and show an honest offline 
 Polling and subscriptions must stop on collapse, disable or unmount. Tailwind scans
 extension folders too, so their details components can use theme utilities.
 
-[Anthropic subscription](../extensions/anthropic-subscription/README.md#extension-details) uses this
+[Anthropic subscription](../extensions/anthropic-subscription/README.md) uses this
 facet for request diagnostics and account lookup.
 
 ## Resolved model transport
@@ -720,4 +767,4 @@ Browser extensions may call `appendComposerDraft(sessionId, text, optionalUnique
 `@/sdk/composer.ts`. It appends without replacing existing input, updates a mounted composer, and
 keeps inactive-session drafts separate. An optional ID deduplicates repeated delivery during the
 page lifetime. It never submits a message. `extensions/git-history` uses both seams;
-see [Git history and embedded review](../extensions/git-history/README.md).
+see [Git history & review](../extensions/git-history/README.md).

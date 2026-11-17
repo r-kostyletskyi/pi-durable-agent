@@ -9,15 +9,15 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
-import { Type } from "typebox";
+import { obj, str } from "@earendil-works/pi-schema";
 
 import { type Action, ActionError, type Host, type HttpHandler } from "../../server/sdk.ts";
-import { learningHttp } from "./http.ts";
-import { lessonSection, workSection } from "./prompt.ts";
 import type { LessonList, StartedLesson, Suggestion } from "./refs.ts";
 import { isSlug } from "./refs.ts";
-import { pending, update } from "./store.ts";
-import { readLessons, readWorkspaces, slugOfCwd, workspaceDir } from "./workspace.ts";
+import { learningHttp } from "./server/http.ts";
+import { lessonSection, workSection } from "./server/prompt.ts";
+import { pending, update } from "./server/store.ts";
+import { readLessons, readWorkspaces, slugOfCwd, workspaceDir } from "./server/workspace.ts";
 
 export const meta = {
     title: "Learning lessons",
@@ -63,20 +63,17 @@ export default function learning(host: Host) {
         name: "suggest_lesson",
         description:
             "Show the owner a card offering a lesson on one subtopic of their learning plan (PDP). The lesson is taught later, in its own session; this call only offers it. Use it once per subtopic, from a work session only.",
-        parameters: Type.Object(
-            {
-                slug: Type.String({
-                    description:
-                        "The workspace, the PDP topic in kebab case: lowercase letters and digits joined by single hyphens. A new workspace is fine.",
-                }),
-                topic: Type.String({ description: "The PDP topic, as the plan words it." }),
-                subtopic: Type.String({
-                    description:
-                        "The one narrow thing the current work touches and the lesson would teach.",
-                }),
-            },
-            { additionalProperties: false },
-        ),
+        parameters: obj({
+            slug: str({
+                description:
+                    "The workspace, the PDP topic in kebab case: lowercase letters and digits joined by single hyphens. A new workspace is fine.",
+            }),
+            topic: str({ description: "The PDP topic, as the plan words it." }),
+            subtopic: str({
+                description:
+                    "The one narrow thing the current work touches and the lesson would teach.",
+            }),
+        }),
         // The same slug and subtopic is never added twice, so running it again changes nothing.
         replay: "safe",
         execute: async (args, api, context) => {

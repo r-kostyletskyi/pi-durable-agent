@@ -3,7 +3,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { constants, createGzip, gzipSync, type Gzip } from "node:zlib";
 
-import { ActionError, ActionNotFound } from "./extensions.ts";
+import type { HttpBindings } from "@hono/node-server";
+import { RESPONSE_ALREADY_SENT } from "@hono/node-server/utils/response";
+import type { ErrorHandler } from "hono";
+import type { ContentfulStatusCode, SuccessStatusCode } from "hono/utils/http-status";
+
+import { ActionError, ActionNotFound } from "./errors.ts";
 
 const MAX_BODY = 100_000_000;
 /** Unsent bytes past which a stream's reader is gone, as a phone asleep on a dead tunnel is. */
@@ -11,46 +16,61 @@ const STALLED_BYTES = 1_000_000;
 /** A body smaller than this gains nothing from a gzip header and a compressor: a 400 stays plain. */
 const ZIP_MIN_BYTES = 1024;
 
-/** One API route: `path` must match the whole pathname; `method` "*" takes every method. */
-export type Route = {
-    method: string;
-    path: RegExp;
-    handle: (
-        request: IncomingMessage,
-        response: ServerResponse,
-        url: URL,
-        match: RegExpExecArray,
-    ) => Promise<void> | void;
+/**
+ * What a route reads from its context: the Node request and response, for a route that writes by hand, and
+ * what the list bookkeeping settles after it.
+ */
+export type ApiEnv = {
+    Bindings: HttpBindings;
+    Variables: {
+        /** The session a request's body named: the list resends that row instead of every row. */
+        changedSession: number | undefined;
+        /** Set by the not-found answer: a request no route took changed nothing. */
+        unmatched: boolean;
+    };
 };
+
+/** A route that wrote the response itself returns this, so the adapter leaves the bytes alone. */
+export { RESPONSE_ALREADY_SENT };
+
+/** A status that refuses: `hc` tells an answer that failed from one that did not by it. */
+export type FailureStatus = Exclude<ContentfulStatusCode, SuccessStatusCode>;
 
 /** A failure that names the status its answer takes; `answerError` answers with it. */
 export class HttpError extends Error {
-    readonly status: number;
+    readonly status: FailureStatus;
 
-    constructor(status: number, message: string) {
+    constructor(status: FailureStatus, message: string) {
         super(message);
         this.status = status;
     }
 }
 
-/** The request's body, refused past `limit` bytes: a route that takes a bigger one names its own limit. */
+/**
+ * The request's body, refused past `limit` bytes: a route that takes a bigger one names its own limit. What
+ * follows the limit is read and dropped, not cut off, so the refusal can still reach the client that is sending.
+ */
 export function readBytes(request: IncomingMessage, limit = MAX_BODY): Promise<Buffer> {
     return new Promise((done, reject) => {
         const chunks: Buffer[] = [];
         let size = 0;
 
-        request.on("data", (chunk: Buffer) => {
+        const onData = (chunk: Buffer): void => {
             size += chunk.length;
 
             if (size > limit) {
-                request.destroy();
+                chunks.length = 0;
+                request.off("data", onData);
+                request.resume();
                 reject(new HttpError(413, "body is too large"));
 
                 return;
             }
 
             chunks.push(chunk);
-        });
+        };
+
+        request.on("data", onData);
         request.on("end", () => {
             done(Buffer.concat(chunks));
         });
@@ -58,30 +78,8 @@ export function readBytes(request: IncomingMessage, limit = MAX_BODY): Promise<B
     });
 }
 
-/** A body is read once per request: a route parses its own, and the caller after the route asks again. */
-const bodies = new WeakMap<IncomingMessage, Promise<unknown>>();
-
 /** The parsed body, or `undefined` for an empty one; a body past `limit` bytes is refused unread. */
-export function readJson(request: IncomingMessage, limit = MAX_BODY): Promise<unknown> {
-    const known = bodies.get(request);
-
-    if (known !== undefined) {
-        return known;
-    }
-
-    const body = parseJson(request, limit);
-
-    bodies.set(request, body);
-
-    return body;
-}
-
-/** The body a route already read, or `undefined` while nothing has: this never waits on a body nobody consumed. */
-export function readBody(request: IncomingMessage): Promise<unknown> | undefined {
-    return bodies.get(request);
-}
-
-async function parseJson(request: IncomingMessage, limit: number): Promise<unknown> {
+export async function readJson(request: IncomingMessage, limit = MAX_BODY): Promise<unknown> {
     const text = (await readBytes(request, limit)).toString("utf8");
 
     if (text === "") {
@@ -93,17 +91,6 @@ async function parseJson(request: IncomingMessage, limit: number): Promise<unkno
     } catch {
         throw new HttpError(400, "body is not JSON");
     }
-}
-
-export function string(value: unknown): string | undefined {
-    return typeof value === "string" ? value : undefined;
-}
-
-/** A session id is a positive integer; anything else is `undefined`. */
-export function sessionIdOf(value: unknown): number | undefined {
-    return typeof value === "number" && Number.isSafeInteger(value) && value > 0
-        ? value
-        : undefined;
 }
 
 /**
@@ -213,17 +200,49 @@ export function answer(
     response.end(gzipped ?? text);
 }
 
-/** 404 for something unknown, 400 for bad input, the `HttpError`'s own status, 500 for any other failure. */
-export function answerError(response: ServerResponse, error: unknown, fallback: string): void {
+/**
+ * What a route that threw answers: an `HttpError` its own status, any other failure 500, each naming the reason.
+ * A response already begun is ended where it stands.
+ */
+export const routeFailed: ErrorHandler<ApiEnv> = (error, c) => {
+    if (c.env.outgoing.headersSent) {
+        c.env.outgoing.end();
+
+        return RESPONSE_ALREADY_SENT;
+    }
+
+    return Response.json(
+        { error: error instanceof Error ? error.message : "the request failed" },
+        { status: error instanceof HttpError ? error.status : 500 },
+    );
+};
+
+/**
+ * What a failure answers: 404 for something unknown, 400 for bad input, the `HttpError`'s own status, 500 for any
+ * other failure. A route answering through Hono sends it with `c.json`, so `hc` types it as a failure.
+ */
+export function failureOf(
+    error: unknown,
+    fallback: string,
+): { status: FailureStatus; error: string } {
     const message = error instanceof Error ? error.message : fallback;
 
     if (error instanceof HttpError) {
-        answer(response, error.status, { error: message });
-    } else if (error instanceof ActionNotFound) {
-        answer(response, 404, { error: message });
-    } else if (error instanceof ActionError || error instanceof URIError) {
-        answer(response, 400, { error: message });
-    } else {
-        answer(response, 500, { error: message });
+        return { status: error.status, error: message };
     }
+
+    if (error instanceof ActionNotFound) {
+        return { status: 404, error: message };
+    }
+
+    return error instanceof ActionError || error instanceof URIError
+        ? { status: 400, error: message }
+        : { status: 500, error: message };
+}
+
+/** `failureOf`, written to a response by hand: for the raw paths an extension owns. */
+export function answerError(response: ServerResponse, error: unknown, fallback: string): void {
+    const { status, ...body } = failureOf(error, fallback);
+
+    answer(response, status, body);
 }

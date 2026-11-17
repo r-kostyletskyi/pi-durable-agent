@@ -13,19 +13,15 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer, type ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { type ServerResponse } from "node:http";
 import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { createServer as createViteServer } from "vite";
-
-import type { Chromium } from "../extensions/browser/lib/cdp.ts";
 import { answer, readJson, writeEvent } from "../server/http.ts";
 import { recordOf } from "../shared/guards.ts";
 import type { SessionSummary, SessionsEvent } from "../shared/protocol.ts";
+import { defaultAnswer } from "./fixtures/api-defaults.ts";
+import { findChromium, withBrowserApp, type ApiHandler, type Found } from "./fixtures/browser.ts";
 
 const FOLDER = "/Users/vantuh/work/rename-me";
 /** The session the person started from. */
@@ -94,6 +90,63 @@ const OPEN_RENAME = `(() => {
     return ${DIALOG_SHOWN};
 })()`;
 
+/** The row's actions trigger, opened as a pointer opens it: the menu listens for the press. */
+const ROW_ACTIONS = `document.querySelector('button[aria-label="Actions for a parent"]')`;
+const ACTIONS_FOCUSED = `document.activeElement === (${ROW_ACTIONS})`;
+const OPEN_ROW_ACTIONS = `(() => {
+    const trigger = ${ROW_ACTIONS};
+
+    trigger?.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
+    );
+
+    return true;
+})()`;
+const pickRename = `[...document.querySelectorAll('[role="menuitem"]')].find((each) => each.innerText.trim() === "Rename")`;
+const PICK_RENAME = `(() => {
+    const item = ${pickRename};
+
+    if (item === undefined) {
+        return false;
+    }
+
+    item.click();
+
+    return true;
+})()`;
+/** The same click, with the pointer moving on over that row while the menu it belongs to fades out. */
+const PICK_RENAME_AND_MOVE = `(() => {
+    const item = ${pickRename};
+
+    if (item === undefined) {
+        return false;
+    }
+
+    item.click();
+    item.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+
+    return true;
+})()`;
+const MENU_SHOWN = `document.querySelector('[role="menu"]') !== null`;
+/** The row's rename form: a popover anchored to the row, not the fallback dialog. */
+const POPOVER_SHOWN = `document.querySelector('[aria-label="Rename session"]') !== null`;
+const POPOVER_FOCUSED = `document.activeElement === document.querySelector("#rename-session")`;
+const RENAME_VALUE = `document.querySelector("#rename-session")?.value`;
+/** A press somewhere else on the page: leaving the form with the mouse, not with the keyboard. */
+const PRESS_ELSEWHERE = `(() => {
+    const elsewhere = document.querySelector("textarea");
+
+    for (const type of ["pointerdown", "pointerup"]) {
+        elsewhere?.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, button: 0, pointerType: "mouse" }),
+        );
+    }
+
+    elsewhere?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    return true;
+})()`;
+
 /** Escape, as the dialog's own layer hears it. */
 const ESCAPE = `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })), true`;
 
@@ -120,11 +173,6 @@ const renameTo = (name: string): string => `(() => {
     return true;
 })()`;
 
-/** A record read by key: what Chromium hands back from `Runtime.evaluate` is untyped JSON. */
-function field(value: unknown, key: string): unknown {
-    return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-}
-
 const PARENT_ROW: SessionSummary = {
     id: PARENT,
     archived: false,
@@ -147,36 +195,6 @@ const CHILD_ROW: SessionSummary = {
 
 const SESSIONS: SessionsEvent = { type: "sessions", sessions: [PARENT_ROW, CHILD_ROW] };
 
-type Browser = {
-    launch: (executable: string, profile: string, extra: readonly string[]) => Promise<Chromium>;
-    findBrowser: () => string | undefined;
-};
-
-/**
- * Driving Chromium is an extension's job, so the core's tests cannot import it statically: a checkout without
- * `extensions/browser` would fail to run this file instead of skipping it.
- */
-async function loadBrowser(): Promise<Browser | undefined> {
-    try {
-        const [cdp, discovery] = await Promise.all([
-            import("../extensions/browser/lib/cdp.ts"),
-            import("../extensions/browser/lib/discovery.ts"),
-        ]);
-
-        return {
-            launch: (executable, profile, extra) => cdp.Chromium.launch(executable, profile, extra),
-            findBrowser: discovery.findBrowser,
-        };
-    } catch (error) {
-        // Only an absent folder skips: a file that is there and broken must fail the test, not hide it.
-        if (!(error instanceof Error) || Reflect.get(error, "code") !== "ERR_MODULE_NOT_FOUND") {
-            throw error;
-        }
-
-        return undefined;
-    }
-}
-
 /** What a test is handed once the app is on screen. */
 type App = {
     read: (expression: string) => Promise<unknown>;
@@ -188,37 +206,19 @@ type App = {
     renamed: number[];
     /** Pushes a session-list frame, as a background change to a title does. */
     push: (rows: SessionSummary[]) => void;
+    /** Real typing into whatever holds the keyboard, with the input events a keyboard sends. */
+    type: (text: string) => Promise<void>;
 };
 
 /** The app the person uses, served from its sources over a server whose list holds a child session. */
 async function withApp(
-    chromium: Browser,
-    executable: string,
+    found: Found,
     open: number,
     when: (app: App) => Promise<void>,
 ): Promise<void> {
     const renamed: number[] = [];
     let list: ServerResponse | undefined;
-    // A cache of its own: `node_modules/.vite` belongs to the dev server, and a second Vite writing its
-    // dependencies there makes that server re-optimize and reload the page under the person using it.
-    const viteCache = await mkdtemp(join(tmpdir(), "rename-vite-"));
-    const profile = await mkdtemp(join(tmpdir(), "rename-browser-"));
-    const vite = await createViteServer({
-        server: { middlewareMode: true, hmr: false },
-        cacheDir: viteCache,
-        appType: "spa",
-    });
-    const server = createServer((request, response) => {
-        const url = new URL(request.url ?? "/", "http://127.0.0.1");
-
-        if (!url.pathname.startsWith("/api/")) {
-            vite.middlewares(request, response, () => {
-                response.writeHead(404).end();
-            });
-
-            return;
-        }
-
+    const api: ApiHandler = (request, response, url) => {
         if (url.pathname === "/api/health") {
             answer(response, 200, {
                 cwd: FOLDER,
@@ -277,58 +277,21 @@ async function withApp(
         }
 
         // Everything else the shell asks for is not what this test is about: an empty answer keeps it quiet.
-        answer(response, 200, {});
-    });
-    let browser: Chromium | undefined;
+        answer(response, 200, defaultAnswer(url.pathname));
+    };
 
-    try {
-        await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-        const address = server.address();
-
-        assert.ok(address !== null && typeof address === "object");
-
-        browser = await chromium.launch(executable, profile, []);
-        const connection = browser.connection;
-        const opened = await connection.send("Target.createTarget", { url: "about:blank" });
-        const attached = await connection.send("Target.attachToTarget", {
-            targetId: opened.targetId,
-            flatten: true,
-        });
-        const page = String(attached.sessionId);
-        const read = async (expression: string): Promise<unknown> => {
-            const result = await connection.send(
-                "Runtime.evaluate",
-                { expression, returnByValue: true, awaitPromise: true },
-                page,
-            );
-
-            return field(field(result, "result"), "value");
-        };
-        const until = async (expression: string, within: number): Promise<boolean> => {
-            const end = Date.now() + within;
-
-            while (Date.now() < end) {
-                if ((await read(expression)) === true) {
-                    return true;
-                }
-
-                await delay(100);
-            }
-
-            return (await read(expression)) === true;
-        };
-
-        await connection.send("Page.enable", {}, page);
+    await withBrowserApp(found, api, async (page) => {
         // A desktop window: below `lg` the sidebar is a sheet, and a sheet that is closed holds no focusable box.
-        await connection.send(
-            "Emulation.setDeviceMetricsOverride",
-            { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false },
-            page,
-        );
+        await page.send("Emulation.setDeviceMetricsOverride", {
+            width: 1280,
+            height: 800,
+            deviceScaleFactor: 1,
+            mobile: false,
+        });
 
-        const url = `http://127.0.0.1:${String(address.port)}/?session=${String(open)}`;
+        const url = `/?session=${String(open)}`;
         const reload = async (): Promise<void> => {
-            await connection.send("Page.navigate", { url }, page);
+            await page.open(url);
         };
 
         await reload();
@@ -338,19 +301,12 @@ async function withApp(
             writeEvent(list, `data: ${JSON.stringify({ type: "rows", rows, gone: [] })}\n\n`);
         };
 
-        await when({ read, until, reload, renamed, push });
-    } finally {
-        if (browser !== undefined) {
-            browser.kill();
-            await browser.exited;
-        }
+        const type = async (text: string): Promise<void> => {
+            await page.send("Input.insertText", { text });
+        };
 
-        server.closeAllConnections();
-        await new Promise<void>((done) => server.close(() => done()));
-        await vite.close();
-        await rm(viteCache, { recursive: true, force: true });
-        await rm(profile, { recursive: true, force: true });
-    }
+        await when({ read: page.read, until: page.until, reload, renamed, push, type });
+    });
 }
 
 /** The app, or a skipped test: the two checks every case here needs before it can start. */
@@ -359,23 +315,13 @@ async function withSessionApp(
     open: number,
     when: (app: App) => Promise<void>,
 ): Promise<void> {
-    const chromium = await loadBrowser();
+    const found = await findChromium(t);
 
-    if (chromium === undefined) {
-        t.skip("needs extensions/browser to drive Chromium");
-
+    if (found === undefined) {
         return;
     }
 
-    const executable = chromium.findBrowser();
-
-    if (executable === undefined) {
-        t.skip("this machine has no Chromium to open the app in");
-
-        return;
-    }
-
-    await withApp(chromium, executable, open, when);
+    await withApp(found, open, when);
 }
 
 /** The sidebar with a query that hides every row, and the focus left in the search box. */
@@ -499,6 +445,79 @@ void describe("the rename key", () => {
                 [PARENT],
                 "the open session was renamed once",
             );
+        });
+    });
+});
+
+void describe("the row's actions menu", () => {
+    void it("hands Rename to a form that keeps the caret", async (t) => {
+        await withSessionApp(t, PARENT, async ({ read, until, type, renamed }) => {
+            assert.equal(await until(SHELL_SHOWN, LOAD_MS), true, "the app is on screen");
+            assert.equal(await until(ONE_ROW, SHOWN_MS), true, "the session has a row");
+
+            const openMenu = async (): Promise<void> => {
+                assert.equal(await read(OPEN_ROW_ACTIONS), true, "the row's actions open");
+                assert.equal(await until(MENU_SHOWN, SHOWN_MS), true, "the menu is open");
+            };
+            const renameFromRow = async (): Promise<void> => {
+                await openMenu();
+                assert.equal(await read(PICK_RENAME), true, "the menu offers Rename");
+                assert.equal(await until(POPOVER_SHOWN, SHOWN_MS), true, "the rename form is open");
+            };
+
+            // The hand goes on over the row it clicked while the menu fades: a form opened on the select loses
+            // the caret to that row, one opened after the menu is gone takes it.
+            await openMenu();
+            assert.equal(await read(PICK_RENAME_AND_MOVE), true, "the menu offers Rename");
+            assert.equal(await until(POPOVER_SHOWN, SHOWN_MS), true, "the rename form is open");
+            assert.equal(
+                await until(POPOVER_FOCUSED, SHOWN_MS),
+                true,
+                "the field has the caret as it appears",
+            );
+            await delay(SETTLED_MS);
+            assert.equal(await read(POPOVER_SHOWN), true, "the form stays open");
+            assert.equal(await read(POPOVER_FOCUSED), true, "and keeps the caret");
+            await type("half a name");
+            assert.equal(await read(RENAME_VALUE), "half a name", "the typing lands in the field");
+
+            // Escape.
+            await read(ESCAPE);
+            assert.equal(await until(`!(${POPOVER_SHOWN})`, SHOWN_MS), true, "Escape closes it");
+            assert.equal(
+                await until(ACTIONS_FOCUSED, SHOWN_MS),
+                true,
+                "Escape gives the focus back",
+            );
+
+            // Cancel.
+            await renameFromRow();
+            await read(cancel("Cancel"));
+            assert.equal(await until(`!(${POPOVER_SHOWN})`, SHOWN_MS), true, "Cancel closes it");
+            assert.equal(
+                await until(ACTIONS_FOCUSED, SHOWN_MS),
+                true,
+                "Cancel gives the focus back",
+            );
+
+            // A press elsewhere on the page, which is the person leaving the form rather than the keyboard.
+            await renameFromRow();
+            await read(PRESS_ELSEWHERE);
+            assert.equal(
+                await until(`!(${POPOVER_SHOWN})`, SHOWN_MS),
+                true,
+                "a press outside closes it",
+            );
+
+            // The save, which has to reach the row's own session.
+            await renameFromRow();
+            await read(renameTo("renamed parent"));
+            assert.deepEqual(
+                await renamedSoFar(renamed),
+                [PARENT],
+                "the row's session was renamed",
+            );
+            assert.equal(await until(`!(${POPOVER_SHOWN})`, SHOWN_MS), true, "the save closes it");
         });
     });
 });

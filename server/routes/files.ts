@@ -1,133 +1,136 @@
-/** Uploads, the folder browser of the session picker, and its favourite folders. */
+/** Uploads, the folder browser of the session picker, its favourite folders, and the sidebar's folder layout. */
 
 import { randomInt } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, extname, join, resolve, sep } from "node:path";
 
-import { recordOf } from "../../shared/guards.ts";
+import { Hono } from "hono";
+import { z } from "zod";
+
+import { FOLDER_COLORS, MAX_FOLDER_NAME } from "../../shared/folders.ts";
 import { writeJsonFile } from "../atomic-write.ts";
-import { answer, readBytes, readJson, type Route } from "../http.ts";
+import { type ApiEnv, readBytes, RESPONSE_ALREADY_SENT } from "../http.ts";
+import { IMAGE_TYPES } from "../image-types.ts";
 import { readJsonFile } from "../json-file.ts";
+import { jsonBody, lenient, queryOf, StringList } from "../validate.ts";
 
-export const IMAGE_TYPES: Record<string, string> = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-};
+const FavouritesBody = z.object({ folders: StringList });
+/** A file or body with a wrong part keeps the right ones: a bad colour is no colour, not a lost layout. */
+const FolderLayoutBody = z.object({
+    order: StringList,
+    collapsed: StringList,
+    folders: z
+        .record(
+            z.string(),
+            z.object({
+                name: z.string().max(MAX_FOLDER_NAME).optional().catch(undefined),
+                color: z.enum(FOLDER_COLORS).optional().catch(undefined),
+            }),
+        )
+        .default({})
+        .catch({}),
+});
+/** `hidden=1` shows the folders that start with a dot. */
+const FsQuery = z.object({
+    path: lenient(z.string()),
+    hidden: lenient(z.string()).transform((value) => value === "1"),
+});
+const UploadsQuery = z.object({ path: lenient(z.string()) });
 
-export function fileRoutes({ dataDir }: { dataDir: string }): Route[] {
+export function fileRoutes({ dataDir }: { dataDir: string }) {
     const uploadDir = join(dataDir, "uploads");
     const favouritesFile = join(dataDir, "favourites.json");
+    const foldersFile = join(dataDir, "folders.json");
 
-    async function readFavourites(): Promise<string[]> {
-        const parsed = await readJsonFile(favouritesFile);
+    return new Hono<ApiEnv>()
+        .get("/api/favourites", async (c) => {
+            return c.json({ folders: StringList.parse(await readJsonFile(favouritesFile)) });
+        })
+        .put("/api/favourites", jsonBody(FavouritesBody), async (c) => {
+            const { folders } = c.req.valid("json");
 
-        return Array.isArray(parsed)
-            ? parsed.filter((entry): entry is string => typeof entry === "string")
-            : [];
-    }
+            await writeJsonFile(favouritesFile, folders);
 
-    return [
-        {
-            method: "GET",
-            path: /^\/api\/favourites$/,
-            handle: async (_request, response) => {
-                answer(response, 200, { folders: await readFavourites() });
-            },
-        },
-        {
-            method: "PUT",
-            path: /^\/api\/favourites$/,
-            handle: async (request, response) => {
-                const raw = recordOf(await readJson(request))?.["folders"];
-                const folders = Array.isArray(raw)
-                    ? raw.filter((entry): entry is string => typeof entry === "string")
-                    : [];
+            return c.json({ folders }, 200);
+        })
+        .get("/api/folder-layout", async (c) => {
+            return c.json(FolderLayoutBody.parse((await readJsonFile(foldersFile)) ?? {}));
+        })
+        .put("/api/folder-layout", jsonBody(FolderLayoutBody), async (c) => {
+            const layout = c.req.valid("json");
 
-                await writeJsonFile(favouritesFile, folders);
-                answer(response, 200, { folders });
-            },
-        },
-        {
-            method: "POST",
-            path: /^\/api\/files$/,
-            handle: async (request, response) => {
-                const raw = request.headers["x-filename"];
-                const name = basename(decodeURIComponent(typeof raw === "string" ? raw : "file"));
-                const saved = join(
-                    uploadDir,
-                    `${String(Date.now())}${String(randomInt(1_000_000))}-${name}`,
-                );
-                const data = await readBytes(request);
+            // shortcut: the last write wins between two devices, upgrade if their edits collide.
+            await writeJsonFile(foldersFile, layout);
 
-                // `wx` makes the rare collision an error the composer shows, never a lost upload.
-                await writeFile(saved, data, { flag: "wx" });
-                answer(response, 201, {
+            return c.json(layout, 200);
+        })
+        .post("/api/files", async (c) => {
+            const raw = c.req.header("x-filename");
+            const name = basename(decodeURIComponent(raw ?? "file"));
+            const saved = join(
+                uploadDir,
+                `${String(Date.now())}${String(randomInt(1_000_000))}-${name}`,
+            );
+            const data = await readBytes(c.env.incoming);
+
+            // `wx` makes the rare collision an error the composer shows, never a lost upload.
+            await writeFile(saved, data, { flag: "wx" });
+
+            return c.json(
+                {
                     path: saved,
                     name,
                     size: data.length,
                     mime: IMAGE_TYPES[extname(name).toLowerCase()] ?? null,
+                },
+                201,
+            );
+        })
+        .get("/api/fs", queryOf(FsQuery), async (c) => {
+            const { hidden, path: wanted = homedir() } = c.req.valid("query");
+            const path = resolve(
+                wanted.startsWith("~") ? join(homedir(), wanted.slice(1)) : wanted,
+            );
+
+            try {
+                const entries = await readdir(path, { withFileTypes: true });
+                const dirs = entries
+                    .filter((entry) => entry.isDirectory())
+                    .filter((entry) => hidden || !entry.name.startsWith("."))
+                    .map((entry) => ({ name: entry.name, path: join(path, entry.name) }))
+                    .sort((left, right) => left.name.localeCompare(right.name));
+
+                return c.json({
+                    path,
+                    parent: path === "/" ? null : resolve(path, ".."),
+                    home: homedir(),
+                    dirs,
                 });
-            },
-        },
-        {
-            method: "GET",
-            path: /^\/api\/fs$/,
-            handle: async (_request, response, url) => {
-                const wanted = url.searchParams.get("path") ?? homedir();
-                const path = resolve(
-                    wanted.startsWith("~") ? join(homedir(), wanted.slice(1)) : wanted,
-                );
-                const hidden = url.searchParams.get("hidden") === "1";
+            } catch {
+                return c.json({ error: "cannot read that folder" }, 400);
+            }
+        })
+        .get("/api/uploads", queryOf(UploadsQuery), async (c) => {
+            const wanted = resolve(c.req.valid("query").path ?? "");
 
-                try {
-                    const entries = await readdir(path, { withFileTypes: true });
-                    const dirs = entries
-                        .filter((entry) => entry.isDirectory())
-                        .filter((entry) => hidden || !entry.name.startsWith("."))
-                        .map((entry) => ({ name: entry.name, path: join(path, entry.name) }))
-                        .sort((left, right) => left.name.localeCompare(right.name));
+            if (!wanted.startsWith(uploadDir + sep)) {
+                return c.json({ error: "not an uploaded file" }, 403);
+            }
 
-                    answer(response, 200, {
-                        path,
-                        parent: path === "/" ? null : resolve(path, ".."),
-                        home: homedir(),
-                        dirs,
-                    });
-                } catch {
-                    answer(response, 400, { error: "cannot read that folder" });
-                }
-            },
-        },
-        {
-            method: "GET",
-            path: /^\/api\/uploads$/,
-            handle: async (_request, response, url) => {
-                const wanted = resolve(url.searchParams.get("path") ?? "");
+            try {
+                const data = await readFile(wanted);
 
-                if (!wanted.startsWith(uploadDir + sep)) {
-                    answer(response, 403, { error: "not an uploaded file" });
+                c.env.outgoing.writeHead(200, {
+                    "content-type":
+                        IMAGE_TYPES[extname(wanted).toLowerCase()] ?? "application/octet-stream",
+                    "cache-control": "private, max-age=3600",
+                });
+                c.env.outgoing.end(data);
+            } catch {
+                return c.json({ error: "no such file" }, 404);
+            }
 
-                    return;
-                }
-
-                try {
-                    const data = await readFile(wanted);
-
-                    response.writeHead(200, {
-                        "content-type":
-                            IMAGE_TYPES[extname(wanted).toLowerCase()] ??
-                            "application/octet-stream",
-                        "cache-control": "private, max-age=3600",
-                    });
-                    response.end(data);
-                } catch {
-                    answer(response, 404, { error: "no such file" });
-                }
-            },
-        },
-    ];
+            return RESPONSE_ALREADY_SENT;
+        });
 }

@@ -12,9 +12,9 @@ import { Switch } from "@/components/ui/switch.tsx";
 import { Hint } from "@/components/ui/tooltip.tsx";
 import type { WebExtension } from "@/sdk/types.ts";
 
-import { useMcp } from "./client.ts";
 import type { ServerInfo } from "./refs.ts";
-import { SignIn } from "./sign-in.tsx";
+import { useMcp } from "./web/client.ts";
+import { SignIn } from "./web/sign-in.tsx";
 
 const REFRESH_MS = 5000;
 

@@ -9,9 +9,9 @@ import type { PromptInput } from "@earendil-works/pi-durable";
 
 import { ActionError, type Host } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
-import { compose } from "./prompt.ts";
 import { DEFAULT_GUIDANCE, localDate, parseConfig, statusOf, type PersonalConfig } from "./refs.ts";
 import personal, { actions } from "./server.ts";
+import { compose } from "./server/prompt.ts";
 
 const TODAY = "2026-11-02";
 

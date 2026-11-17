@@ -32,7 +32,7 @@ back to that session for grading.
 
 HTTP under `/api/extensions/learning/http`, `GET` only (anything else is 405):
 
-- `/quiz.js`: the quiz widget (`quiz.js`, read on each request).
+- `/quiz.js`: the quiz widget (`assets/quiz.js`, read on each request).
 - `/lesson/<slug>/<path>`: a file of the workspace (html, css, js, json, svg, images, fonts, txt).
   Anything that resolves outside the workspace, through `..`, an encoded `..`, an absolute path or a
   symlink, is 404. Every file is sent `no-store` with `sandbox allow-scripts` as its policy. A

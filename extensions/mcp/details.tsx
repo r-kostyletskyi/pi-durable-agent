@@ -5,8 +5,8 @@ import { Switch } from "@/components/ui/switch.tsx";
 import type { ExtensionDetailsProps } from "@/sdk/types.ts";
 import { DetailsColumn, DetailsNote } from "@/ui/details.tsx";
 
-import { useMcp } from "./client.ts";
-import { SignIn } from "./sign-in.tsx";
+import { useMcp } from "./web/client.ts";
+import { SignIn } from "./web/sign-in.tsx";
 
 const REFRESH_MS = 3000;
 

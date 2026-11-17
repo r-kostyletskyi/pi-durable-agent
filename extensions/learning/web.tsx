@@ -2,8 +2,8 @@ import { GraduationCap } from "lucide-react";
 
 import type { WebExtension } from "@/sdk/types.ts";
 
-import { Suggestions } from "./cards.tsx";
-import { LessonsPanel } from "./panel.tsx";
+import { Suggestions } from "./web/cards.tsx";
+import { LessonsPanel } from "./web/panel.tsx";
 
 export default {
     aboveComposer: [{ id: "suggestions", component: Suggestions }],

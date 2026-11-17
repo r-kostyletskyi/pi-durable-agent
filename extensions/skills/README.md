@@ -5,7 +5,7 @@ comes from, and sets per skill whether the model may use it. It installs the `sk
 section, which used to be rendered by `extensions/prompt`; that extension now holds only the rules
 and the project's instruction files.
 
-- **Where it is set.** Settings → Skills, three subsections of `web.tsx`. Global: the owner's own
+- **Where it is set.** Settings → Skills, three subsections (`web/`). Global: the owner's own
   skills, in every project (`~/.agents/skills`, `~/.pi/agent/skills`). Project: the skills that
   come with the session's folder (`<cwd>/.agents/skills`, `<cwd>/.pi/skills`). Both list one row per skill
   with its name, a source badge (`user` or `project`), the description (two lines, tap to expand),
