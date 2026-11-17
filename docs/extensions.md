@@ -769,3 +769,7 @@ Browser extensions may call `appendComposerDraft(sessionId, text, optionalUnique
 keeps inactive-session drafts separate. An optional ID deduplicates repeated delivery during the
 page lifetime. It never submits a message. `extensions/git-history` uses both seams;
 see [Git history & review](../extensions/git-history/README.md).
+
+`openSkillPicker(sessionId)` from the same module asks the mounted composer to open its skill list over the
+current draft (see the composer in [layout.md](layout.md)); the list and its picks stay the composer's.
+`extensions/skills` uses it for its composer button.

@@ -216,7 +216,13 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
   (`/compact`, `/new`, `/model`) is run instead of sent and never enters the transcript: `/new` opens a new
   session in the folder this one works in, `/model` opens the model menu. `/` opens a list of the commands and the session's skills,
   narrowed as you type, walked with the arrows and taken with `Enter` or `Tab`; a picked skill or
-  `/compact` is inserted and the list closes; a picked `/new` or `/model` runs at once. While a run is
+  `/compact` is inserted and the list closes; a picked `/new` or `/model` runs at once. A `/` typed
+  anywhere else in a draft opens nothing (`web/src/composer/completion/slash-trigger.ts`). An extension can
+  ask for the list with `openSkillPicker(sessionId)` from `@/sdk/composer.ts`: on an empty draft that is the
+  `/` list; on a draft with text the box shows `/ ` in front of the draft and lists the skills only, filtered by
+  the word typed after the `/`. A pick puts `/skill:name ` in front of the draft (the server expands a skill only
+  at the start of a message); Escape, blur or an edit that removes the leading `/` gives the draft back as it
+  was, and `Enter` never sends the `/ …` text (`web/src/composer/completion/skill-picker.ts`). While a run is
   live, Stop appears beside Send and a row of **Steer / Queue / Interrupt** says how the message goes:
   after the current tool round (`whenBusy: "steer"`), after the answer (`"followUp"`), or now (abort,
   then send; it goes back to Steer after one use). Messages waiting in `pi.inbox` are cards above the

@@ -22,19 +22,23 @@ const FILE_MATCHES = 30;
 
 /**
  * Commands and skills whose name matches what follows `/`, the closest first: a letter anywhere in a name finds it,
- * and typing one more letter only takes matches away.
+ * and typing one more letter only takes matches away. With `skillsOnly` (the picker over a draft) the commands
+ * are left out: they run only as the whole text.
  */
-export function slashCandidates(typed: string, skills: readonly SkillInfo[]): Candidate[] {
+export function slashCandidates(
+    typed: string,
+    skills: readonly SkillInfo[],
+    skillsOnly = false,
+): Candidate[] {
+    const commands: (Candidate & { name: string })[] = COMMANDS.map((command) => ({
+        name: command.name,
+        label: `/${command.name}`,
+        description: command.description,
+        insert: `/${command.name}${command.takesArgs ? " " : ""}`,
+        ...(command.name === "new" || command.name === "model" ? { instant: command.name } : {}),
+    }));
     const named: (Candidate & { name: string })[] = [
-        ...COMMANDS.map((command) => ({
-            name: command.name,
-            label: `/${command.name}`,
-            description: command.description,
-            insert: `/${command.name}${command.takesArgs ? " " : ""}`,
-            ...(command.name === "new" || command.name === "model"
-                ? { instant: command.name }
-                : {}),
-        })),
+        ...(skillsOnly ? [] : commands),
         ...skills.map((skill) => ({
             name: skill.name,
             label: `/skill:${skill.name}`,

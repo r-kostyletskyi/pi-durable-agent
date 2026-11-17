@@ -114,6 +114,28 @@ export function subscribeComposerFocus(listener: () => boolean): () => void {
     };
 }
 
+const pickerListeners = new Set<(sessionId: string) => void>();
+
+/**
+ * Asks the composer on screen to open its skill list, as a `/` typed in the box would. On an empty draft
+ * that is the `/` list of commands and skills; on a draft with text the list shows skills only, and a pick
+ * puts `/skill:name ` in front of the draft. The list and its picks are the composer's: this only asks.
+ */
+export function openSkillPicker(sessionId: string): void {
+    focusComposer();
+
+    for (const listener of pickerListeners) {
+        listener(sessionId);
+    }
+}
+
+export function subscribeSkillPicker(listener: (sessionId: string) => void): () => void {
+    pickerListeners.add(listener);
+    return () => {
+        pickerListeners.delete(listener);
+    };
+}
+
 /** What brings the caret back unasked: a menu, sheet or panel that closed, or the window coming back. */
 export type ComposerReturn = "close" | "window";
 

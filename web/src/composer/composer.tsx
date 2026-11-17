@@ -103,14 +103,15 @@ export const Composer = memo(function Composer({
             sentListeners.current.delete(listener);
         };
     }, []);
-    const { matches, marked, setMarked, setCaret, pick, handleKey } = useCompletion({
-        sessionId,
-        text,
-        field,
-        instantOk: files.length === 0 && quotes.length === 0,
-        onNewSession,
-        onToggleMenu,
-    });
+    const { matches, marked, setMarked, setCaret, pick, handleKey, picking, leavePicker, edited } =
+        useCompletion({
+            sessionId,
+            text,
+            field,
+            instantOk: files.length === 0 && quotes.length === 0,
+            onNewSession,
+            onToggleMenu,
+        });
 
     // An Interrupt is for the run it was chosen in; the next run starts on Steer again.
     if (!busy && mode === "interrupt") {
@@ -123,7 +124,8 @@ export const Composer = memo(function Composer({
     const submit = (): void => {
         const written = text.trim();
 
-        if (empty || uploading) {
+        // While the skill picker is open the box holds `/ …`, which is not the message.
+        if (empty || uploading || picking) {
             return;
         }
 
@@ -280,7 +282,7 @@ export const Composer = memo(function Composer({
                         }
                         className="text-interface text-ink placeholder:text-faint block [field-sizing:content] min-h-[2lh] w-full resize-none bg-transparent outline-none"
                         onChange={(event) => {
-                            const value = event.target.value;
+                            const value = edited(event.target.value);
 
                             setMarked(0);
                             setCaret(event.target.selectionStart);
@@ -288,6 +290,7 @@ export const Composer = memo(function Composer({
                             history.reset();
                             setComposerDraft(sessionId, value);
                         }}
+                        onBlur={leavePicker}
                         onSelect={(event) => {
                             setCaret(event.currentTarget.selectionStart);
                         }}
