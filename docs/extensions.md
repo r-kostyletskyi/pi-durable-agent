@@ -581,6 +581,7 @@ This document holds the shared contract; feature guides link here instead of rep
 - [Ponytail](../extensions/ponytail/README.md)
 - [Rules prompt](../extensions/prompt/README.md)
 - [Push notifications](../extensions/push/README.md)
+- [Search tools](../extensions/search-tools/README.md)
 - [Skills](../extensions/skills/README.md)
 - [Subagents](../extensions/subagents/README.md)
 - [Tags](../extensions/tags/README.md)

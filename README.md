@@ -66,6 +66,7 @@ Each has a `README.md` in its folder.
 
 - [`web-search`](extensions/web-search/README.md): the `web_search` tool.
 - [`web-fetch`](extensions/web-fetch/README.md): the `fetch_content` tool, a page as Markdown.
+- [`search-tools`](extensions/search-tools/README.md): read-only `grep`, `find` and `ls`, named as in Pi.
 - [`browser`](extensions/browser/README.md): a real Chromium the model drives, shown in a panel.
 - [`agent-browser`](extensions/agent-browser/README.md): the same `browser` tool on agent-browser,
   to compare with `browser`; turn one of the two off.

@@ -532,6 +532,18 @@ importers:
         specifier: 3.6.4
         version: 3.6.4
 
+  extensions/search-tools:
+    dependencies:
+      '@earendil-works/chord':
+        specifier: 1.5.0
+        version: 1.5.0
+      '@earendil-works/pi-durable':
+        specifier: 1.5.0
+        version: 1.5.0(@aws-sdk/credential-provider-node@3.972.88)(@smithy/signature-v4@5.7.4)(undici@8.12.3)(zod@4.6.7)
+      '@earendil-works/pi-schema':
+        specifier: 1.5.0
+        version: 1.5.0
+
   extensions/skills:
     dependencies:
       '@earendil-works/chord':
