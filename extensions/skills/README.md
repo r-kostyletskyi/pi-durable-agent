@@ -40,3 +40,8 @@ and the project's instruction files.
   `<cwd>/.pi/skills`, `<cwd>/.agents/skills`, `~/.agents/skills`; the first skill of a name wins).
   Pi marks only the first two as `user` and `project`, so the badge for the `.agents/skills` folders
   is derived from the file's place: under the session's folder is `project`, under home is `user`.
+- **The composer button.** A sparkles button beside the microphone (`web/skills-button.tsx`) calls
+  `openSkillPicker` from the composer SDK; it has no list or search of its own. On an empty draft the
+  composer shows its `/` list of commands and skills. On a draft with text it shows the skills only, filtered
+  by the word typed after the `/`; a pick puts `/skill:name ` first and the draft becomes its request (the
+  server expands a skill only at the start of a message), and Escape gives the draft back unchanged.
