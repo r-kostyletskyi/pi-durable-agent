@@ -29,7 +29,7 @@ const ENDPOINT = "https://api.anthropic.com/v1/messages";
 const MODEL = "claude-haiku-5-5";
 const IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
 // Keep in step with DEFAULT_VERSION in anthropic-subscription/refs.ts; the same override applies.
-const DEFAULT_VERSION = "2.1.280";
+const DEFAULT_VERSION = "2.1.326";
 
 // The least version Anthropic last asked for. Like anthropic-subscription's, it lives only as long as
 // this extension version: after a restart the first search learns it again from the rejection.

@@ -32,7 +32,7 @@ or token.
 ## Configuration
 
 `PI_ANTHROPIC_AUTH_CLAUDE_CODE_VERSION=X.Y.Z`, set before starting the server, overrides the version
-(default `2.1.280`). An override is absolute, even when lower. A malformed value fails the extension
+(default `2.1.326`). An override is absolute, even when lower. A malformed value fails the extension
 load instead of silently sending a bad identity.
 
 ## Behavior

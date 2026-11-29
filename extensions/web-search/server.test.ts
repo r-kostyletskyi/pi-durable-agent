@@ -331,7 +331,7 @@ void describe("web-search anthropic", () => {
         const found = await searchAnthropic(auth, "q", signal(), fetch);
 
         assert.match(found.answer, /Node\.js LTS/);
-        assert.deepEqual(calls.map(versionOf), ["claude-cli/2.1.280", "claude-cli/2.1.900"]);
+        assert.deepEqual(calls.map(versionOf), ["claude-cli/2.1.326", "claude-cli/2.1.900"]);
         assert.match(JSON.stringify(calls[1]?.body["system"]), /cc_version=2\.1\.900\./);
 
         await searchAnthropic(auth, "q", signal(), fetch);
