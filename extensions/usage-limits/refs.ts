@@ -11,11 +11,26 @@ export type Bucket = {
     resetsAt: number | null;
 };
 
+/** One Anthropic limit-reset grant: a pack of resets that refill the limits it names. */
+export type ResetGrant = {
+    id: string;
+    label: string;
+    left: number;
+    total: number;
+    /** Epoch ms: the grant expires then. */
+    endsAt: number | null;
+    /** Usable now; when not, `reason` may say why. */
+    usable: boolean;
+    reason: string | null;
+};
+
 export type ProviderUsage = {
     /** `anthropic`, `opencode-go`, `codex` or `kiro`. */
     id: string;
     name: string;
     buckets: Bucket[];
+    /** Only providers that grant resets (Anthropic) have the list, empty when there are none. */
+    resets?: ResetGrant[];
     /** Set instead of buckets when the provider could not be read. */
     error?: string;
 };
@@ -51,6 +66,30 @@ function bucket(value: unknown): Bucket {
     throw new Error("Invalid usage window");
 }
 
+function grant(value: unknown): ResetGrant {
+    if (
+        isRecord(value) &&
+        typeof value["id"] === "string" &&
+        typeof value["label"] === "string" &&
+        typeof value["left"] === "number" &&
+        typeof value["total"] === "number" &&
+        (typeof value["endsAt"] === "number" || value["endsAt"] === null) &&
+        typeof value["usable"] === "boolean" &&
+        (typeof value["reason"] === "string" || value["reason"] === null)
+    ) {
+        return {
+            id: value["id"],
+            label: value["label"],
+            left: value["left"],
+            total: value["total"],
+            endsAt: value["endsAt"],
+            usable: value["usable"],
+            reason: value["reason"],
+        };
+    }
+    throw new Error("Invalid reset grant");
+}
+
 function parseProvider(value: unknown): ProviderUsage {
     if (
         isRecord(value) &&
@@ -62,6 +101,7 @@ function parseProvider(value: unknown): ProviderUsage {
             id: value["id"],
             name: value["name"],
             buckets: value["buckets"].map(bucket),
+            ...(Array.isArray(value["resets"]) ? { resets: value["resets"].map(grant) } : {}),
             ...(typeof value["error"] === "string" ? { error: value["error"] } : {}),
         };
     }
@@ -95,6 +135,12 @@ export const setShown = actionRef<{ id: string; shown: boolean }, Settings>(
 
 /** The details toggles tell the status item to read again at once. */
 export const SETTINGS_CHANGED = "usage-limits:settings-changed";
+
+/** Spends one reset of the grant. Irreversible: the browser asks before it calls. */
+export const spendReset = actionRef<{ id: string }, null>("usage-limits", "spendReset", () => null);
+
+/** Claude Code's own check on a grant id before it claims one. */
+export const GRANT_ID = /^[a-z0-9_-]{1,40}$/;
 
 export const providers = actionRef<{ fresh?: boolean } | undefined, UsageResult>(
     "usage-limits",

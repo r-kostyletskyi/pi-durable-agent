@@ -4,6 +4,7 @@
  * Tokens come in as arguments and are never logged or returned.
  */
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import type { ResolveModelAuth } from "../../../server/sdk.ts";
 import { recordOf } from "../../../shared/guards.ts";
-import { PROVIDERS, type Bucket, type ProviderUsage } from "../refs.ts";
+import { PROVIDERS, type Bucket, type ProviderUsage, type ResetGrant } from "../refs.ts";
 
 /** Anthropic reports limit resets only to the Claude Code CLI surface. */
 const CLAUDE_CLI_UA = "claude-cli/2.19.1 (external, cli)";
@@ -19,14 +20,22 @@ const TIMEOUT_MS = 15_000;
 
 export type Fetch = typeof globalThis.fetch;
 
+/** GET, or POST with `post` as the JSON body. */
 async function getJson(
     fetch: Fetch,
     url: string,
     headers: Record<string, string>,
     signal: AbortSignal,
+    post?: unknown,
 ): Promise<Record<string, unknown>> {
     const response = await fetch(url, {
-        headers,
+        ...(post === undefined
+            ? { headers }
+            : {
+                  method: "POST",
+                  headers: { ...headers, "content-type": "application/json" },
+                  body: JSON.stringify(post),
+              }),
         redirect: "error",
         signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
@@ -97,20 +106,21 @@ export async function readAnthropic(
     fetch: Fetch,
     signal: AbortSignal,
 ): Promise<ProviderUsage | undefined> {
-    const token = tokenOf(await resolveAuth("anthropic", signal));
+    const token = await subscriptionToken(resolveAuth, signal);
 
-    // Usage limits belong to a subscription: an API key has none.
-    if (token === undefined || !token.startsWith("sk-ant-oat")) {
+    if (token === undefined) {
         return undefined;
     }
 
-    const headers = {
-        authorization: `Bearer ${token}`,
-        "anthropic-beta": "oauth-2025-04-20",
-        "user-agent": CLAUDE_CLI_UA,
-    };
+    const headers = anthropicHeaders(token);
     const [body, plan] = await Promise.all([
-        getJson(fetch, "https://api.anthropic.com/api/oauth/usage?skip_spend=1", headers, signal),
+        // `cedar_ember=1` adds the limit-reset grants, as Claude Code's `/limit-reset` asks.
+        getJson(
+            fetch,
+            "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1",
+            headers,
+            signal,
+        ),
         // The plan only decorates the name: a failing profile read must not fail the usage row.
         getJson(fetch, "https://api.anthropic.com/api/oauth/profile", headers, signal).then(
             anthropicPlan,
@@ -129,7 +139,107 @@ export async function readAnthropic(
         id: "anthropic",
         name: plan === undefined ? "Anthropic" : `Anthropic (${plan})`,
         buckets,
+        resets: resetGrants(body["cedar_ember"]),
     };
+}
+
+function anthropicHeaders(token: string): Record<string, string> {
+    return {
+        authorization: `Bearer ${token}`,
+        "anthropic-beta": "oauth-2025-04-20",
+        "user-agent": CLAUDE_CLI_UA,
+    };
+}
+
+async function subscriptionToken(
+    resolveAuth: ResolveModelAuth,
+    signal: AbortSignal,
+): Promise<string | undefined> {
+    const token = tokenOf(await resolveAuth("anthropic", signal));
+
+    // Usage limits belong to a subscription: an API key has none.
+    return token?.startsWith("sk-ant-oat") === true ? token : undefined;
+}
+
+/** The `cedar_ember` block's grants; a malformed one is dropped, a missing block is no grants. */
+export function resetGrants(value: unknown): ResetGrant[] {
+    const grants = recordOf(value)?.["grants"];
+
+    return (Array.isArray(grants) ? grants : []).flatMap((each): ResetGrant[] => {
+        const grant = recordOf(each);
+        const id = grant?.["id"];
+        const label = grant?.["label"];
+        const left = grant?.["resets_left"];
+        const total = grant?.["resets_total"];
+        const reason = grant?.["unavailable_reason"];
+
+        if (
+            typeof id !== "string" ||
+            typeof label !== "string" ||
+            typeof left !== "number" ||
+            typeof total !== "number"
+        ) {
+            return [];
+        }
+
+        return [
+            {
+                id,
+                label,
+                left,
+                total,
+                endsAt: toMs(grant?.["ends_at"]),
+                usable: grant?.["usable_now"] === true && grant["paused"] !== true,
+                reason: typeof reason === "string" ? reason : null,
+            },
+        ];
+    });
+}
+
+/**
+ * Spends one reset of a grant, as Claude Code's `/limit-reset` does. Irreversible: the request id
+ * lets the server drop a repeat of this same request, never a second click.
+ */
+export async function spendAnthropicReset(
+    resolveAuth: ResolveModelAuth,
+    fetch: Fetch,
+    signal: AbortSignal,
+    grantId: string,
+): Promise<void> {
+    const token = await subscriptionToken(resolveAuth, signal);
+
+    if (token === undefined) {
+        throw new Error("Anthropic is not signed in with a subscription");
+    }
+
+    const headers = anthropicHeaders(token);
+    const profile = await getJson(
+        fetch,
+        "https://api.anthropic.com/api/oauth/profile",
+        headers,
+        signal,
+    );
+    const org = recordOf(profile["organization"])?.["uuid"];
+
+    if (typeof org !== "string" || !/^[0-9a-f-]{36}$/i.test(org)) {
+        throw new Error("The Anthropic profile has no organization");
+    }
+
+    const answer = await getJson(
+        fetch,
+        `https://api.anthropic.com/api/organizations/${org}/reset_rate_limits`,
+        headers,
+        signal,
+        { program: "cedar_ember", grant_id: grantId, request_id: randomUUID() },
+    );
+    const result = answer["result"];
+    const reason = answer["reason"];
+
+    if (result !== "reset") {
+        throw new Error(
+            `Not reset: ${typeof result === "string" ? result : "no answer"}${typeof reason === "string" ? ` (${reason})` : ""}`,
+        );
+    }
 }
 
 /** `claude_max` + `default_claude_max_5x` → `Max 5x`; `claude_pro` → `Pro`. */

@@ -15,7 +15,15 @@ import { Loading } from "@/ui/loading.tsx";
 import { PANE } from "@/ui/pane.tsx";
 
 import { messageOf } from "../../shared/guards.ts";
-import { providers, readerFor, SETTINGS_CHANGED, type Bucket, type UsageResult } from "./refs.ts";
+import {
+    providers,
+    readerFor,
+    SETTINGS_CHANGED,
+    type Bucket,
+    type ResetGrant,
+    type UsageResult,
+} from "./refs.ts";
+import { ResetsDialog } from "./web/resets-dialog.tsx";
 
 const REFRESH_MS = 5 * 60_000;
 const WARN_ABOVE = 70;
@@ -137,14 +145,33 @@ function Row({ bucket, now }: { bucket: Bucket; now: number }) {
     );
 }
 
+/** How many resets are left; a line that opens the list, inert when there are none. */
+function ResetsLine({ grants, onOpen }: { grants: ResetGrant[]; onOpen: () => void }) {
+    const left = grants.reduce((sum, each) => sum + each.left, 0);
+
+    return (
+        // A link's look in the accent: a ghost button reads as a label among the meters.
+        <button
+            type="button"
+            disabled={left === 0}
+            className="text-accent decoration-accent/40 hover:decoration-accent focus-visible:ring-accent disabled:text-faint mt-1 underline underline-offset-2 outline-none focus-visible:ring-2 disabled:no-underline"
+            onClick={onOpen}
+        >
+            Limit resets: {left}
+        </button>
+    );
+}
+
 function Panel({
     reader,
     result,
     onRefresh,
+    onResets,
 }: {
     reader: string | null;
     result: { data: UsageResult | null; loading: boolean; failure: string | null };
     onRefresh: () => void;
+    onResets: (provider: string) => void;
 }) {
     return (
         <PopoverContent
@@ -197,6 +224,14 @@ function Panel({
                                     now={result.data?.at ?? 0}
                                 />
                             ))}
+                            {provider.resets === undefined ? null : (
+                                <ResetsLine
+                                    grants={provider.resets}
+                                    onOpen={() => {
+                                        onResets(provider.id);
+                                    }}
+                                />
+                            )}
                         </section>
                     ))}
                     {result.data === null && result.failure === null ? <Loading /> : null}
@@ -209,6 +244,8 @@ function Panel({
 function UsageLimits({ session }: StatusProps) {
     const usage = useUsage();
     const [open, setOpen] = useState(false);
+    // The provider whose resets are listed; the dialog lives outside the popover, which closes.
+    const [resetsOf, setResetsOf] = useState<string | null>(null);
     const reader = readerFor(session?.model ?? null);
 
     if (session === null) {
@@ -223,50 +260,66 @@ function UsageLimits({ session }: StatusProps) {
             : `${provider?.name ?? ""}: ${String(Math.round(bucket.pct))}% used (${bucket.label}). ${until(bucket.resetsAt, usage.data?.at ?? 0)}`;
 
     return (
-        <Popover
-            open={open}
-            onOpenChange={(next) => {
-                // Opening asks the provider again, and only opening: a phone that closes a popup has spent nothing.
-                if (next) {
-                    usage.refresh();
-                }
+        <>
+            <Popover
+                open={open}
+                onOpenChange={(next) => {
+                    // Opening asks the provider again, and only opening: a phone that closes a popup has spent nothing.
+                    if (next) {
+                        usage.refresh();
+                    }
 
-                setOpen(next);
-            }}
-        >
-            <Hint label={title}>
-                <PopoverTrigger asChild>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={title}
-                        className="text-faint hover:bg-sunken aria-expanded:bg-sunken shrink-0 px-1.5 py-0.5 font-mono"
-                    >
-                        {bucket === undefined ? (
-                            <Gauge className="size-3.5" />
-                        ) : (
-                            <>
-                                <span>{SHORT[bucket.label] ?? bucket.label}</span>
-                                <Progress
-                                    value={fillOf(bucket.pct)}
-                                    tone={toneOf(bucket.pct)}
-                                    className="w-9"
-                                    aria-label={bucket.label}
-                                />
-                                {String(Math.round(bucket.pct))}%
-                            </>
-                        )}
-                    </Button>
-                </PopoverTrigger>
-            </Hint>
-            <Panel
-                reader={reader}
-                result={usage}
-                onRefresh={() => {
-                    usage.refresh();
+                    setOpen(next);
                 }}
+            >
+                <Hint label={title}>
+                    <PopoverTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={title}
+                            className="text-faint hover:bg-sunken aria-expanded:bg-sunken shrink-0 px-1.5 py-0.5 font-mono"
+                        >
+                            {bucket === undefined ? (
+                                <Gauge className="size-3.5" />
+                            ) : (
+                                <>
+                                    <span>{SHORT[bucket.label] ?? bucket.label}</span>
+                                    <Progress
+                                        value={fillOf(bucket.pct)}
+                                        tone={toneOf(bucket.pct)}
+                                        className="w-9"
+                                        aria-label={bucket.label}
+                                    />
+                                    {String(Math.round(bucket.pct))}%
+                                </>
+                            )}
+                        </Button>
+                    </PopoverTrigger>
+                </Hint>
+                <Panel
+                    reader={reader}
+                    result={usage}
+                    onRefresh={() => {
+                        usage.refresh();
+                    }}
+                    onResets={(id) => {
+                        setOpen(false);
+                        setResetsOf(id);
+                    }}
+                />
+            </Popover>
+            <ResetsDialog
+                grants={usage.data?.providers.find((each) => each.id === resetsOf)?.resets ?? []}
+                open={resetsOf !== null}
+                onOpenChange={(next) => {
+                    if (!next) {
+                        setResetsOf(null);
+                    }
+                }}
+                onSpent={usage.refresh}
             />
-        </Popover>
+        </>
     );
 }
 

@@ -10,6 +10,9 @@ popover.
   the new provider's window. For `kiro-acp` models it shows the credits bucket, labelled `Cred.`.
 - A click opens a popover above the button with every provider's windows and reset times. The
   current provider is highlighted.
+- **Limit resets (Anthropic).** Under Anthropic's windows, `Limit resets: N` counts the resets left.
+  It opens a list of the grants, unused first and spent ones below; `Use` asks again, then spends
+  one. With none left, the line shows `0` and does nothing.
 - **Which providers.** The row in the Extensions dialog expands (`details.tsx`) to one switch per
   provider. A hidden provider is not asked at all and is not in the popover; if it is the current
   one, the status bar shows only the gauge icon. Changes apply at once.
@@ -27,6 +30,9 @@ all providers.
   server's provider requests, never returned to the browser.
 - Anthropic's plan (`Anthropic (Max 5x)`) comes from a second request, `/api/oauth/profile`. When it
   fails, the row is named `Anthropic` and the windows still show.
+- Limit resets are Claude Code's `/limit-reset` program (`cedar_ember`): the grants come with the
+  usage read (`?cedar_ember=1`), and a spend is `POST /api/organizations/<org>/reset_rate_limits`
+  with the organization from `/api/oauth/profile`. A spend cannot be undone.
 - Pi's OpenAI token is refused by the ChatGPT usage endpoint (HTTP 401), so Codex reads the Codex
   CLI's own sign-in from `$CODEX_HOME/auth.json` (`~/.codex/auth.json`). Without it Codex is absent.
 - Kiro's plan credits are not on the ACP wire, so `readKiro` parses

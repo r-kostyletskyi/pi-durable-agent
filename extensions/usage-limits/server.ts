@@ -5,9 +5,9 @@
 import { defineExtension } from "@earendil-works/pi-durable";
 
 import { type Action, ActionError, type Host } from "../../server/sdk.ts";
-import { PROVIDERS, type UsageResult } from "./refs.ts";
+import { GRANT_ID, PROVIDERS, type UsageResult } from "./refs.ts";
 import { createKeeper } from "./server/keeper.ts";
-import { collect } from "./server/readers.ts";
+import { collect, spendAnthropicReset } from "./server/readers.ts";
 import { readSettings, writeSettings } from "./server/settings.ts";
 
 /** Slightly under the browser's five-minute timer, so each tick reads again. */
@@ -99,6 +99,33 @@ export const actions = (host: Host): Record<string, Action> => {
             queue = change.catch(() => undefined);
 
             return change;
+        },
+        spendReset: async ({ args }) => {
+            if (
+                typeof args !== "object" ||
+                args === null ||
+                !("id" in args) ||
+                typeof args.id !== "string" ||
+                !GRANT_ID.test(args.id)
+            ) {
+                throw new ActionError("args must be { id: a reset grant id }");
+            }
+
+            try {
+                await spendAnthropicReset(
+                    host.resolveModelAuth,
+                    globalThis.fetch,
+                    AbortSignal.timeout(30_000),
+                    args.id,
+                );
+            } finally {
+                // Spent or not, the limits and the grants on screen may have changed: read again.
+                cache = undefined;
+                inflight = undefined;
+                generation += 1;
+            }
+
+            return null;
         },
         providers: async ({ args }) => {
             if (

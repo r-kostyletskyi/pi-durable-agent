@@ -5,11 +5,21 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { Action, Host, ResolveModelAuth } from "../../server/sdk.ts";
+import { isRecord } from "../../shared/guards.ts";
 import { testHost } from "../../test/fixtures/host.ts";
 import { providers as providersRef, readerFor, type ProviderUsage } from "./refs.ts";
 import { actions } from "./server.ts";
 import { createKeeper } from "./server/keeper.ts";
-import { anthropicPlan, collect, readCodex, readKiro, toMs, type Fetch } from "./server/readers.ts";
+import {
+    anthropicPlan,
+    collect,
+    readCodex,
+    resetGrants,
+    spendAnthropicReset,
+    readKiro,
+    toMs,
+    type Fetch,
+} from "./server/readers.ts";
 import { readSettings } from "./server/settings.ts";
 
 const signal = new AbortController().signal;
@@ -106,6 +116,8 @@ void test("collect reads Anthropic and OpenCode Go, marks the session window, sk
         ],
     );
     assert.equal(result[0]?.name, "Anthropic (Max 5x)");
+    assert.deepEqual(result[0]?.resets, []);
+    assert.ok(seen.some((url) => url.includes("oauth/usage?cedar_ember=1")));
 
     seen.length = 0;
     const apiKey = await collect(auth({ anthropic: "sk-ant-api-x" }), fetch, signal, {
@@ -143,6 +155,107 @@ void test("anthropicPlan names the plan and drops what it cannot read", () => {
     );
     assert.equal(org({ organization_type: null }), undefined);
     assert.equal(org(undefined), undefined);
+});
+
+void test("resetGrants reads the grants and drops a malformed one", () => {
+    assert.deepEqual(
+        resetGrants({
+            grants: [
+                {
+                    id: "full-reset-2611",
+                    label: "One full limit reset",
+                    resets_total: 1,
+                    resets_left: 0,
+                    ends_at: "2026-12-10T22:00:00+00:00",
+                    usable_now: true,
+                    paused: false,
+                    unavailable_reason: null,
+                },
+                {
+                    id: "paused",
+                    label: "Paused",
+                    resets_total: 2,
+                    resets_left: 2,
+                    usable_now: true,
+                    paused: true,
+                    unavailable_reason: "cooldown",
+                },
+                { id: "broken" },
+            ],
+        }),
+        [
+            {
+                id: "full-reset-2611",
+                label: "One full limit reset",
+                left: 0,
+                total: 1,
+                endsAt: Date.UTC(2026, 11, 10, 22),
+                usable: true,
+                reason: null,
+            },
+            {
+                id: "paused",
+                label: "Paused",
+                left: 2,
+                total: 2,
+                endsAt: null,
+                usable: false,
+                reason: "cooldown",
+            },
+        ],
+    );
+    assert.deepEqual(resetGrants(null), []);
+});
+
+void test("spendAnthropicReset claims the grant for the profile's organization", async () => {
+    const org = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
+    const posts: { url: string; body: unknown }[] = [];
+    let answer: unknown = { result: "reset", resets_left: 0 };
+    const fetch: Fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (init?.method === "POST") {
+            posts.push({ url, body: typeof init.body === "string" ? JSON.parse(init.body) : null });
+
+            return Promise.resolve(json(answer));
+        }
+
+        return Promise.resolve(json({ organization: { uuid: org } }));
+    };
+    const spend = () =>
+        spendAnthropicReset(auth({ anthropic: "sk-ant-oat-x" }), fetch, signal, "full-reset-2611");
+
+    await spend();
+    assert.equal(
+        posts[0]?.url,
+        `https://api.anthropic.com/api/organizations/${org}/reset_rate_limits`,
+    );
+    const body = posts[0]?.body;
+
+    assert.ok(isRecord(body));
+    assert.equal(body["program"], "cedar_ember");
+    assert.equal(body["grant_id"], "full-reset-2611");
+    assert.match(String(body["request_id"]), /^[\w-]{1,64}$/);
+
+    answer = { result: "already_used" };
+    await assert.rejects(spend(), /Not reset: already_used/);
+    await assert.rejects(
+        spendAnthropicReset(auth({ anthropic: "sk-ant-api-x" }), fetch, signal, "x"),
+        /not signed in with a subscription/,
+    );
+});
+
+void test("spendReset refuses an id that is not a grant id", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "usage-"));
+    const { spendReset } = actions(
+        testHost({ name: "usage-limits", dataDir: dir, resolveModelAuth: auth({}) }),
+    );
+
+    assert.ok(spendReset);
+    await assert.rejects(
+        Promise.resolve(spendReset({ args: { id: "../x" }, session: null })),
+        /args must be/,
+    );
 });
 
 const noKiro = () => Promise.resolve(undefined);
