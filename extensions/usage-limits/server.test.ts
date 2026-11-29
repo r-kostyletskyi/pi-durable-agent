@@ -9,7 +9,7 @@ import { testHost } from "../../test/fixtures/host.ts";
 import { providers as providersRef, readerFor, type ProviderUsage } from "./refs.ts";
 import { actions } from "./server.ts";
 import { createKeeper } from "./server/keeper.ts";
-import { collect, readCodex, readKiro, toMs, type Fetch } from "./server/readers.ts";
+import { anthropicPlan, collect, readCodex, readKiro, toMs, type Fetch } from "./server/readers.ts";
 import { readSettings } from "./server/settings.ts";
 
 const signal = new AbortController().signal;
@@ -51,6 +51,17 @@ void test("collect reads Anthropic and OpenCode Go, marks the session window, sk
 
         seen.push(url);
         assert.equal(init?.redirect, "error");
+
+        if (url.includes("oauth/profile")) {
+            return Promise.resolve(
+                json({
+                    organization: {
+                        organization_type: "claude_max",
+                        rate_limit_tier: "default_claude_max_5x",
+                    },
+                }),
+            );
+        }
 
         return Promise.resolve(
             url.includes("anthropic")
@@ -94,6 +105,7 @@ void test("collect reads Anthropic and OpenCode Go, marks the session window, sk
             ],
         ],
     );
+    assert.equal(result[0]?.name, "Anthropic (Max 5x)");
 
     seen.length = 0;
     const apiKey = await collect(auth({ anthropic: "sk-ant-api-x" }), fetch, signal, {
@@ -116,6 +128,21 @@ void test("a failing provider becomes an error row without leaking the token", a
     assert.deepEqual(result, [
         { id: "anthropic", name: "Anthropic", buckets: [], error: "HTTP 500" },
     ]);
+});
+
+void test("anthropicPlan names the plan and drops what it cannot read", () => {
+    const org = (organization: unknown) => anthropicPlan({ organization });
+
+    assert.equal(
+        org({ organization_type: "claude_max", rate_limit_tier: "default_claude_max_20x" }),
+        "Max 20x",
+    );
+    assert.equal(
+        org({ organization_type: "claude_pro", rate_limit_tier: "default_claude_ai" }),
+        "Pro",
+    );
+    assert.equal(org({ organization_type: null }), undefined);
+    assert.equal(org(undefined), undefined);
 });
 
 const noKiro = () => Promise.resolve(undefined);

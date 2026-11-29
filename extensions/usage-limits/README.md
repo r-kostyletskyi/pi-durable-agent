@@ -25,6 +25,8 @@ all providers.
   error row, never a crash.
 - Anthropic and OpenCode Go tokens come from `host.resolveModelAuth` and are used only in the
   server's provider requests, never returned to the browser.
+- Anthropic's plan (`Anthropic (Max 5x)`) comes from a second request, `/api/oauth/profile`. When it
+  fails, the row is named `Anthropic` and the windows still show.
 - Pi's OpenAI token is refused by the ChatGPT usage endpoint (HTTP 401), so Codex reads the Codex
   CLI's own sign-in from `$CODEX_HOME/auth.json` (`~/.codex/auth.json`). Without it Codex is absent.
 - Kiro's plan credits are not on the ACP wire, so `readKiro` parses

@@ -104,16 +104,19 @@ export async function readAnthropic(
         return undefined;
     }
 
-    const body = await getJson(
-        fetch,
-        "https://api.anthropic.com/api/oauth/usage?skip_spend=1",
-        {
-            authorization: `Bearer ${token}`,
-            "anthropic-beta": "oauth-2025-04-20",
-            "user-agent": CLAUDE_CLI_UA,
-        },
-        signal,
-    );
+    const headers = {
+        authorization: `Bearer ${token}`,
+        "anthropic-beta": "oauth-2025-04-20",
+        "user-agent": CLAUDE_CLI_UA,
+    };
+    const [body, plan] = await Promise.all([
+        getJson(fetch, "https://api.anthropic.com/api/oauth/usage?skip_spend=1", headers, signal),
+        // The plan only decorates the name: a failing profile read must not fail the usage row.
+        getJson(fetch, "https://api.anthropic.com/api/oauth/profile", headers, signal).then(
+            anthropicPlan,
+            () => undefined,
+        ),
+    ]);
     const buckets: Bucket[] = [];
 
     for (const [id, label] of ANTHROPIC_WINDOWS) {
@@ -122,7 +125,27 @@ export async function readAnthropic(
         add(buckets, label, id === "five_hour", window?.["utilization"], window?.["resets_at"]);
     }
 
-    return { id: "anthropic", name: "Anthropic", buckets };
+    return {
+        id: "anthropic",
+        name: plan === undefined ? "Anthropic" : `Anthropic (${plan})`,
+        buckets,
+    };
+}
+
+/** `claude_max` + `default_claude_max_5x` → `Max 5x`; `claude_pro` → `Pro`. */
+export function anthropicPlan(profile: Record<string, unknown>): string | undefined {
+    const org = recordOf(profile["organization"]);
+    const type = org?.["organization_type"];
+    const tier = org?.["rate_limit_tier"];
+    const kind = typeof type === "string" ? /^claude_([a-z]+)$/.exec(type)?.[1] : undefined;
+
+    if (kind === undefined) {
+        return undefined;
+    }
+
+    const multiplier = typeof tier === "string" ? /_(\d+x)$/.exec(tier)?.[1] : undefined;
+
+    return `${kind[0]?.toUpperCase() ?? ""}${kind.slice(1)}${multiplier === undefined ? "" : ` ${multiplier}`}`;
 }
 
 const OPENCODE_WINDOWS: Record<string, [string, boolean]> = {
