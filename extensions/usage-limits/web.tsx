@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Progress } from "@/components/ui/progress.tsx";
 import { ScrollArea } from "@/components/ui/scroll-area.tsx";
 import { Hint } from "@/components/ui/tooltip.tsx";
+import { cn } from "@/lib/utils";
 import { callAction } from "@/sdk/actions.ts";
 import type { StatusProps, WebExtension } from "@/sdk/types.ts";
 import { Loading } from "@/ui/loading.tsx";
@@ -181,7 +182,11 @@ function Panel({
                     {result.data?.providers.map((provider) => (
                         <section
                             key={provider.id}
-                            className={`${PANE} mb-3 p-2 last:mb-0 ${provider.id === reader ? "bg-raised" : ""}`}
+                            className={cn(
+                                PANE,
+                                "mb-3 p-2 last:mb-0",
+                                provider.id === reader && "border-accent",
+                            )}
                         >
                             <h4 className="text-ink mb-1.5 font-medium">{provider.name}</h4>
                             {provider.error === undefined ? null : <Alert>{provider.error}</Alert>}
