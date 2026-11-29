@@ -12,7 +12,7 @@ import type { HeaderItemProps } from "@/sdk/types.ts";
 import { CommandKeys } from "@/ui/command-keys.tsx";
 
 import { messageOf } from "../../../shared/guards.ts";
-import { HISTORY_PAGE, push, stats, WORKING, type GitStats } from "../refs.ts";
+import { HISTORY_PAGE, pull, push, stats, WORKING, type GitStats } from "../refs.ts";
 
 // The server watches the working tree and bumps `session.revision` on a change (the effect below re-reads on that), so
 // this slow poll is only the heartbeat that keeps the server watching, and a hidden tab, which a phone keeps for
@@ -24,7 +24,7 @@ function GitBadge({ session, openPage }: HeaderItemProps) {
     const busy = session?.busy ?? false;
     const [data, setData] = useState<{ id: number; stats: GitStats } | null>(null);
     const [issue, setIssue] = useState<string | null>(null);
-    const [pushing, setPushing] = useState(false);
+    const [syncing, setSyncing] = useState(false);
     const [refresh, setRefresh] = useState(0);
     const [confirm, setConfirm] = useState(false);
 
@@ -83,7 +83,17 @@ function GitBadge({ session, openPage }: HeaderItemProps) {
     const value = data.stats;
     // `?? null` keeps a stats object one live edit older than this file from reading `undefined.ahead`.
     const worktree = value.worktree ?? null;
-    const canPush = value.upstream !== null && value.ahead > 0 && value.behind === 0;
+    // Push while there is something to push, else Pull while there is something to pull, else no button.
+    const sync =
+        value.upstream === null
+            ? null
+            : value.ahead > 0
+              ? "push"
+              : value.behind > 0
+                ? "pull"
+                : null;
+    const canSync = sync === "pull" || value.behind === 0;
+    const syncLabel = sync === "pull" ? "Pull commits" : "Push commits";
     const compare: { ahead: number; behind: number } | null =
         worktree ?? (value.upstream === null ? null : value);
     const changesLabel = `${String(value.added)} added, ${String(value.deleted)} deleted lines`;
@@ -95,22 +105,22 @@ function GitBadge({ session, openPage }: HeaderItemProps) {
         worktree === null
             ? remoteLabel
             : `${String(worktree.ahead)} own, ${String(worktree.behind)} missing commits vs the main checkout's ${worktree.base} (local refs, no fetch)`;
-    const description = `${changesLabel} (staged, unstaged and untracked; binary files excluded). ${commitsLabel}.${worktree !== null && value.upstream !== null ? ` Push uses ${remoteLabel}.` : ""}`;
+    const description = `${changesLabel} (staged, unstaged and untracked; binary files excluded). ${commitsLabel}.${worktree !== null && value.upstream !== null ? ` Push and pull use ${remoteLabel}.` : ""}`;
 
-    async function doPush() {
-        if (id === null) {
+    async function doSync() {
+        if (id === null || sync === null) {
             return;
         }
         setConfirm(false);
-        setPushing(true);
+        setSyncing(true);
         setIssue(null);
         try {
-            const found = await callAction(push, undefined, id);
+            const found = await callAction(sync === "pull" ? pull : push, undefined, id);
             setData(found === null ? null : { id, stats: found });
         } catch (error) {
             setIssue(messageOf(error));
         } finally {
-            setPushing(false);
+            setSyncing(false);
             setRefresh((previous) => previous + 1);
         }
     }
@@ -127,7 +137,7 @@ function GitBadge({ session, openPage }: HeaderItemProps) {
                 }
 
                 // `aria-disabled` keeps the hint a disabled button could never show, so the guard is here.
-                if (!canPush || pushing) {
+                if (sync === null || !canSync || syncing) {
                     return;
                 }
 
@@ -171,42 +181,50 @@ function GitBadge({ session, openPage }: HeaderItemProps) {
                         </span>
                     </Button>
                 </Hint>
-                <Hint
-                    label={
-                        canPush
-                            ? "Push commits"
-                            : "Push needs an upstream, unpushed commits and no incoming commits"
-                    }
-                >
-                    <PopoverTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label="Push commits"
-                            aria-disabled={!canPush || pushing}
-                            className="border-edge text-accent hover:text-accent -mr-1 h-5 gap-1 border px-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-                        >
-                            {pushing ? (
-                                <LoaderCircle className="size-3 animate-spin" />
-                            ) : (
-                                <ArrowUp className="size-3" />
-                            )}
-                            <span className="hidden sm:inline">Push</span>
-                        </Button>
-                    </PopoverTrigger>
-                </Hint>
+                {sync === null ? null : (
+                    <Hint
+                        label={
+                            canSync
+                                ? syncLabel
+                                : "Push needs no incoming commits: pull or rebase in Git first"
+                        }
+                    >
+                        <PopoverTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={syncLabel}
+                                aria-disabled={!canSync || syncing}
+                                className="border-edge text-accent hover:text-accent -mr-1 h-5 gap-1 border px-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+                            >
+                                {syncing ? (
+                                    <LoaderCircle className="size-3 animate-spin" />
+                                ) : sync === "pull" ? (
+                                    <ArrowDown className="size-3" />
+                                ) : (
+                                    <ArrowUp className="size-3" />
+                                )}
+                                <span className="hidden sm:inline">
+                                    {sync === "pull" ? "Pull" : "Push"}
+                                </span>
+                            </Button>
+                        </PopoverTrigger>
+                    </Hint>
+                )}
             </Badge>
             <PopoverContent
                 side="bottom"
                 align="end"
-                aria-label="Git push"
+                aria-label={sync === "pull" ? "Git pull" : "Git push"}
                 size="panel"
                 className="text-interface"
             >
                 <div className="flex items-start justify-between gap-2">
                     {issue === null ? (
                         <p className="text-ink">
-                            {`Push ${String(value.ahead)} commit(s) to ${value.upstream ?? "upstream"}?`}
+                            {sync === "pull"
+                                ? `Pull ${value.upstream ?? "upstream"} (fast-forward only)? ${String(value.behind)} incoming commit(s) as of the last fetch.`
+                                : `Push ${String(value.ahead)} commit(s) to ${value.upstream ?? "upstream"}?`}
                         </p>
                     ) : (
                         <Alert>{issue}</Alert>
@@ -229,10 +247,10 @@ function GitBadge({ session, openPage }: HeaderItemProps) {
                         size="sm"
                         className="mt-3 font-normal"
                         onClick={() => {
-                            void doPush();
+                            void doSync();
                         }}
                     >
-                        Push commits
+                        {syncLabel}
                     </Button>
                 ) : null}
             </PopoverContent>

@@ -1,7 +1,7 @@
 # Git history & review
 
 A **Git history** page in place of the conversation, with a header badge for uncommitted changes and
-Push, and an embedded Plannotator review of a commit or the working tree. It runs in the selected session's working folder, never a browser-supplied path.
+Push, a fast-forward Pull, and an embedded Plannotator review of a commit or the working tree. It runs in the selected session's working folder, never a browser-supplied path.
 
 ## Usage
 
@@ -65,7 +65,7 @@ opening disabled, and its UI fills the page body at `<sha>/review` (or `working/
   Leaving the history page (close button, browser Back, opening another session) asks the server to
   cancel an active review, including one still starting; a failed cancel is not shown.
 
-### Header badge and push
+### Header badge, push and pull
 
 A rounded `+added −deleted ↑ahead ↓behind` badge in the
 [header slot](../../docs/extensions.md#header-items). It opens the page at uncommitted changes
@@ -75,17 +75,23 @@ A rounded `+added −deleted ↑ahead ↓behind` badge in the
   non-ignored files. A replaced line is one deletion and one addition. Binary files add no counts.
 - An initial branch without commits works. Outside a working-tree repository the badge draws nothing.
 - In an ordinary checkout, commit counts compare with the configured upstream as of the **last
-  fetch**; nothing fetches or pulls automatically. Without an upstream the counters show `?` and Push
-  is disabled.
+  fetch**; nothing fetches or pulls automatically. Without an upstream the counters show `?` and no
+  Push or Pull button is shown.
 - In a **linked worktree**, the arrows compare HEAD with the branch the main checkout has checked out
   **now**: ↑ commits here that branch lacks, ↓ commits of that branch missing here. Both come from
   local refs. A main checkout on a detached or unborn HEAD, or a bare one, offers no base, so the badge
-  keeps the upstream arrows. The badge's title names the branch it compares with. Push is unaffected.
+  keeps the upstream arrows. The badge's title names the branch it compares with. Push and Pull are unaffected.
 - **Push** asks for confirmation, rechecks the branch on the server and sends only HEAD to that
   branch's configured upstream. No force, tag following or recursive submodule pushes, no automatic
   commit, upstream creation or pull/rebase. A behind or diverged branch must be reconciled in Git
   first. 60-second timeout, terminal credential prompts disabled (configure credentials beforehand).
   Failures show in the header popover and can be dismissed.
+- The button is **Push** while there are unpushed commits (disabled while also behind), **Pull** while
+  there are none to push but incoming ones, and hidden when the branch is level with its upstream.
+- **Pull** asks for confirmation, rechecks the branch on the server and runs
+  `git pull --ff-only --no-rebase --no-recurse-submodules`: it fetches the upstream and only
+  fast-forwards, never a merge commit or rebase. Git refuses when uncommitted changes would be
+  overwritten. Same timeout and credential rules as Push.
 
 ### Keys
 
@@ -123,7 +129,7 @@ its optional AI/provider actions are separate from merely opening a review.
   once-a-minute call renews it. While any lease is held, the server reads each leased folder every
   3 s and, when the numbers differ, calls `host.notifySessionChanged` for that folder's sessions, so
   the badge re-reads through `session.revision`. With no lease there is no Git work, and a reload
-  stops the poller. Counts also refresh after agent activity and after a push.
+  stops the poller. Counts also refresh after agent activity and after a push or pull.
 - **A commit opens without waiting.** A commit cannot change, so it is cached in layers; only the
   working tree is read every time.
 
