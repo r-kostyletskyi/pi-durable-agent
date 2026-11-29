@@ -1,9 +1,14 @@
 # Anthropic subscription
 
 Adds the Claude Code billing system block to native Anthropic OAuth payloads, following Pi Pocket's
-`anthropic-subscription` feature and the billing recipe in `@gotgenes/pi-anthropic-auth` (MIT, see
+`anthropic-subscription` feature and the billing recipe in
+[`@gotgenes/pi-anthropic-auth`](https://github.com/gotgenes/pi-anthropic-auth) (MIT, see
 `LICENSE.pi-anthropic-auth`). API-key payloads and other providers are left unchanged. Existing
 billing blocks are not duplicated; messages, tools and cache controls stay intact.
+
+This is our own smaller reading of how that package fakes the billing identity, not a port of it:
+its source and `CHANGELOG.md` are where a version bump or a new recipe comes from. What we take and
+what we leave out is listed under [Behavior](#behavior) and [Limits](#limits).
 
 ## Usage
 
