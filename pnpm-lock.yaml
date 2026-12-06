@@ -266,8 +266,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
       transcribe-cpp:
-        specifier: 0.4.1
-        version: 0.4.1
+        specifier: 0.5.2
+        version: 0.5.2
 
   extensions/files:
     dependencies:
@@ -2505,30 +2505,30 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@transcribe-cpp/darwin-arm64-metal@0.4.1':
-    resolution: {integrity: sha512-Sg8obJiDeBxSWQvFcHxlVJoY5X+BzMFMNH+5LU5oVfj8iHJ0dj0uVlBUrNIN6D2xCBksoLVOEMCbasqUXv/DLw==}
+  '@transcribe-cpp/darwin-arm64-metal@0.5.2':
+    resolution: {integrity: sha512-4ekoEt3V1Z5FkluAMETT3ZTOBrVX8cNYlWlXCi0LRIlcyZXYDngmwJ3xVt02O7ZF09r6Ox16TShHq8S9k2lU5w==}
     cpu: [arm64]
     os: [darwin]
 
-  '@transcribe-cpp/darwin-x64-cpu@0.4.1':
-    resolution: {integrity: sha512-lRP/Mr8msBMUHXkLPtGZoVhNXgxdTV3tzEmpLki0VeBP3LraPC73m9PjfhzoYNEwXEnpqdLwNaTnuCHOwJRugw==}
+  '@transcribe-cpp/darwin-x64-cpu@0.5.2':
+    resolution: {integrity: sha512-DU5cOvwdwB0zgFzrAFVjeGpCcWP3RX014Kwkp9AplWkAVy5U5MztZ2yu/w3a7Sg0zUSYe+YT9+QlDXR32N4JGw==}
     cpu: [x64]
     os: [darwin]
 
-  '@transcribe-cpp/linux-arm64-cpu-vulkan@0.4.1':
-    resolution: {integrity: sha512-b010Fhfnqe4jGJLMhvx6LucvysxK638qY2eww1oaaErzkAKutdN0uRx84vsfXVxVr3lKlzdL5vq6Zv/QfAArTA==}
+  '@transcribe-cpp/linux-arm64-cpu-vulkan@0.5.2':
+    resolution: {integrity: sha512-BVPe/AmMBi0jYo2SUZVdFYkb3zZkoW+xJbU4UqMqJodBr37ppWVBOMeadcRjrO8KG43Tcubv05T1pPTRdaUuuw==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@transcribe-cpp/linux-x64-cpu-vulkan@0.4.1':
-    resolution: {integrity: sha512-AuiE8PSFbDndLJDpt8lilZIyg2syQSRBmZQWklx0rd9vF1M/Wfn4StKUXTGC4rouQOTJPy3ViioGLpyYr6unaw==}
+  '@transcribe-cpp/linux-x64-cpu-vulkan@0.5.2':
+    resolution: {integrity: sha512-2+fJ6guN69ebLN9rK7qUYEH3jltAqnAu+YDWx1E2MT6KlWDTNOO0mo4d7EtwBYg+Z8uB4WM+SEHD0EeJvWPOnQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@transcribe-cpp/win32-x64-cpu-vulkan@0.4.1':
-    resolution: {integrity: sha512-0W8yQ6SgmPKgVaLHVGkj5gr2uzMS9mAVHMCJKZCFdhvQxeQlUbrvN/8ooyYD7S5qmLsLNEHt0ecMMVgsoWUu9A==}
+  '@transcribe-cpp/win32-x64-cpu-vulkan@0.5.2':
+    resolution: {integrity: sha512-Vj8roAQevjvNsc7Tiqcyn53Ft8cjjcA5ZbfhRXx2V9zOAVggwWZqlEbxjNkUXEYGQjFRj3mRNoToACQ+HdZqzw==}
     cpu: [x64]
     os: [win32]
 
@@ -3807,8 +3807,8 @@ packages:
     resolution: {integrity: sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ==}
     engines: {node: ^20.0.0 || >=22.0.0}
 
-  transcribe-cpp@0.4.1:
-    resolution: {integrity: sha512-6+cemagaGsOC8X3XWPCn7Ek+jjwyH2/NdTyBcEH7FtFjC3Ciyih2Xx6/GSRirZolxmxENtbvfwu1WV5RzutgCw==}
+  transcribe-cpp@0.5.2:
+    resolution: {integrity: sha512-/rUvydeHsF821QuhZ2LrO3d2f9/Qkw3ueBDYp6EkOED1/7sZgegTA6yUA+WKyZWoGQe/0mg2Fz1Lut5x6qQSDg==}
     engines: {node: '>=22'}
 
   trim-lines@3.0.1:
@@ -5875,19 +5875,19 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.3.6(@types/node@26.6.5)(jiti@2.7.0)(yaml@2.9.0)
 
-  '@transcribe-cpp/darwin-arm64-metal@0.4.1':
+  '@transcribe-cpp/darwin-arm64-metal@0.5.2':
     optional: true
 
-  '@transcribe-cpp/darwin-x64-cpu@0.4.1':
+  '@transcribe-cpp/darwin-x64-cpu@0.5.2':
     optional: true
 
-  '@transcribe-cpp/linux-arm64-cpu-vulkan@0.4.1':
+  '@transcribe-cpp/linux-arm64-cpu-vulkan@0.5.2':
     optional: true
 
-  '@transcribe-cpp/linux-x64-cpu-vulkan@0.4.1':
+  '@transcribe-cpp/linux-x64-cpu-vulkan@0.5.2':
     optional: true
 
-  '@transcribe-cpp/win32-x64-cpu-vulkan@0.4.1':
+  '@transcribe-cpp/win32-x64-cpu-vulkan@0.5.2':
     optional: true
 
   '@types/debug@4.1.13':
@@ -7368,15 +7368,15 @@ snapshots:
 
   tinypool@2.2.0: {}
 
-  transcribe-cpp@0.4.1:
+  transcribe-cpp@0.5.2:
     dependencies:
       koffi: 3.3.4
     optionalDependencies:
-      '@transcribe-cpp/darwin-arm64-metal': 0.4.1
-      '@transcribe-cpp/darwin-x64-cpu': 0.4.1
-      '@transcribe-cpp/linux-arm64-cpu-vulkan': 0.4.1
-      '@transcribe-cpp/linux-x64-cpu-vulkan': 0.4.1
-      '@transcribe-cpp/win32-x64-cpu-vulkan': 0.4.1
+      '@transcribe-cpp/darwin-arm64-metal': 0.5.2
+      '@transcribe-cpp/darwin-x64-cpu': 0.5.2
+      '@transcribe-cpp/linux-arm64-cpu-vulkan': 0.5.2
+      '@transcribe-cpp/linux-x64-cpu-vulkan': 0.5.2
+      '@transcribe-cpp/win32-x64-cpu-vulkan': 0.5.2
 
   trim-lines@3.0.1: {}
 

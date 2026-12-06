@@ -3,7 +3,7 @@
     "private": true,
     "type": "module",
     "dependencies": {
-        "transcribe-cpp": "0.4.1"
+        "transcribe-cpp": "0.5.2"
     },
     "peerDependencies": {
         "@earendil-works/pi-durable": "1.5.0",
