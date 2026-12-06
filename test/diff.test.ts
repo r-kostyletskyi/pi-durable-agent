@@ -31,7 +31,7 @@ function parsed(diff: string) {
 void it("warms diff previews with Highlights and preserves the role theme and unsupported languages", async () => {
     const { file } = parsed(DIFF);
     file.name = "demo.ts";
-    const unsupported = { ...file, name: "demo.hjson" };
+    const unsupported = { ...file, name: "demo.bf" };
 
     await prepareDiffs([file, unsupported]);
 
@@ -48,7 +48,7 @@ void it("warms diff previews with Highlights and preserves the role theme and un
         source,
     );
     assert.ok(tokens.flat().some((token) => token.color?.includes("var(--role-code-keyword)")));
-    const plain = highlighter.codeToTokens(source, { lang: "hjson", theme: diffOptions.theme });
+    const plain = highlighter.codeToTokens(source, { lang: "brainfuck", theme: diffOptions.theme });
     assert.equal(
         plain.tokens
             .flat()

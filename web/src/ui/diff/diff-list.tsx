@@ -39,6 +39,8 @@ export function DiffList({
             className={cn("leading-diff", className)}
             options={{
                 ...diffOptions,
+                // Its find panel paints its own colours, outside the theme's roles; the browser's find stays.
+                searchOptions: { disableShortcuts: true },
                 ...options,
                 diffStyle: layout === "split" && room ? "split" : "unified",
             }}

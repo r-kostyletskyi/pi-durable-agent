@@ -175,7 +175,7 @@ its optional AI/provider actions are separate from merely opening a review.
   does block top-level navigation). Never embed an arbitrary website through this proxy.
 - The adapter is tested against Plannotator 0.28.27, not a stable embedding API. Recheck transports
   and resource URLs after a CLI upgrade.
-- Trees is pinned to `1.0.0-beta.6`. Its theming dependency declares an optional `@pierre/theme`
+- Trees is pinned to `1.1.1`. Its theming dependency declares an optional `@pierre/theme`
   v1 peer while the app has v2, so pnpm reports a peer warning. This integration uses explicit CSS
   variables, not that dependency's theme-loading helpers.
 - Mobile Chromium viewport testing is not a substitute for a physical iOS/Android keyboard,
