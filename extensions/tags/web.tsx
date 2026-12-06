@@ -1,5 +1,5 @@
 import { Check, ListFilter, Tag, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -98,8 +98,10 @@ function TagFilter({ setMatch }: SessionFilterProps) {
     const tags = state?.tags ?? [];
     const [chosen, setChosen] = useState<readonly string[]>([]);
     // A tag dropped in the settings stops filtering, so the list cannot be emptied by a tag that is gone.
-    const live = chosen.filter((id) => tags.some((tag) => tag.id === id));
-    const signature = live.join(" ");
+    const live = useMemo(
+        () => chosen.filter((id) => (state?.tags ?? []).some((tag) => tag.id === id)),
+        [chosen, state],
+    );
 
     useEffect(() => {
         if (live.length === 0) {
@@ -111,9 +113,7 @@ function TagFilter({ setMatch }: SessionFilterProps) {
         const wanted = new Set(live);
 
         setMatch((session) => tagsOf(state, session.id).some((tag) => wanted.has(tag.id)));
-        // `live` and `state` are rebuilt every render; the signature is what says the answer moved.
-        // oxlint-disable-next-line react-hooks/exhaustive-deps
-    }, [signature, state, setMatch]);
+    }, [live, state, setMatch]);
 
     if (tags.length === 0) {
         return null;

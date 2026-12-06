@@ -51,7 +51,7 @@ export async function listen(server: Server): Promise<Listening> {
 }
 
 /** `c.env.incoming` and `c.env.outgoing` exist here, which `app.request()` does not give. */
-export async function serve(app: Hono<ApiEnv>): Promise<Listening> {
+export async function serve(app: Pick<Hono<ApiEnv>, "fetch">): Promise<Listening> {
     const listener = getRequestListener(app.fetch);
 
     return await listen(
