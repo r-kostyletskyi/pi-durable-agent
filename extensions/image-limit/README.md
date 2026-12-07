@@ -13,13 +13,15 @@ off in the Extensions dialog to send images exactly as they are.
 
 - **What it walks.** The whole model context, so an attachment, an image a tool returned and an
   image already committed all pass through it. It applies to every provider.
-- **Limits.** 2000 px on the longest side and under 4.5 MiB of base64: the defaults of `resizeImage`
-  from `@earendil-works/pi-coding-agent` (Photon in a worker; the same code an image read by
-  `files` goes through).
-- **Untouched images.** An image within both limits goes byte-identical, so its cache prefix is
-  kept. An image under 2000 px is still re-encoded when its base64 is too large.
-- **Re-encoding.** The library tries PNG and JPEG (the smaller first), then lower JPEG quality, then
-  25% smaller dimensions. A JPEG result loses transparency.
+- **Limits.** 2000 px on the longest side and under 4.5 MiB of base64: pi-durable's
+  `DEFAULT_IMAGE_LIMITS`, prepared by its pi-images processor (`createNodePiImages`, WebAssembly in
+  a worker thread that exits when idle).
+- **Untouched images.** An image within both limits, upright, and in the format its bytes are goes
+  byte-identical, so its cache prefix is kept. An image under 2000 px is still re-encoded when its
+  base64 is too large or its declared type is not what its bytes are.
+- **Re-encoding.** The image is turned upright by its EXIF orientation and encoded as PNG or JPEG
+  (JPEG first for a JPEG source) at falling qualities, then 3/4 smaller at a time, until it fits.
+  BMP becomes PNG. A JPEG result loses transparency.
 - **One decode per image.** Results are remembered by MIME type, payload length and a hash of the
   payload (128 of them, oldest evicted, cleared on dispose). A second request carrying an image that
   is being resized waits on the same work. The same image always leaves as the same bytes.
