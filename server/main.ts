@@ -9,8 +9,9 @@ import { join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { getRequestListener } from "@hono/node-server";
 
 import { mountRoutes } from "./app.ts";
@@ -103,7 +104,8 @@ async function boot(): Promise<void> {
     const registry = createRegistry();
     const cwd = process.cwd();
 
-    registry.install(CodingTools);
+    // Without a processor `read` refuses an image over 2000 px; with one it fits it, as Pi does.
+    registry.install(createCodingTools({ images: await createNodePiImages() }));
 
     const extensions = new Extensions({
         notify: (notice) => {

@@ -104,6 +104,9 @@ still uses the existing 150 ms debounce and full-block tokenization, not a secon
 - **A conversation view is a window** of its newest entries, and a watch merges the commits made while its
   listener runs ([server.md](server.md#the-view-is-a-window)). So `host.onCommit` listeners can receive
   fewer calls than there were commits.
+- **The core's tools get an image processor.** `createCodingTools({ images })` with pi-images
+  (`createNodePiImages`, a worker thread that exits when idle): without one, `read` refuses an image
+  over 2000 px instead of fitting it.
 - **Harness-written error results** (`tool_unavailable`, `invalid_arguments`, `blocked`, `interrupted`,
   `restart_limit`, `aborted`) go through `afterTool`.
 - **`pi.live.runFailure`** says why a run ended without an answer (`model_error`, `interrupted`,
