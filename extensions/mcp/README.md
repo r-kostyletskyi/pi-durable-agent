@@ -13,9 +13,14 @@ Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and
 
 ## Configuration
 
-- `<agent dir>/mcp.json` (so profiles work). A server is `command` + `args` + `env` (stdio) or
-  `url` + `headers` (Streamable HTTP). An `env` or `headers` value starting with `!` is a shell
+- `<agent dir>/mcp.json` (so profiles work). A server is `command` + `args` + `env` + `cwd` (stdio)
+  or `url` + `headers` (Streamable HTTP). An `env` or `headers` value starting with `!` is a shell
   command whose output is the value, as in Pi's other files.
+- Each entry is checked by pi-mcp's `validateMcpServerConfig`, the shape Pi's own `mcp.json` uses: a
+  server name of letters, digits, `_` and `-`, and well-typed fields. A refused entry shows its reason
+  as the server's error and starts nothing. `timeout` (seconds) bounds each request, and `protocol:
+  "2026-07-28"` speaks only MCP's stateless revision; by default a server that rejects `initialize`
+  is tried with it.
 - Servers are on unless `enabled: false` is set; a saved switch overrides that default. The switch is
   stored in `enabled.json` under `mcp/` in the data directory. `mcp.json` is never written, because
   Pi's CLI reads it too.

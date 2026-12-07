@@ -167,6 +167,37 @@ void describe("mcp connections", () => {
         assert.match(connections.list().problem ?? "", /mcp\.json/);
     });
 
+    void it("refuses an entry pi-mcp's validator refuses, saying which field, and runs nothing", async () => {
+        await writeFile(
+            config,
+            JSON.stringify({
+                mcpServers: {
+                    echo: { command: process.execPath, args: ["-e", SERVER], timeout: "soon" },
+                    legacy: { type: "sse", url: "http://127.0.0.1:1/sse" },
+                },
+            }),
+        );
+
+        const connections = new Connections(config, state, () => undefined);
+
+        await connections.start();
+        const listed = connections.list();
+
+        await connections.close();
+
+        assert.deepEqual(
+            listed.servers.map(({ name, status, error }) => [name, status, error]),
+            [
+                ["echo", "error", 'server "echo": timeout must be a positive number of seconds'],
+                [
+                    "legacy",
+                    "error",
+                    'server "legacy": legacy SSE transport is not supported; use the streamable HTTP URL',
+                ],
+            ],
+        );
+    });
+
     void it("reports a failed `!` command by field and exit code, never its command line or output", async () => {
         const lines: string[] = [];
 

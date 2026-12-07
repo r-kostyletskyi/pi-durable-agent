@@ -4,9 +4,11 @@ import { promisify } from "node:util";
 
 import {
     McpClient,
+    type McpServerConfigResult,
     StdioTransport,
     StreamableHttpTransport,
     type Tool,
+    validateMcpServerConfig,
 } from "@earendil-works/pi-mcp";
 
 import { serialize, writeJsonFile } from "../../../server/sdk.ts";
@@ -88,25 +90,26 @@ function failure(error: unknown): string {
     return typeof code === "string" ? `error ${code}` : "unknown failure";
 }
 
-async function transportOf(raw: Raw) {
-    if (typeof raw["command"] === "string") {
+async function transportOf(checked: McpServerConfigResult) {
+    if (checked.kind === "invalid") {
+        throw new Error(checked.error);
+    }
+
+    if (checked.kind === "stdio") {
+        const { command, args = [], env, cwd } = checked.config;
+
         return new StdioTransport({
-            command: raw["command"],
-            args: Array.isArray(raw["args"])
-                ? raw["args"].filter((arg) => typeof arg === "string")
-                : [],
-            env: await strings("env", raw["env"]),
+            command,
+            args,
+            env: await strings("env", env),
+            ...(cwd === undefined ? {} : { cwd }),
         });
     }
 
-    if (typeof raw["url"] === "string") {
-        return new StreamableHttpTransport({
-            url: raw["url"],
-            headers: await strings("headers", raw["headers"]),
-        });
-    }
-
-    throw new Error("needs a command or a url");
+    return new StreamableHttpTransport({
+        url: checked.config.url,
+        headers: await strings("headers", checked.config.headers),
+    });
 }
 
 /**
@@ -223,13 +226,21 @@ export class Connections {
     }
 
     async #connect(name: string, raw: Raw): Promise<void> {
-        const client = new McpClient({ name: "pi-durable-agent", version: "1" });
+        // pi-mcp's own check of the shared `mcpServers` shape; fields it does not know are kept and ignored here.
+        const checked = validateMcpServerConfig(name, raw);
+        const { timeout, protocol } = checked.kind === "invalid" ? {} : checked.config;
+        const client = new McpClient({
+            name: "pi-durable-agent",
+            version: "1",
+            ...(timeout === undefined ? {} : { requestTimeoutMs: timeout * 1000 }),
+            ...(protocol === undefined ? {} : { protocol }),
+        });
         const live: Live = { client, status: "connecting", tools: [] };
 
         this.#live.set(name, live);
 
         try {
-            const transport = await transportOf(raw);
+            const transport = await transportOf(checked);
 
             // Switched off while a `!` command ran: connecting now would start a server nobody holds.
             if (this.#live.get(name) !== live) {
