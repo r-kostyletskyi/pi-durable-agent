@@ -196,6 +196,8 @@ export const Reporter = defineTask<ReporterInput, ReporterState, null>({
                             },
                         },
                         whenBusy: "steer",
+                        // The parent's Stop must not drop it: nothing would send the agent's answer again.
+                        onAbort: "keep",
                         requestId: `subagents-report:${task.id}`,
                     },
                     context,

@@ -248,16 +248,16 @@ parts below.
 
 ### Stop, direct messages, archive and delete
 
-| Action                          | What happens                                                                                                                                                   |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stop in the parent conversation | Aborts the parent's foreground run, not its background agents or reporters. Agents keep working; a later report may start the parent again.                    |
-| `agent_stop` in the parent      | Sets the child's suppression flag, then aborts its current run. An unanswered submission under that flag produces no report. Context remains for `agent_send`. |
-| Stop an already idle agent      | Returns that nothing was running; still sets the flag until the next `agent_send`.                                                                             |
-| Stop directly in the child's UI | Aborts the child without setting the flag, so a waiting reporter can send a failure report.                                                                    |
-| Type directly into the child    | Runs there, but creates no reporter, so no automatic report.                                                                                                   |
-| Archive a session               | Sidebar visibility only; it stops neither the session nor its children.                                                                                        |
-| Delete the parent               | Marks it deleted and aborts its foreground run. Its background agents are not stopped. Stop them first.                                                        |
-| Delete a child                  | Marks it deleted for the core list; the parent's agent record stays, and `agent_send` still addresses the durable conversation.                                |
+| Action                          | What happens                                                                                                                                                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stop in the parent conversation | Aborts the parent's foreground run, not its background agents or reporters. Agents keep working; a later report may start the parent again. A report already queued stays queued (`onAbort: "keep"`) and reaches the parent's next run. |
+| `agent_stop` in the parent      | Sets the child's suppression flag, then aborts its current run. An unanswered submission under that flag produces no report. Context remains for `agent_send`.                                                                          |
+| Stop an already idle agent      | Returns that nothing was running; still sets the flag until the next `agent_send`.                                                                                                                                                      |
+| Stop directly in the child's UI | Aborts the child without setting the flag, so a waiting reporter can send a failure report.                                                                                                                                             |
+| Type directly into the child    | Runs there, but creates no reporter, so no automatic report.                                                                                                                                                                            |
+| Archive a session               | Sidebar visibility only; it stops neither the session nor its children.                                                                                                                                                                 |
+| Delete the parent               | Marks it deleted and aborts its foreground run. Its background agents are not stopped. Stop them first.                                                                                                                                 |
+| Delete a child                  | Marks it deleted for the core list; the parent's agent record stays, and `agent_send` still addresses the durable conversation.                                                                                                         |
 
 Each stop increments a durable counter, so an older reporter is suppressed even after a later
 `agent_send` clears the flag. The reporter checks before submitting work and again before preparing a
