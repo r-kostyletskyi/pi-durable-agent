@@ -1,11 +1,27 @@
 import assert from "node:assert/strict";
 import { randomFillSync } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { deflateSync } from "node:zlib";
 
-import type { ImageContent, Message } from "@earendil-works/pi-ai";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import {
+    createModels,
+    fauxAssistantMessage,
+    fauxProvider,
+    fauxToolCall,
+    type ImageContent,
+    type Message,
+} from "@earendil-works/pi-ai";
+import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { obj } from "@earendil-works/pi-schema";
 
-import { beforeRequest } from "./server.ts";
+import { testHost } from "../../test/fixtures/host.ts";
+import imageLimit, { beforeRequest } from "./server.ts";
 
 const CRC = new Uint32Array(256);
 
@@ -217,5 +233,69 @@ void describe("image-limit beforeRequest", () => {
 
         assert.ok(first !== undefined && second !== undefined);
         assert.equal(imageIn(first.messages[0]).data, imageIn(second.messages[0]).data);
+    });
+});
+
+void describe("image-limit on a tool result", () => {
+    void it("stores the image a tool returned fitted to the limit, not as it was", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "image-limit-"));
+        const faux = fauxProvider({ models: [{ id: "model", input: ["text", "image"] }] });
+        const models = createModels();
+        const registry = createRegistry();
+        // Stands for an MCP tool or code mode's image(): a tool whose result carries a wide picture.
+        const shot = defineTool({
+            name: "shot",
+            description: "A wide picture.",
+            parameters: obj({}),
+            execute: () => Promise.resolve({ output: [png(2400, 64)] }),
+        });
+        let harness: Harness | undefined;
+
+        try {
+            models.setProvider(faux.provider);
+            faux.setResponses([
+                () =>
+                    Promise.resolve(
+                        fauxAssistantMessage([fauxToolCall("shot", {})], { stopReason: "toolUse" }),
+                    ),
+                () => Promise.resolve(fauxAssistantMessage("seen")),
+            ]);
+            registry.install(defineExtension({ name: "shots", tools: [shot] }));
+            registry.install(imageLimit(testHost({ name: "image-limit" })));
+            harness = await Harness.open(
+                await openNodeSqliteStorage(join(dir, "state.sqlite")),
+                { models, registry, env: () => new NodeExecutionEnv({ cwd: dir }) },
+                context,
+            );
+            harness.resume();
+
+            const conversation = await harness.createConversation(
+                {
+                    ownership: { kind: "ownerless" },
+                    agent: {
+                        model: { provider: faux.provider.id, modelId: "model" },
+                        cwd: dir,
+                    },
+                },
+                context,
+            );
+
+            await (
+                await conversation.submit({ type: "input", content: "look" }, context)
+            ).wait(context);
+
+            const entries = await harness.commit(
+                (tx) => tx.scanEntries({ conversationId: conversation.id }, 100),
+                context,
+            );
+            const stored = entries.items
+                .map((entry) => entry.model?.[0])
+                .find((message) => message?.role === "toolResult");
+
+            assert.equal(longestSide(imageIn(stored)), 2000);
+        } finally {
+            await harness?.close(context);
+            await rm(dir, { recursive: true, force: true });
+        }
     });
 });

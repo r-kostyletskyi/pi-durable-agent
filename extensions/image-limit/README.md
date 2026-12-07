@@ -6,8 +6,8 @@ pixels": an image that breaks a request stays in the history, so every later tur
 
 ## Usage
 
-Nothing to operate. It is a `GenerationTask.beforeRequest` hook, installed and removed live; turn it
-off in the Extensions dialog to send images exactly as they are.
+Nothing to operate. It is a `GenerationTask.beforeRequest` hook and a `ToolTask.afterTool` hook,
+installed and removed live; turn it off in the Extensions dialog to send images exactly as they are.
 
 ## Behavior
 
@@ -28,3 +28,9 @@ off in the Extensions dialog to send images exactly as they are.
 - **It fails open.** An image the decoder cannot read, or one the encoder cannot get under the limit,
   goes as it is. The pass never drops a part and never fails the request.
 - **The transcript is not rewritten.** The hook returns replacement messages for that request only.
+- **A tool's images are fitted before they are stored.** Pi Durable's fit-images `afterTool` hook
+  (`createFitImagesExtension`) fits the images of every result the model gets (an MCP tool, code
+  mode's `image()`) to the conversation model's limits, before the result is committed, and adds an
+  `info` diagnostic saying what changed. Unlike the request pass, it leaves out an image it cannot
+  prepare, with a note: a damaged image in the transcript would fail every later request. `read`
+  fits its own images in the core.

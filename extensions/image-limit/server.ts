@@ -7,11 +7,15 @@
  * The hook sees the whole context, so an attachment, an image a tool returned and an image already
  * committed all pass through it. The result is used for that request only; nothing is rewritten in
  * the transcript, and compaction still summarizes what the user sent as text.
+ *
+ * A tool's images (`read`, MCP, code mode's `image()`) are also fitted once before their result is
+ * committed, by Pi Durable's fit-images `afterTool` hook, so the transcript keeps them small.
  */
 import { createHash } from "node:crypto";
 
 import type { ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
+import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
@@ -38,7 +42,12 @@ type Part = TextContent | ImageContent;
 const remembered = new Map<string, Promise<ImageContent | null>>();
 
 /** Started on the first image; its worker thread exits when idle, so a version nobody uses holds nothing. */
-let processor: Promise<ImageProcessor> | undefined;
+let started: Promise<ImageProcessor> | undefined;
+
+const processor: ImageProcessor = {
+    prepare: async (bytes, mimeType, limits) =>
+        (await (started ??= createNodePiImages())).prepare(bytes, mimeType, limits),
+};
 
 /** Keyed by a hash rather than the payload: the payload of one screenshot is megabytes. */
 function keyOf(image: ImageContent): string {
@@ -54,10 +63,11 @@ function keyOf(image: ImageContent): string {
  */
 async function shrink(image: ImageContent): Promise<ImageContent | null> {
     try {
-        processor ??= createNodePiImages();
-        const result = await (
-            await processor
-        ).prepare(Buffer.from(image.data, "base64"), image.mimeType, DEFAULT_IMAGE_LIMITS);
+        const result = await processor.prepare(
+            Buffer.from(image.data, "base64"),
+            image.mimeType,
+            DEFAULT_IMAGE_LIMITS,
+        );
 
         if (
             result === undefined ||
@@ -151,8 +161,11 @@ export default function imageLimit(host: Host) {
         remembered.clear();
     });
 
+    // A tool's images are fitted once, before they are stored; the request-time pass still covers attachments.
+    const fit = createFitImagesExtension(processor);
+
     return defineExtension({
         name: host.name,
-        hooks: [hook(GenerationTask, { beforeRequest })],
+        hooks: [hook(GenerationTask, { beforeRequest }), ...(fit.hooks ?? [])],
     });
 }
