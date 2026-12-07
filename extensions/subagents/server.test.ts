@@ -320,6 +320,65 @@ void describe("subagents", () => {
         assert.equal(continued?.thinkingLevel, "low");
     });
 
+    void it("parks the reporter while the agent works, and reports when it answers", async () => {
+        let childStarted: () => void = () => undefined;
+        const working = new Promise<void>((resolve) => {
+            childStarted = resolve;
+        });
+        let release: () => void = () => undefined;
+        const released = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const step = scripted(
+            async () => {
+                childStarted();
+                await released;
+
+                return fauxAssistantMessage("There are 42.");
+            },
+            (said) =>
+                said === "count them"
+                    ? call("agent_spawn", { agent: "counter", task: "Count." })
+                    : fauxAssistantMessage("ok"),
+        );
+        const reporterStates = async () =>
+            (
+                await harness.commit(
+                    (tx) => tx.scanTasks({ kind: "subagents.reporter" }, 10),
+                    context,
+                )
+            ).items.map((task) => task.state.status);
+
+        faux.setResponses(Array.from({ length: 10 }, () => step));
+        await (
+            await parent.submit({ type: "input", content: "count them" }, context)
+        ).wait(context);
+        await working;
+
+        try {
+            // The submit and the park are two commits: give the reporter a moment to reach the second.
+            for (let tries = 0; tries < 100; tries++) {
+                if ((await reporterStates())[0] === "sleeping") {
+                    break;
+                }
+
+                await delay(10);
+            }
+
+            assert.deepEqual(await reporterStates(), ["sleeping"]);
+        } finally {
+            release();
+        }
+
+        await reportersDone();
+        await parent.waitForIdle(context);
+
+        assert.equal(
+            (await userTexts(parent.id)).at(-1),
+            "[agent Counter (counter) finished]\n\nThere are 42.",
+        );
+    });
+
     void it("names the engine the provider reported, not the model it was asked for", async () => {
         const step = scripted(
             // A router: the profile names one model, the provider says another served it.

@@ -299,8 +299,12 @@ conversation; no separate report files are written.
 2. **Anchor:** ends immediately. Its ownership is the background boundary that keeps the parent's
    normal abort from reaching the child. It is not a worker loop.
 3. **Reporter, `deliver`:** submit the instruction to the child with
-   `requestId: subagents:<reporter task ID>` and wait for that submission to settle.
-4. **Checkpoint transaction:** suppress the result if the record's `stops` differs from the reporter's
+   `requestId: subagents:<reporter task ID>` and `notify: { taskId: <reporter>, key: "settled" }`,
+   then park (`status: "sleeping"` on `SubmissionSettled`). A parked reporter holds no invocation
+   while the agent works, survives a restart without running again, and wakes on the extension's
+   current code after a reload.
+4. **Reporter, `settled`:** read the settled record the signal delivered, then the checkpoint
+   transaction: suppress the result if the record's `stops` differs from the reporter's
    captured counter, or consult `stopped` for an unanswered submission. For an answer, suppress a
    duplicate `reported` ID or append it, and save the report text and answering model in the task
    checkpoint.
