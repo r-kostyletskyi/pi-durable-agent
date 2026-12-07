@@ -6,16 +6,17 @@
  * connection.
  */
 
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
-import { toLlmContent } from "@earendil-works/pi-mcp";
 import { map, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 
 import { ActionError, type Action, type Host } from "../../server/sdk.ts";
 import { messageOf } from "../../shared/guards.ts";
 import { Connections } from "./server/connections.ts";
+import { modelContent } from "./server/content.ts";
 
 export const meta = {
     title: "MCP servers",
@@ -135,7 +136,8 @@ export default function createMcp(host: Host) {
             const result = await found.client.callTool(args.tool, args.arguments, {
                 ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
             });
-            const output = toLlmContent(result);
+            // In the temporary folder, as Pi's bash keeps a cut output: the system clears it, not this app.
+            const output = await modelContent(args.server, result, join(tmpdir(), "pi-mcp-output"));
 
             return {
                 output: output.length === 0 ? text("(no output)").output : output,

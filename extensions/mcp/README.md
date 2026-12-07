@@ -24,6 +24,9 @@ Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and
 
 - Servers that are on connect in the background when the extension installs; a failure shows as the
   server's status. Turning the extension off, reloading it or stopping the server closes them.
+- A tool result's text over 20 KB (`MCP_OUTPUT_MAX_BYTES`) reaches the model cut in the middle, with
+  the path of a file holding the whole text; binary resources other than images are saved the same
+  way. The files go to `pi-mcp-output/` in the system's temporary folder.
 - The details view re-reads `mcp.json`, but existing connections do not adopt edits. Turn a server
   off and on, or reload the extension, to connect with the updated configuration.
 
