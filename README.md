@@ -75,6 +75,7 @@ Each has a `README.md` in its folder.
 
 - [`prompt`](extensions/prompt/README.md): the rules the agent is told, as system prompt sections.
 - [`caveman`](extensions/caveman/README.md), [`ponytail`](extensions/ponytail/README.md): optional answer styles, off by default.
+- [`agent-profiles`](extensions/agent-profiles/README.md): switch a conversation to a Kiro agent's instructions, beside Send.
 
 **Providers and requests**
 
