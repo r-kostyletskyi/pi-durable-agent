@@ -195,7 +195,8 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
       wrapping, and a new picture starts whole. The zoom is `react-zoom-pan-pinch`;
       `web/src/ui/lightbox.tsx` is the viewer, opened from `web/src/ui/attachments.tsx`.
     - **Quoting an answer**: words selected inside an answer bring a `Quote` button past their
-      right corner, off the end of the line; a tap takes them to the composer, where they wait as a
+      right corner, off the end of the line, with the buttons extensions add beside it
+      ([Buttons on a selection](extensions.md#buttons-on-a-selection)); a tap on `Quote` takes them to the composer, where they wait as a
       `panel` card with a quote mark in its corner, above what is being written. A quote is the
       message's own leading blockquote (`web/src/lib/quote.ts`): it reaches the model as `> …`, the
       sent message shows one card per quote, in the same order, above the person's words, and the

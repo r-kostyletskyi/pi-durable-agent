@@ -1,8 +1,9 @@
 import { Quote } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type PointerEvent, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
+import { useSelectionItems } from "@/extensions.ts";
 
 type Props = {
     /** Takes the words the person picked; they land above the composer. */
@@ -12,7 +13,7 @@ type Props = {
 type Picked = { text: string; left: number; top: number; below: boolean };
 
 const GAP = 8;
-/** The button's own width, so it never leaves the window on the right. */
+/** The Quote button's own width: the bar's until it has been measured, so it never leaves the window on the right. */
 const WIDTH = 88;
 /** The height below which there is no room above the selection. */
 const TOP = 56;
@@ -42,11 +43,13 @@ function selectedText(): string | undefined {
 }
 
 /**
- * The Quote button that follows a selection inside an answer: above it, or below when the top of the window has no
- * room. It keeps the selection, so a tap reads the words that were picked.
+ * The Quote button, and the extensions' buttons beside it, that follow a selection inside an answer: above it, or
+ * below when the top of the window has no room. It keeps the selection, so a tap reads the words that were picked.
  */
 export function SelectionQuote({ onQuote }: Props) {
     const [picked, setPicked] = useState<Picked | null>(null);
+    const items = useSelectionItems();
+    const [width, setWidth] = useState(WIDTH);
 
     useEffect(() => {
         const show = (): void => {
@@ -73,7 +76,7 @@ export function SelectionQuote({ onQuote }: Props) {
             setPicked({
                 text,
                 // Corner to corner: past the right edge of the words, off the end of the line rather than over it.
-                left: Math.min(box.right + GAP, window.innerWidth - GAP - WIDTH),
+                left: box.right + GAP,
                 top: below ? box.bottom + GAP : box.top - GAP,
                 below,
             });
@@ -93,35 +96,61 @@ export function SelectionQuote({ onQuote }: Props) {
         return null;
     }
 
+    // The press itself, not the click after it: iOS only opens the keyboard for a focus asked for during the
+    // touch, and a focus asked for later shows a frame but no caret. Preventing the default keeps the
+    // selection from clearing before the words are read.
+    const press = (event: PointerEvent, run: (text: string) => void): void => {
+        if (event.button !== 0) {
+            return;
+        }
+
+        event.preventDefault();
+        const text = picked.text;
+
+        document.getSelection()?.removeAllRanges();
+        setPicked(null);
+        run(text);
+    };
+
     return (
-        <Hint label="Quote this in the composer">
-            <Button
-                variant="ghost"
-                // The press itself, not the click after it: iOS only opens the keyboard for a focus asked for during the
-                // touch, and a focus asked for later shows a frame but no caret. Preventing the default keeps the
-                // selection from clearing before the words are read.
-                onPointerDown={(event) => {
-                    if (event.button !== 0) {
-                        return;
-                    }
-
-                    event.preventDefault();
-                    const text = picked.text;
-
-                    document.getSelection()?.removeAllRanges();
-                    setPicked(null);
-                    onQuote(text);
-                }}
-                style={{
-                    left: picked.left,
-                    top: picked.top,
-                    transform: `translate(0, ${picked.below ? "0" : "-100%"})`,
-                }}
-                className="border-edge bg-panel text-ink shadow-float fixed z-30 border px-2 py-1"
-            >
-                <Quote className="text-accent size-3.5" />
-                Quote
-            </Button>
-        </Hint>
+        <div
+            ref={(node) => {
+                if (node !== null) {
+                    setWidth(node.offsetWidth);
+                }
+            }}
+            style={{
+                left: Math.min(picked.left, window.innerWidth - GAP - width),
+                top: picked.top,
+                transform: `translate(0, ${picked.below ? "0" : "-100%"})`,
+            }}
+            className="border-edge bg-panel shadow-float fixed z-30 flex border"
+        >
+            <Hint label="Quote this in the composer">
+                <Button
+                    variant="ghost"
+                    onPointerDown={(event) => {
+                        press(event, onQuote);
+                    }}
+                    className="text-ink px-2 py-1"
+                >
+                    <Quote className="text-accent size-3.5" />
+                    Quote
+                </Button>
+            </Hint>
+            {items.map(({ folder, id, label, icon: Icon, run }) => (
+                <Button
+                    key={`${folder}/${id}`}
+                    variant="ghost"
+                    onPointerDown={(event) => {
+                        press(event, run);
+                    }}
+                    className="text-ink px-2 py-1"
+                >
+                    <Icon className="text-accent size-3.5" />
+                    {label}
+                </Button>
+            ))}
+        </div>
     );
 }

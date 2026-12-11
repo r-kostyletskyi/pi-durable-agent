@@ -599,6 +599,7 @@ This document holds the shared contract; feature guides link here instead of rep
 - [Ponytail](../extensions/ponytail/README.md)
 - [Rules prompt](../extensions/prompt/README.md)
 - [Push notifications](../extensions/push/README.md)
+- [Read aloud](../extensions/read-aloud/README.md)
 - [Subagents](../extensions/subagents/README.md)
 - [Tags](../extensions/tags/README.md)
 - [Terminal](../extensions/terminal/README.md)
@@ -637,7 +638,18 @@ queued messages and the message box (top to bottom: transcript, queued messages,
 box), inside its own error boundary, and follows the extension's enabled
 switch. Its props are `StatusProps` plus `openSession(id)`, the app's own navigation, so a link
 can open another session without a page load. A component that has nothing to show returns
-`null` and takes no space. `extensions/subagents` uses it for the strip of working agents.
+`null` and takes no space. Each block gets the 8px gap below it as its own margin, and the blocks sit in
+a `relative` box just above the message box: a block that is `absolute bottom-0` floats over the
+end of the transcript and takes no room. `extensions/subagents` uses it for the strip of working
+agents; `extensions/read-aloud` floats its player this way.
+
+## Buttons on a selection
+
+`web.tsx` may export `selection: [{ id, label, icon, run }]`. Words selected inside an answer bring a
+bar past their right corner: `Quote` first, then one button per item, with `icon` (a lucide icon) and
+`label`. A tap clears the selection and calls `run(text)` with the selected words, trimmed. The bar
+measures itself, so it stays inside the window however many buttons it holds.
+`extensions/read-aloud` uses it.
 
 ## Under the session list
 

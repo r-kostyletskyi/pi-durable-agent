@@ -2,7 +2,7 @@
  * The browser half of extensions: every `extensions/<folder>/web.tsx` contributes status-bar items,
  * composer controls, blocks above the composer and under the session list, status popover markers,
  * settings sections, side panels, pages, tool icons and argument views, session menu items, folder
- * header items and menu items, home page groups and new-session options.
+ * header items and menu items, home page groups, new-session options and buttons beside Quote.
  * The core names no folder; the folder is the one in the path. Modules load lazily, so one that
  * throws or fails to import is skipped and the app still renders. A folder the server turned off
  * is not imported, and its items go away when it is turned off.
@@ -19,6 +19,7 @@ import type {
     HomeItem,
     NewSessionItem,
     PageItem,
+    SelectionItem,
     PanelItem,
     SessionFilterItem,
     SessionMenuItem,
@@ -51,6 +52,7 @@ export type FolderSidebarFolderItem = SidebarFolderItem & { folder: string };
 export type FolderHomeItem = HomeItem & { folder: string };
 export type FolderFolderMenuItem = FolderMenuItem & { folder: string };
 export type FolderNewSessionItem = NewSessionItem & { folder: string };
+export type FolderSelectionItem = SelectionItem & { folder: string };
 
 const SLOTS = new Set(["start", "center", "end", "composer", "title"]);
 
@@ -207,6 +209,14 @@ function isFolderMenuItem(value: unknown): value is FolderMenuItem {
     );
 }
 
+function isSelectionItem(value: unknown): value is SelectionItem {
+    return (
+        isToolIcon(value) &&
+        typeof Reflect.get(value, "label") === "string" &&
+        typeof Reflect.get(value, "run") === "function"
+    );
+}
+
 /** One list of a module's default export; absent is empty, a bad list throws. */
 function listOf<T>(module: unknown, key: string, check: (value: unknown) => value is T): T[] {
     const extension: unknown =
@@ -278,6 +288,7 @@ type Loaded = {
     home: FolderHomeItem[];
     folderMenu: FolderFolderMenuItem[];
     newSession: FolderNewSessionItem[];
+    selection: FolderSelectionItem[];
 };
 
 const folders = Object.entries(import.meta.glob("../../extensions/*/web.tsx"))
@@ -318,6 +329,7 @@ async function loadFolder(folder: string, importModule: () => Promise<unknown>):
         home: [],
         folderMenu: [],
         newSession: [],
+        selection: [],
     };
 
     try {
@@ -341,6 +353,7 @@ async function loadFolder(folder: string, importModule: () => Promise<unknown>):
         collect(folder, "home", module, isHomeItem, loaded.home);
         collect(folder, "folderMenu", module, isFolderMenuItem, loaded.folderMenu);
         collect(folder, "newSession", module, isNewSessionItem, loaded.newSession);
+        collect(folder, "selection", module, isSelectionItem, loaded.selection);
     } catch (error) {
         console.error(`extension ${folder}: web.tsx skipped:`, error);
     }
@@ -374,6 +387,7 @@ function gather(loaded: readonly Loaded[]): Snapshot {
         home: loaded.flatMap((each) => each.home),
         folderMenu: loaded.flatMap((each) => each.folderMenu),
         newSession: loaded.flatMap((each) => each.newSession),
+        selection: loaded.flatMap((each) => each.selection),
     });
 }
 
@@ -530,6 +544,11 @@ export function useToolViews(): readonly FolderToolView[] {
 /** The options extensions add to the new-session folder picker; empty until the modules are in. */
 export function useNewSessionItems(): readonly FolderNewSessionItem[] {
     return useSyncExternalStore(subscribe, () => snapshot.newSession);
+}
+
+/** The buttons extensions put beside Quote on a selection; empty until the modules are in. */
+export function useSelectionItems(): readonly FolderSelectionItem[] {
+    return useSyncExternalStore(subscribe, () => snapshot.selection);
 }
 
 /** The items extensions add to every session row's menu; empty until the modules are in. */

@@ -97,6 +97,7 @@ Each has a `README.md` in its folder.
 - [`cache-hit`](extensions/cache-hit/README.md), [`context-meter`](extensions/context-meter/README.md), [`tokens-per-second`](extensions/tokens-per-second/README.md), [`usage-limits`](extensions/usage-limits/README.md): meters for cache, context window, output speed and provider limits.
 - [`dictation`](extensions/dictation/README.md): a mic in the composer.
 - [`hotkeys`](extensions/hotkeys/README.md): shortcuts bound to physical keys.
+- [`read-aloud`](extensions/read-aloud/README.md): a Listen button beside Quote, spoken on this machine.
 
 **Panels and pages**
 

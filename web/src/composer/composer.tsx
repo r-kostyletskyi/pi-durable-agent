@@ -225,7 +225,8 @@ export const Composer = memo(function Composer({
                 }}
             />
 
-            <div className="mb-2 empty:hidden">{above}</div>
+            {/* The gap goes on each block, not here: a block that floats over the transcript then leaves no strip. */}
+            <div className="relative empty:hidden [&>*]:mb-2">{above}</div>
 
             <div
                 className="border-edge bg-sunken focus-within:border-accent relative border p-2"

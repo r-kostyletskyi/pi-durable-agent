@@ -358,6 +358,15 @@ export type ToolView = {
     args: (args: unknown) => ReactNode;
 };
 
+/** A button beside Quote on a selection inside an answer. */
+export type SelectionItem = {
+    id: string;
+    label: string;
+    icon: LucideIcon;
+    /** Takes the selected words, trimmed; the selection is cleared before it runs. */
+    run: (text: string) => void;
+};
+
 /** What a folder's `web.tsx` default-exports. */
 export type WebExtension = {
     status?: StatusItem[];
@@ -378,6 +387,7 @@ export type WebExtension = {
     sidebarFolder?: SidebarFolderItem[];
     home?: HomeItem[];
     folderMenu?: FolderMenuItem[];
+    selection?: SelectionItem[];
 };
 
 /** A details.tsx component in the Extensions dialog, also available while disabled. */
