@@ -1,10 +1,10 @@
-//! The conversation's place: its header and its transcript; the composer comes later.
+//! The conversation's place: its header, its transcript and the composer under it.
 
 use rune::tok::{self, type_};
 use rune::{El, col, row, text};
 
 use super::BAR;
-use crate::{State, transcript};
+use crate::{State, composer, transcript};
 
 /// `narrow`: the session list is a drawer, opened from this header.
 pub fn view(s: &State, narrow: bool, lights: f32) -> El {
@@ -61,4 +61,5 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         .h_full()
         .child(header)
         .child(body)
+        .children(open.map(|_| composer::view(s)))
 }

@@ -18,6 +18,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let wide = cx.window_size().0 >= WIDE;
     let [top, right, bottom, left] = cx.safe_area();
+    // The software keyboard covers the bottom: the composer rides above it.
+    let bottom = bottom.max(cx.keyboard_inset());
     // On macOS the content runs under the titlebar: whatever header sits at the window's leading
     // edge starts after the traffic lights.
     let lights = cx.titlebar_inset();

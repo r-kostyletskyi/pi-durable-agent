@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod composer;
 mod conversation;
 mod protocol;
 mod shell;
@@ -17,7 +18,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use conversation::Conversation;
 use protocol::{ServerEvent, SessionSummary};
-use rune::{App, AppSpec, Latest, Tx, Waker};
+use rune::{App, AppSpec, Latest, TextEdit, Tx, Waker};
 
 enum Status {
     Loading,
@@ -43,6 +44,12 @@ struct State {
     outbox: Sender<(u64, ServerEvent)>,
     /// Wakes `poll` from another thread; absent in a headless test, which then opens no stream.
     waker: Option<Waker>,
+    /// What is being typed to the open session.
+    draft: TextEdit,
+    /// The answer to the last send or stop: the text it sent, or none for a stop.
+    sent: Latest<Result<Option<String>, String>>,
+    /// Why the last send or stop failed; cleared by the next send.
+    composer_error: Option<String>,
 }
 
 impl State {
@@ -60,6 +67,9 @@ impl State {
             inbox,
             outbox,
             waker: None,
+            draft: TextEdit::default(),
+            sent: Latest::default(),
+            composer_error: None,
         }
     }
 }
@@ -120,30 +130,46 @@ fn sample_drawer(s: &mut State) {
     s.drawer = true;
 }
 
+fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
+    answers(s)
+}
+
+/// Takes what the background work answered: stream frames, the list, and sends.
+fn answers(s: &mut State) -> bool {
+    let mut changed = false;
+    while let Ok((session, event)) = s.inbox.try_recv() {
+        if s.current == Some(session) {
+            s.conversation.apply(event);
+            changed = true;
+        }
+    }
+    if let Some(answer) = s.sent.take() {
+        match answer {
+            Ok(Some(said)) if s.draft.text.trim() == said => s.draft.clear(),
+            Ok(_) => {}
+            Err(error) => s.composer_error = Some(error),
+        }
+        changed = true;
+    }
+    let Some(answer) = s.latest.take() else {
+        return changed;
+    };
+    match answer {
+        Ok(rows) => (s.rows, s.status) = (rows, Status::Ready),
+        Err(error) => s.status = Status::Failed(error),
+    }
+    true
+}
+
 fn main() {
     let mut spec = AppSpec::new("pi-durable-agent", (1100.0, 720.0), State::new, shell::view);
     spec.scenes = &[("sample", sample), ("drawer", sample_drawer)];
     spec.setup = Some(|s: &mut State, waker| {
         s.latest.set_waker(waker.clone());
+        s.sent.set_waker(waker.clone());
         s.waker = Some(waker);
     });
-    spec.poll = Some(|s: &mut State, _, _: &mut Tx| {
-        let mut changed = false;
-        while let Ok((session, event)) = s.inbox.try_recv() {
-            if s.current == Some(session) {
-                s.conversation.apply(event);
-                changed = true;
-            }
-        }
-        let Some(answer) = s.latest.take() else {
-            return changed;
-        };
-        match answer {
-            Ok(rows) => (s.rows, s.status) = (rows, Status::Ready),
-            Err(error) => s.status = Status::Failed(error),
-        }
-        true
-    });
+    spec.poll = Some(poll);
     let app = App::new(spec);
     let handle = app.handle();
     app.on_ready(move |_| handle.update(|s, _| load(s))).run();
@@ -198,5 +224,22 @@ mod tests {
         rt.click("3");
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.current, Some(3));
+    }
+
+    #[test]
+    fn a_send_the_server_refuses_keeps_the_draft_and_says_why() {
+        let mut s = State::new();
+        sample(&mut s);
+        // Nothing listens on the discard port: the send fails at once, and no real server is reached.
+        s.server = "http://127.0.0.1:9".to_owned();
+        s.draft = TextEdit::new("keep me");
+        composer::send(&mut s);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while s.composer_error.is_none() && std::time::Instant::now() < deadline {
+            answers(&mut s);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(s.composer_error.is_some());
+        assert_eq!(s.draft.text, "keep me");
     }
 }

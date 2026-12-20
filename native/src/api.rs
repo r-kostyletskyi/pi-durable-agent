@@ -51,6 +51,33 @@ pub fn sessions(server: &str) -> Result<Vec<SessionSummary>, String> {
     Ok(list.sessions)
 }
 
+/// Sends a message to a session; `mode` is how it joins a run already going (`SendMode`).
+pub fn send(server: &str, session: u64, text: &str, mode: Option<&str>) -> Result<(), String> {
+    let mut body = serde_json::json!({ "session": session, "text": text, "files": [] });
+    if let Some(mode) = mode {
+        body["mode"] = mode.into();
+    }
+    post(server, "/api/messages", &body)
+}
+
+/// Stops the session's run.
+pub fn abort(server: &str, session: u64) -> Result<(), String> {
+    post(
+        server,
+        "/api/abort",
+        &serde_json::json!({ "session": session }),
+    )
+}
+
+fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String> {
+    AGENT
+        .post(format!("{server}{path}"))
+        .header("content-type", "application/json")
+        .send(body.to_string())
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
 /// Follows one session's `GET /api/events` on a thread of its own until `stop` is set, opening it
 /// again after it drops (a server restart, or iOS closing it in the background) one second later,
 /// then two, four, and every five, as `web/src/lib/stream.ts` does. Every reconnect starts with a

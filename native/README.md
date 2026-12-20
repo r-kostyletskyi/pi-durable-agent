@@ -3,8 +3,8 @@
 A second client of the server's HTTP API, beside `web/`, written in Rust on
 [Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
 an iPhone. It is a prototype: today it lays out the web shell's frame (the session list beside the
-conversation, or over it as a drawer on a phone), fills the list from the server once at start, and
-follows the open session's transcript live, read-only.
+conversation, or over it as a drawer on a phone), fills the list from the server once at start,
+follows the open session's transcript live, and sends to it from a composer.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 
 ## Running it
@@ -76,6 +76,12 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   only the growing tail of a streamed answer, and each committed entry is a `memo` built once.
   Tool calls are one line (name and the command, path, URL or query); successful results are not
   drawn, failed ones are one line.
+- **The composer is web's at its smallest** (`src/composer.rs`): Return sends, Shift+Return breaks
+  the line, the field grows to 8 lines. While the agent works a message goes with `mode: "steer"`,
+  web's default, and Stop calls `POST /api/abort`. The draft clears once the server took the
+  message, unless it was edited meanwhile; a refused send keeps it and says why. On the phone the
+  composer rides above the keyboard (`cx.keyboard_inset()`). The native client sends no `Origin`,
+  which the server's same-origin gate lets through.
 - **The server address** is `PI_DURABLE_URL` at start, else the one built in, else
   `http://127.0.0.1:8788`. An iPhone app has no environment, so `ios-device.sh` builds it in:
   `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of `docs/running.md`,
@@ -112,9 +118,10 @@ Agreed order, each step proving one thing before the next depends on it:
 
 1. The live list: the SSE stream `/api/sessions/events`, reusing `src/sse.rs` and `api::follow`'s
    reconnects.
-2. The composer: `POST /api/messages` and `POST /api/abort`.
-3. The transcript's start: `GET /api/history` pages older than the stream's window (`hello`'s
+2. The transcript's start: `GET /api/history` pages older than the stream's window (`hello`'s
    `more`), and web's tool timeline with folded results.
+3. The rest of web's composer: the send-mode menu (follow-up, interrupt), queued messages,
+   attachments, slash commands, the model chip, a draft per session.
 
 Left for later, on purpose:
 

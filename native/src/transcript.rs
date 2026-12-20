@@ -76,10 +76,17 @@ fn entry_view(entry: &ClientEntry, style: &MarkdownStyle) -> El {
             .padding(12.0)
             .radius(10.0)
             .fill(t.card)
-            .child(text(said.as_str()).font(type_::BODY).color(t.text).w_full()),
+            .child(
+                text(said.as_str())
+                    .font(type_::BODY)
+                    .color(t.text)
+                    .w_full()
+                    .wrap(),
+            ),
         ClientEntry::Assistant { id, blocks, error } => {
             let error = error.as_deref().map(|error| {
                 text(format!("Error: {error}"))
+                    .wrap()
                     .font(type_::BODY)
                     .color(t.text_secondary)
             });
