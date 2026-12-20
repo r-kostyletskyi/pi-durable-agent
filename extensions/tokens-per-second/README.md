@@ -20,3 +20,7 @@ setting; turn it off with its switch in the Extensions dialog.
 - The wait for the first token is included, because the answer record does not separate it. A slow
   start lowers the number.
 - For that reason an answer shorter than 250 ms or with fewer than 20 output tokens shows nothing.
+
+## Native client
+
+Nothing to port: the rate is a server `status` field, which the native client draws under its composer as web does.

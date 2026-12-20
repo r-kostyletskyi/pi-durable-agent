@@ -1,7 +1,10 @@
 //! The extensions' native halves: crates `build.rs` links, whose items are drawn while the server lists their
 //! folder as on. The core names none of them; a part knows its folder by its crate, `pi_durable_agent_<name>`.
 
-use pi_durable_agent_native_sdk::{Part, STATUS_ITEMS, StatusItem, TOOL_VIEWS, ToolView};
+use pi_durable_agent_native_sdk::{
+    Part, STATUS_ITEMS, StatusItem, TOOL_ICONS, TOOL_VIEWS, ToolView,
+};
+use rune::Icon;
 
 use crate::State;
 
@@ -58,6 +61,14 @@ pub fn tool_view(s: &State, tool: &str) -> Option<ToolView> {
         .into_iter()
         .map(|(_, view)| view)
         .find(|view| view.tool == tool)
+}
+
+/// The icon a folder that is on gives `tool`'s mark; the first folder wins.
+pub fn tool_icon(s: &State, tool: &str) -> Option<&'static Icon> {
+    items(s, &TOOL_ICONS)
+        .into_iter()
+        .find(|(_, each)| each.tool == tool)
+        .map(|(_, each)| each.icon)
 }
 
 #[cfg(test)]

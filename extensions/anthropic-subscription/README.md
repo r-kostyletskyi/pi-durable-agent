@@ -66,3 +66,9 @@ load instead of silently sending a bad identity.
 - An applied billing shape does not prove a successful response or subscription billing. The
   profile lookup does not report remaining quota or the pool a request was billed against.
 - The displayed version is not the transport's HTTP User-Agent.
+
+## Native client
+
+The request shaping runs on the server, so it applies to the native client too. The
+Extensions dialog's diagnostics and account check (`details.tsx`) are not there: the native client has no
+extension details pages yet.

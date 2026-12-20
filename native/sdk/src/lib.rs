@@ -6,7 +6,7 @@ pub use rune;
 pub use rune_register::{Part, register};
 pub use serde_json;
 
-use rune::El;
+use rune::{El, Icon};
 
 /// What a status item is drawn for: web's `StatusItemProps`, as far as a native half reads it.
 pub struct StatusCx {
@@ -26,13 +26,27 @@ pub struct StatusItem {
     pub view: fn(&StatusCx) -> Option<El>,
 }
 
+/// The app's parts a tool view draws with.
+pub struct ToolCx<'a> {
+    /// Web's `CodeBlock`: `(code, lang)`, highlighted, under a header with the language and a copy button.
+    pub code_block: &'a dyn Fn(&str, &str) -> El,
+}
+
 /// How one tool's call is drawn (web's `toolViews`).
 #[derive(Clone, Copy)]
 pub struct ToolView {
     pub tool: &'static str,
     /// The call's arguments, drawn in place of their JSON; `None` keeps the JSON.
-    pub args: fn(&serde_json::Value) -> Option<El>,
+    pub args: fn(&ToolCx<'_>, &serde_json::Value) -> Option<El>,
+}
+
+/// The icon of one tool's mark on the timeline, once its call is done (web's `tools`). A core tool keeps its own.
+#[derive(Clone, Copy)]
+pub struct ToolIcon {
+    pub tool: &'static str,
+    pub icon: &'static Icon,
 }
 
 rune_register::slice!(pub STATUS_ITEMS: StatusItem);
 rune_register::slice!(pub TOOL_VIEWS: ToolView);
+rune_register::slice!(pub TOOL_ICONS: ToolIcon);

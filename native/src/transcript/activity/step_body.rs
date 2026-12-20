@@ -1,6 +1,7 @@
 //! What an open step shows: an edit's diff, a written or read file, or else its arguments and output
 //! (web's `step-body.tsx`).
 
+use pi_durable_agent_native_sdk::ToolCx;
 use rune::{El, ScrollSpec, col, text};
 
 use crate::step_summary::arg_of;
@@ -74,9 +75,18 @@ pub fn view(s: &State, tool: &ToolStep) -> El {
         return code_block::view(s, &copy, title, &content, lang);
     }
     // A native half's view of the arguments, else their JSON.
+    let args_key = format!("{}/args", tool.key);
+    let code_block = |code: &str, lang: &str| code_block::view(s, &args_key, lang, code, lang);
     let drawn = extensions::tool_view(s, tool.name)
         .zip(tool.args)
-        .and_then(|(view, args)| (view.args)(args));
+        .and_then(|(view, args)| {
+            (view.args)(
+                &ToolCx {
+                    code_block: &code_block,
+                },
+                args,
+            )
+        });
     let arguments = args_text(tool);
     col()
         .w_full()

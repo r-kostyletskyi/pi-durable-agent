@@ -34,3 +34,7 @@ installed and removed live; turn it off in the Extensions dialog to send images 
   `info` diagnostic saying what changed. Unlike the request pass, it leaves out an image it cannot
   prepare, with a note: a damaged image in the transcript would fail every later request. `read`
   fits its own images in the core.
+
+## Native client
+
+Nothing to port: it changes requests on the server, which the native client sends through too.

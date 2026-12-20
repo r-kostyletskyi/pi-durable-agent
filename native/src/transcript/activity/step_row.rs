@@ -4,13 +4,13 @@
 use rune::{Color, El, col, el, row, text};
 
 use super::{mark, step_body, thought_body};
-use crate::State;
 use crate::format::duration;
 use crate::step_summary::{Tone, arg_of, outcome_of, skill_of, subject_of};
 use crate::theme::{Theme, text as type_, text::semibold, text::tabular};
 use crate::transcript::fold::{fold, fold_with};
 use crate::turns::{Step, StepStatus, ToolStep};
 use crate::ui::diff;
+use crate::{State, extensions};
 
 /// A step's line is 34 pt: the 13 pt of indent lands the mark's centre on the rule.
 const LINE: f32 = 34.0;
@@ -52,7 +52,7 @@ fn thinking(s: &State, key: &str, words: &str, first: bool, last: bool, streamin
         .hover_fill(t.raised.alpha(0.5))
         .child(gutter(
             t,
-            mark::view(t, mark::Tone::Thought, None),
+            mark::view(t, mark::Tone::Thought, None, None),
             first,
             last,
         ))
@@ -85,6 +85,7 @@ fn tool_line(s: &State, step: &Step, tool: &ToolStep, first: bool, last: bool) -
         t,
         mark::Tone::Status(tool.status),
         Some(if skill.is_some() { "skill" } else { tool.name }),
+        extensions::tool_icon(s, tool.name),
     );
     let outcome = outcome.map(|outcome| {
         let ink: Color = match outcome.tone {

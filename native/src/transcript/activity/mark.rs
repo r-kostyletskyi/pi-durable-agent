@@ -17,8 +17,8 @@ pub enum Tone {
     Status(StepStatus),
 }
 
-/// What kind of core call a step is, as its icon; the tone says how it went.
-fn tool_icon(tool: &str) -> &'static Icon {
+/// What kind of core call a step is, as its icon, else the one its extension gives; the tone says how it went.
+fn tool_icon(tool: &str, theirs: Option<&'static Icon>) -> &'static Icon {
     match tool {
         "bash" => &TERMINAL,
         "read" => &FILE_TEXT,
@@ -27,13 +27,13 @@ fn tool_icon(tool: &str) -> &'static Icon {
         "grep" | "find" => &SEARCH,
         "ls" => &FOLDER,
         "skill" => &LIGHTBULB,
-        _ => &WRENCH,
+        _ => theirs.unwrap_or(&WRENCH),
     }
 }
 
 /// While it runs, and when it failed or never ran, the mark says how it stands; once done, what kind
 /// of call it was. A done call that changed a file wears the warn tone, so the eye catches it.
-pub fn view(t: &Theme, tone: Tone, tool: Option<&str>) -> El {
+pub fn view(t: &Theme, tone: Tone, tool: Option<&str>, theirs: Option<&'static Icon>) -> El {
     let (ink, fill, glyph) = match tone {
         Tone::Thought => (t.spark, t.spark.alpha(0.15), Some(&SPARKLE)),
         Tone::Status(StepStatus::Pending | StepStatus::Running) => {
@@ -46,7 +46,7 @@ pub fn view(t: &Theme, tone: Tone, tool: Option<&str>) -> El {
             } else {
                 t.ok
             };
-            (ink, ink.alpha(0.15), Some(tool_icon(tool)))
+            (ink, ink.alpha(0.15), Some(tool_icon(tool, theirs)))
         }
         Tone::Status(StepStatus::Error) => (t.danger, t.danger.alpha(0.15), Some(&X)),
         Tone::Status(StepStatus::Stopped) => (t.faint, t.raised, Some(&MINUS)),

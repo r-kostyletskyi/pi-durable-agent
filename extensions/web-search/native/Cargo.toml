@@ -1,0 +1,10 @@
+[package]
+name = "pi-durable-agent-web-search"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+workspace = "../../../native"
+
+[dependencies]
+pi-durable-agent-native-sdk = { path = "../../../native/sdk" }

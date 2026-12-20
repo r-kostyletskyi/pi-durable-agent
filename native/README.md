@@ -460,7 +460,7 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   `pi-durable-agent-<name>`, on `native/sdk/`). Rust links statically, so each half is a line in
   `Cargo.toml`'s dependencies; Cargo cannot take one from a folder scan, so `build.rs` stops the build with
   the missing line, and writes the `use <crate> as _;` that keeps a crate nobody calls linked. A half adds
-  itself to the SDK's `STATUS_ITEMS` and `TOOL_VIEWS` with `register!` (Rune's `rune-register`, a linker
+  itself to the SDK's `STATUS_ITEMS`, `TOOL_VIEWS` and `TOOL_ICONS` with `register!` (Rune's `rune-register`, a linker
   section that works on macOS and iOS), and `src/extensions.rs` reads them, knowing a part's folder only by
   its crate's name: the core names no extension. A part is drawn while `GET /api/extensions` (read at start
   and by Settings) lists its folder as on, so a switch in Settings hides it at once. The app forbids unsafe
@@ -577,8 +577,9 @@ Left for later, on purpose:
   own sections of the sheet (React components). The sheet and its dialogs above a phone's keyboard are not tried on a
   device.
 - **What the extensions' native halves can reach.** The plumbing is in (below); what a half is
-  handed is not: it gets the session id and nothing of the theme, the server or the app's state, so
-  it cannot yet take a theme colour, call its actions or keep state between frames. The first half
+  handed is not: a status item gets the session id and a tool view the app's code block, and nothing of
+  the theme, the server or the app's state, so it cannot yet take a theme colour, call its actions or keep
+  state between frames. The first half
   that needs one adds it to `native/sdk/`.
 - **Protocol types.** `shared/protocol.ts` is mirrored by hand in Rust as the client needs each
   type; generate them only when the copies start to drift.

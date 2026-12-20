@@ -18,3 +18,7 @@ call's `code` shows as highlighted JavaScript instead of JSON with escaped newli
   finishes on it, and at once when the server stops. A script a restart interrupts is not failed; it
   replays on the next process's sandbox.
 - `@earendil-works/pi-codemode` is a direct dependency, pinned to the version `pi-durable` uses.
+
+## Native client
+
+`native/` draws a call's script as a JavaScript code block, as `web.tsx` does.
