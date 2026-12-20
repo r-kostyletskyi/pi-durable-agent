@@ -81,6 +81,7 @@ web/src/           core      React shell
   lib/                       what the folders call: api.ts, conversation.ts, turns.ts, event.ts
   components/ui/             shadcn primitives, imported through the `@/` alias
   styles/                    catppuccin.css, styles.css
+native/            core      Rust client on Rune, a prototype: build, signing, decisions in native/README.md
 test/                        core tests (extensions keep theirs beside server.ts)
 docs/                        what the code is, as it is
 ```
