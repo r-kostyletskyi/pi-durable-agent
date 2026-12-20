@@ -3,13 +3,15 @@
 
 use rune::{El, col, row};
 
+use pi_durable_agent_native_sdk::StatusCx;
+
 use super::{sessions_status, settings};
-use crate::State;
 use crate::protocol::ClientStatus;
 use crate::theme::SM;
 use crate::ui::icon_button::{self, ICON_SM};
 use crate::ui::icons::SETTINGS;
 use crate::ui::status_field;
+use crate::{State, extensions};
 
 /// Web's `h-7`, and `h-11` for a finger.
 const HEIGHT: f32 = 28.0;
@@ -40,12 +42,19 @@ pub fn view(s: &State, window_width: f32, touch: bool) -> El {
     let t = &s.theme;
     let compact = window_width < SM;
     let mut layer = Vec::new();
+    let status = StatusCx { session: s.current };
+    // Web's order: the native halves' items, then the server's fields.
     let fields = |slot: &'static str| {
-        at(s, slot)
-            .map(|field| {
+        extensions::status_items(s, slot)
+            .into_iter()
+            .filter_map(|(krate, item)| {
+                (item.view)(&status)
+                    .map(|el| el.key(format!("status-bar/{slot}/{krate}:{}", item.id)))
+            })
+            .chain(at(s, slot).map(|field| {
                 let key = format!("status-bar/{slot}/{}", field.source);
                 status_field::view(t, field, key, compact)
-            })
+            }))
             .collect::<Vec<_>>()
     };
 

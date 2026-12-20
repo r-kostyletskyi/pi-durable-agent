@@ -104,6 +104,7 @@ extensions/<name>/
   details.tsx    what the Extensions dialog shows about it
   server/        server-only code server.ts imports; Node allowed
   web/           browser-only code web.tsx imports: components, use-*.ts hooks
+  native/        the native client's half: a Rust crate on native/sdk/, linked at build time
   assets/  fixtures/  LICENSE.*
 ```
 
@@ -131,6 +132,7 @@ extensions/<name>/
 | `extensions/*/web.tsx`, `web/` | Status items, panels, settings sections                                      | Vite HMR on change; a deleted file reloads the page       |
 | `extensions/*/server.ts`       | Tools, prompt sections, hooks, `status`, `actions`, `refs.ts`, its `server/` | Reinstalled on save; running calls finish on the old code |
 | `extensions/*/server.test.ts`  | Its tests                                                                    | Not loaded; run by `pnpm test`                            |
+| `extensions/*/native/`         | The native client's status items and tool views                              | A rebuild of `native/`                                    |
 
 ## Before saying "done"
 

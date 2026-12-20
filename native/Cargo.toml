@@ -22,10 +22,18 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11
     "shell-layout",
     "syntax",
 ] }
+pi-durable-agent-native-sdk = { path = "sdk" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # The OS's own TLS and trust store: mkcert's CA, trusted on the phone, is how the LAN server is reached.
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
+# The extensions' native halves, one line each: `build.rs` names the line a folder is missing. Keep them last.
+
+# One workspace, so `--workspace` checks and tests the SDK and the halves with the app. A half sets
+# `package.workspace = "../../../native"`; the first one adds `"../extensions/*/native"` here, as a glob that
+# matches nothing is read as a path.
+[workspace]
+members = ["sdk"]
 
 # A debug build shapes and lays out text 10-50x slower than release, and that is where a session switch
 # spends its time (120 ms median to 9 ms, worst 720 to 41). Dependencies are optimised, this crate is not,

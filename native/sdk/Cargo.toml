@@ -1,0 +1,12 @@
+[package]
+name = "pi-durable-agent-native-sdk"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# The same rev as the app's: an extension's `El` is drawn by the app's Rune.
+rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
+rune-register = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
+serde_json = "1.0.157"

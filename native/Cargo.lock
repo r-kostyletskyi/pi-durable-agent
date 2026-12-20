@@ -294,11 +294,21 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "pi-durable-agent-native"
 version = "0.0.1"
 dependencies = [
+ "pi-durable-agent-native-sdk",
  "rune",
  "rune-kit",
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "pi-durable-agent-native-sdk"
+version = "0.0.1"
+dependencies = [
+ "rune",
+ "rune-register",
+ "serde_json",
 ]
 
 [[package]]
@@ -777,6 +787,11 @@ dependencies = [
  "libc",
  "rune-json",
 ]
+
+[[package]]
+name = "rune-register"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=75744cec4665b9e11516d1a69f31c588cdef3e9a#75744cec4665b9e11516d1a69f31c588cdef3e9a"
 
 [[package]]
 name = "rune-render-core"

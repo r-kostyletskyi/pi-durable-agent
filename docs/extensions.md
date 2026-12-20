@@ -52,6 +52,8 @@ extensions/<name>/
   server/          server-only code server.ts imports; Node APIs allowed; tests beside the file
   web/             browser-only code web.tsx and details.tsx import: one exported component per
                    file, hooks in use-*.ts, browser helpers; tests beside the file
+  native/          the native client's half: a Rust crate `pi-durable-agent-<name>` on
+                   `native/sdk/`, linked into the app at build time
   assets/          fonts, icons, scripts and other files read by path (`sw.js` is one)
   fixtures/        test data
   LICENSE.*        notices for copied code, kept beside the code they cover
@@ -72,8 +74,14 @@ Rules:
   folder is never created.
 - **Shared code is `refs.ts`.** If it outgrows ~300 lines it becomes a `shared/` folder, imported by
   both halves; not before.
+- **A native half is a crate the app links.** `native/Cargo.toml` names the package
+  `pi-durable-agent-<name>`, sets `package.workspace = "../../../native"` and depends on
+  `pi-durable-agent-native-sdk` only; its code adds itself to the SDK's lists with `register!`
+  (`STATUS_ITEMS`, `TOOL_VIEWS`). `native/build.rs` stops the app's build with the line
+  `native/Cargo.toml` is missing, and the app draws a half's items only while `GET /api/extensions`
+  lists its folder as on. It goes live by a rebuild, never by a reload.
 - **Reload follows the folder.** A change in `server.ts`, `refs.ts` or under `server/` reinstalls the
-  extension. A change under `web/`, `assets/` or `fixtures/`, in `web.tsx`, `details.tsx`, a test or a
+  extension. A change under `web/`, `native/`, `assets/` or `fixtures/`, in `web.tsx`, `details.tsx`, a test or a
   Markdown file does not. Helper imports inside the folder carry the entry's version, so the
   reinstalled extension runs the edited `server/*.ts`.
 - **The core's server code comes from `sdk.ts` only.** An entry imports `../../server/sdk.ts`; a file in

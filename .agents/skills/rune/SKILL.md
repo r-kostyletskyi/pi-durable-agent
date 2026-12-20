@@ -84,8 +84,8 @@ backends) are for Rune's own internals: do not apply their micro-optimisations t
 
 ```bash
 cd native
-cargo fmt --check && cargo clippy --all-targets -- -D warnings
-RUNE_STRICT_KEYS=1 RUNE_VERIFY_MEMO=1 cargo test
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+RUNE_STRICT_KEYS=1 RUNE_VERIFY_MEMO=1 cargo test --workspace
 cargo build --target aarch64-apple-ios
 cargo run -- --snap target/x.png --scene sample --size 1100x720   # also 390x844, --scene latte
 cargo run -- --tree target/x.json --scene sample                    # element tree, a11y

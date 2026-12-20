@@ -9,6 +9,7 @@ mod api;
 mod composer;
 mod conversation;
 mod diff;
+mod extensions;
 mod failure;
 mod folders;
 mod format;
@@ -169,6 +170,8 @@ fn main() {
             tx.set_color_scheme(s.theme.flavour.color_scheme());
             stream::follow_list(s);
             shell::read_layout(s);
+            // The native halves draw only for folders the list says are on.
+            shell::settings::read_extensions(s);
         })
     })
     // Quitting must not lose the last write the writers have queued: this waits for them, once. That is the prefs

@@ -69,7 +69,7 @@ The first build takes about 40 s; `ios-device.sh` after that about 10 s.
   certificate) through the OS's TLS.
 - `--snap` renders the window headless; Rune's `--tree`, `--script` and `--scene` work the same way
   and are how an agent checks a screen without opening it.
-- `cargo fmt --check` and `cargo clippy -- -D warnings` pass. `pnpm check` and `pnpm test` do not
+- `cargo fmt --all --check` and `cargo clippy --workspace -- -D warnings` pass. `pnpm check` and `pnpm test` do not
   look at this folder.
 
 Not checked yet: Android, running on Windows (the Windows x64 build cross-compiles here), and what `Platforms` below lists as not tried on an iPad.
@@ -456,6 +456,16 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   thread, as Rune's `examples/fetch` does.
 - **On macOS the content runs under the titlebar**, so the header is the titlebar: it starts after
   `cx.titlebar_inset()` (the traffic lights) and drags the window.
+- **Extensions' native halves are crates the app links** (`extensions/<name>/native/`, package
+  `pi-durable-agent-<name>`, on `native/sdk/`). Rust links statically, so each half is a line in
+  `Cargo.toml`'s dependencies; Cargo cannot take one from a folder scan, so `build.rs` stops the build with
+  the missing line, and writes the `use <crate> as _;` that keeps a crate nobody calls linked. A half adds
+  itself to the SDK's `STATUS_ITEMS` and `TOOL_VIEWS` with `register!` (Rune's `rune-register`, a linker
+  section that works on macOS and iOS), and `src/extensions.rs` reads them, knowing a part's folder only by
+  its crate's name: the core names no extension. A part is drawn while `GET /api/extensions` (read at start
+  and by Settings) lists its folder as on, so a switch in Settings hides it at once. The app forbids unsafe
+  code, which `register!` needs, so it registers nothing itself. A new or changed half needs a rebuild; there
+  is no live reload.
 
 ## Platforms
 
@@ -566,11 +576,9 @@ Left for later, on purpose:
 - **Settings left out**: web's Rebuild button (it builds web's `dist/`), the extensions' details pages and their
   own sections of the sheet (React components). The sheet and its dialogs above a phone's keyboard are not tried on a
   device.
-- **Extensions' native halves** (`extensions/<name>/native/`, in Rust). The React `web.tsx` halves
-  cannot run here. When the first one is needed: `test/extension-layout.test.ts`,
-  `docs/extensions.md` and `AGENTS.md` must allow the folder; Rust links statically, so the app's
-  dependency list is generated from the folders and each crate registers itself (Rune's
-  `rune-register`), keeping the rule that the core names no extension; and a new native extension
-  needs a rebuild, not a live reload.
+- **What the extensions' native halves can reach.** The plumbing is in (below); what a half is
+  handed is not: it gets the session id and nothing of the theme, the server or the app's state, so
+  it cannot yet take a theme colour, call its actions or keep state between frames. The first half
+  that needs one adds it to `native/sdk/`.
 - **Protocol types.** `shared/protocol.ts` is mirrored by hand in Rust as the client needs each
   type; generate them only when the copies start to drift.

@@ -3,11 +3,11 @@
 
 use rune::{El, ScrollSpec, col, text};
 
-use crate::State;
 use crate::step_summary::arg_of;
 use crate::theme::{Theme, text as type_};
 use crate::turns::{StepStatus, ToolStep};
 use crate::ui::{code_block, diff};
+use crate::{State, extensions};
 
 /// A file's language, from its path's extension: the highlighter knows most by it (`ts`, `py`, `yml`, `sh`).
 fn lang_of_path(path: Option<&str>) -> &str {
@@ -73,11 +73,15 @@ pub fn view(s: &State, tool: &ToolStep) -> El {
             .unwrap_or(if lang.is_empty() { "text" } else { lang });
         return code_block::view(s, &copy, title, &content, lang);
     }
+    // A native half's view of the arguments, else their JSON.
+    let drawn = extensions::tool_view(s, tool.name)
+        .zip(tool.args)
+        .and_then(|(view, args)| (view.args)(args));
     let arguments = args_text(tool);
     col()
         .w_full()
         .gap(8.0)
-        .children((!arguments.is_empty()).then(|| pre(t, &arguments, false)))
+        .children(drawn.or_else(|| (!arguments.is_empty()).then(|| pre(t, &arguments, false))))
         .children((!output.is_empty()).then(|| pre(t, output, failed)))
         .children(tool.result.is_some_and(|result| result.truncated).then(|| {
             text("Output cut for the screen.")

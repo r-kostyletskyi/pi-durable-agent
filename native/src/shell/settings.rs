@@ -18,7 +18,7 @@ use crate::theme::{SM, Theme, text as type_, text::medium};
 use crate::ui::icon_button::{self, ICON_SM};
 use crate::ui::icons::X;
 
-pub use extensions::loaded as extensions_loaded;
+pub use extensions::{loaded as extensions_loaded, read as read_extensions};
 pub use server::{shown as server_shown, typed_for_scene as server_typed};
 pub use state::Settings;
 

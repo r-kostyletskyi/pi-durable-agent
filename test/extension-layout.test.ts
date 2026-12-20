@@ -15,7 +15,7 @@ const FILES = new Set([
     "details.tsx",
     "refs.ts",
 ]);
-const FOLDERS = new Set(["server", "web", "assets", "fixtures", "node_modules"]);
+const FOLDERS = new Set(["server", "web", "native", "assets", "fixtures", "node_modules"]);
 
 type Entry = { name: string; isDirectory: () => boolean };
 
