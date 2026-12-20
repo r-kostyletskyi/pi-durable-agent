@@ -1,0 +1,10 @@
+[package]
+name = "pi-durable-agent-native"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Rune is pre-release: pin one `dev` revision exactly and bump it on purpose.
+rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
