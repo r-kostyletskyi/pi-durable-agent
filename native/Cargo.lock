@@ -299,6 +299,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pi-durable-agent-auto-session-name"
+version = "0.0.1"
+dependencies = [
+ "pi-durable-agent-native-sdk",
+]
+
+[[package]]
 name = "pi-durable-agent-bash-timeout"
 version = "0.0.1"
 dependencies = [
@@ -364,6 +371,7 @@ name = "pi-durable-agent-native"
 version = "0.0.1"
 dependencies = [
  "pi-durable-agent-anthropic-subscription",
+ "pi-durable-agent-auto-session-name",
  "pi-durable-agent-bash-timeout",
  "pi-durable-agent-caveman",
  "pi-durable-agent-codemode",
