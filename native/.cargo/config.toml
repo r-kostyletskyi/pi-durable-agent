@@ -2,3 +2,8 @@
 # /usr/lib/swift: point @rpath there, as Xcode does for its apps.
 [target.aarch64-apple-ios]
 rustflags = ["-C", "link-arg=-Wl,-rpath,/usr/lib/swift"]
+
+# Link the MSVC runtime in, so the .exe starts on a Windows without the VC++ Redistributable
+# (otherwise: "VCRUNTIME140.dll was not found").
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
