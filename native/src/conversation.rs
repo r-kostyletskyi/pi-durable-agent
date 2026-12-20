@@ -59,10 +59,12 @@ impl Conversation {
                 // A queue or status a `live` frame leaves out is unchanged since the last one.
                 let queued = live.queued.or_else(|| self.live.queued.take());
                 let status = live.status.or_else(|| self.live.status.take());
+                let revision = live.revision.or(self.live.revision);
                 self.live = ClientLive {
                     blocks,
                     queued,
                     status,
+                    revision,
                     ..live
                 };
             }

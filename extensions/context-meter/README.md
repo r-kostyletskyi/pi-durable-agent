@@ -45,3 +45,9 @@ context holds: the system prompt sections and the tools, each with its size.
 
 The preview is not a provider payload. It excludes the composer's draft, attachments, and blocks
 added by provider serialization or fetch wrappers. Prompt sections can change before sending.
+
+## Native client
+
+`native/` draws the context meter in the composer's status line and its popover with the system prompt's
+sections and the tools, as `web.tsx` does. The popover is capped at a fixed height rather than 70% of the
+window's.

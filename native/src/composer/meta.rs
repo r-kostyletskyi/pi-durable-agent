@@ -4,16 +4,18 @@
 
 use rune::{El, row};
 
-use crate::State;
 use crate::protocol::ClientStatus;
 use crate::ui::status_field;
+use crate::{State, extensions};
 
 /// The place on the screen these fields are for.
 const SLOT: &str = "composer";
 /// Web's `h-6`: the line is as tall as its fields.
 const HEIGHT: f32 = 24.0;
 
-pub fn view(s: &State) -> Option<El> {
+/// The native halves' items of the line come first, then the server's fields, as web's.
+pub fn view(s: &State, layer: &mut Vec<El>) -> Option<El> {
+    let items = extensions::status_views(s, SLOT, layer);
     let fields: Vec<&ClientStatus> = s
         .conversation
         .live
@@ -21,7 +23,7 @@ pub fn view(s: &State) -> Option<El> {
         .iter()
         .filter(|field| field.slot == SLOT)
         .collect();
-    (!fields.is_empty()).then(|| {
+    (!fields.is_empty() || !items.is_empty()).then(|| {
         row()
             .key("composer-status")
             .w_full()
@@ -33,6 +35,7 @@ pub fn view(s: &State) -> Option<El> {
             .clip_rounded(0.0)
             .justify_center()
             .center_y()
+            .children(items)
             .children(fields.into_iter().map(|field| {
                 let key = format!("composer-status/{}", field.source);
                 status_field::view(&s.theme, field, key, false).h(HEIGHT)

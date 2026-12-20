@@ -26,6 +26,18 @@ impl Host for State {
         self.current.is_some() && self.conversation.live.busy
     }
 
+    fn cwd(&self) -> Option<&str> {
+        self.open_row()?.cwd.as_deref()
+    }
+
+    fn model(&self) -> Option<&str> {
+        self.open_row()?.model.as_deref()
+    }
+
+    fn revision(&self) -> u64 {
+        self.conversation.live.revision.unwrap_or(0)
+    }
+
     fn notify(&mut self, tx: &mut Tx, text: String) {
         notice::say(self, tx, Tone::Error, text);
     }
@@ -47,6 +59,13 @@ impl Host for State {
 
     fn waker(&self) -> Option<Waker> {
         self.waker.clone()
+    }
+}
+
+impl State {
+    fn open_row(&self) -> Option<&crate::protocol::SessionSummary> {
+        let id = self.current?;
+        self.rows.iter().find(|row| row.id == id)
     }
 }
 

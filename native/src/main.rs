@@ -14,7 +14,6 @@ mod diff;
 mod extensions;
 mod failure;
 mod folders;
-mod format;
 mod fuzzy;
 mod images;
 mod paging;
@@ -36,7 +35,7 @@ mod turns;
 mod ui;
 mod width;
 
-use pi_durable_agent_native_sdk::theme;
+use pi_durable_agent_native_sdk::{format, theme};
 use rune::{App, AppSpec, Chrome, Tx, WakeKey};
 use state::State;
 use ui::lightbox;

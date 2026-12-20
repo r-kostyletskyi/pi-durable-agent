@@ -382,6 +382,10 @@ pub struct ClientLive {
     /// The fields extensions add to the status places, resolved the same way.
     #[serde(default)]
     pub status: Option<Vec<ClientStatus>>,
+    /// Moves when an extension says the session changed in a way its entries do not show; kept until a frame
+    /// moves it.
+    #[serde(default)]
+    pub revision: Option<u64>,
 }
 
 impl ClientLive {

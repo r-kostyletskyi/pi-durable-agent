@@ -179,7 +179,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
                 tx.focus_when_shown("draft", false);
             }
         });
-    let meta = meta::view(s);
+    let meta = meta::view(s, &mut layer);
     let error = s
         .composer_error
         .as_deref()

@@ -4,7 +4,9 @@
 //! `S`, so Rune's and `rune-kit`'s typed handlers (`Fn(&mut S, &mut Tx)`) work as they do in the app.
 
 pub mod alert;
+pub mod format;
 pub mod icon_button;
+pub mod progress;
 pub mod session_switch;
 pub mod switch;
 pub mod theme;
@@ -26,6 +28,11 @@ pub trait Host: 'static {
     fn session(&self) -> Option<u64>;
     /// Whether the open session's run is going.
     fn busy(&self) -> bool;
+    /// The open session's folder and model, as its row says them.
+    fn cwd(&self) -> Option<&str>;
+    fn model(&self) -> Option<&str>;
+    /// Moves when an extension says the open session changed in a way its entries do not show.
+    fn revision(&self) -> u64;
     /// Says a failure where the app says its own (web's `toast.error`).
     fn notify(&mut self, tx: &mut Tx, text: String);
     /// The halves' own state, one value per type.

@@ -166,6 +166,15 @@ mod tests {
         fn busy(&self) -> bool {
             false
         }
+        fn cwd(&self) -> Option<&str> {
+            None
+        }
+        fn model(&self) -> Option<&str> {
+            None
+        }
+        fn revision(&self) -> u64 {
+            0
+        }
         fn notify(&mut self, _: &mut Tx, _: String) {}
         fn store(&self) -> &Store {
             &self.store
