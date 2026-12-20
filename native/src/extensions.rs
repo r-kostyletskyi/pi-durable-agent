@@ -2,7 +2,7 @@
 //! core names none of them; `halves` is generated from the folders.
 
 use pi_durable_agent_native_sdk::{
-    Actions, Half, Host, SessionMenuItem, SessionRow, StatusItem, Store, ToolView,
+    Actions, DetailsCx, Half, Host, SessionMenuItem, SessionRow, StatusItem, Store, ToolView,
 };
 use rune::{El, Icon, Tx, Waker, el, row};
 
@@ -45,6 +45,11 @@ impl Host for State {
 
     fn sessions(&self) -> Vec<SessionRow<'_>> {
         self.rows.iter().map(row_of).collect()
+    }
+
+    fn details_open(&self) -> Option<&str> {
+        self.settings.finder.as_ref()?;
+        self.settings.extensions.selected.as_deref()
     }
 
     fn append_draft(&mut self, session: u64, text: &str) {
@@ -177,6 +182,14 @@ pub fn tool_icon(s: &State, tool: &str) -> Option<&'static Icon> {
         .flat_map(|(_, half)| half.tool_icons.iter())
         .find(|each| each.tool == tool)
         .map(|each| each.icon)
+}
+
+/// `folder`'s details page, whether or not it is on: web shows it for a folder that is off too.
+pub fn details(s: &State, folder: &str) -> Option<fn(&State, &DetailsCx) -> El> {
+    s.halves
+        .iter()
+        .find(|(name, _)| *name == folder)
+        .and_then(|(_, half)| half.details)
 }
 
 /// The halves' layers over the whole window.

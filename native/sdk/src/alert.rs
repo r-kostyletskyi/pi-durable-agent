@@ -15,3 +15,15 @@ pub fn view(t: &Theme, words: &str) -> El {
         .px(12.0)
         .py(8.0)
 }
+
+/// Web's `Alert tone="warn"`: something to know, not a failure.
+pub fn warn(t: &Theme, words: &str) -> El {
+    text(words.to_owned())
+        .role("status")
+        .wrap()
+        .font(type_::META)
+        .color(t.warn)
+        .fill(t.warn.alpha(0.1))
+        .px(12.0)
+        .py(8.0)
+}

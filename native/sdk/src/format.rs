@@ -112,6 +112,18 @@ pub fn day(at: f64) -> String {
     short_date(&LocalTime::at(at as i64))
 }
 
+/// "Jun 15, 2026, 14:05": Unix milliseconds `at` in the OS's time zone, where web says `toLocaleString()`.
+pub fn moment(at: f64) -> String {
+    let local = LocalTime::at(at as i64);
+    format!(
+        "{}, {}, {:02}:{:02}",
+        short_date(&local),
+        local.year,
+        local.hour,
+        local.minute
+    )
+}
+
 /// "Jun 15": the month and day of a local time.
 fn short_date(local: &LocalTime) -> String {
     const MONTHS: [&str; 12] = [

@@ -38,6 +38,8 @@ pub trait Host: 'static {
     fn notify(&mut self, tx: &mut Tx, text: String);
     /// Every session, unfiltered: the sidebar leaves out those started from another session.
     fn sessions(&self) -> Vec<SessionRow<'_>>;
+    /// The folder whose details page is on screen.
+    fn details_open(&self) -> Option<&str>;
     /// Adds `text` to `session`'s draft, a blank line after what is there (web's `appendComposerDraft`).
     fn append_draft(&mut self, session: u64, text: &str);
     /// Says that `session` did something, as a toast whose press opens it (web's `showSessionAlert`).
@@ -105,6 +107,8 @@ pub struct Half<S> {
     pub session_menu: Vec<SessionMenuItem<S>>,
     pub tool_views: Vec<ToolView>,
     pub tool_icons: Vec<ToolIcon>,
+    /// Its page in the Extensions dialog (web's `details.tsx`), also shown while the folder is off.
+    pub details: Option<fn(&S, &DetailsCx) -> El>,
     /// What it draws over the whole window, a dialog for instance: a layer an item pushes is laid out inside
     /// the item's place.
     pub overlay: Option<fn(&S, &mut Vec<El>)>,
@@ -121,6 +125,7 @@ impl<S> Default for Half<S> {
             session_menu: Vec::new(),
             tool_views: Vec::new(),
             tool_icons: Vec::new(),
+            details: None,
             overlay: None,
             poll: None,
         }
@@ -137,6 +142,12 @@ pub struct StatusItem<S> {
     /// The item, and its overlays (a popover) pushed to the layer; `None` draws nothing, as a web item that
     /// returns `null`.
     pub view: fn(&S, &mut Vec<El>) -> Option<El>,
+}
+
+/// What a details page is drawn for (web's `ExtensionDetailsProps`).
+pub struct DetailsCx {
+    pub enabled: bool,
+    pub installed: bool,
 }
 
 /// A control in the composer's row, beside Stop (web's `composer`).

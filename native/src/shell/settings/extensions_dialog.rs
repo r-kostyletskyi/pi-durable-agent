@@ -11,8 +11,10 @@ use crate::fuzzy::fuzzy_match;
 use crate::protocol::ExtensionInfo;
 use crate::theme::text as type_;
 use crate::ui::dialog::{self, Spec};
-use crate::ui::icons::SEARCH;
+use crate::ui::icon_button::{self, ICON_SM};
+use crate::ui::icons::{ARROW_LEFT, SEARCH};
 use crate::ui::match_text;
+use pi_durable_agent_native_sdk::DetailsCx;
 use pi_durable_agent_native_sdk::alert;
 
 /// Web's `sm:max-w-2xl` and `sm:h-[min(44rem,88dvh)]`.
@@ -29,6 +31,7 @@ pub fn open(s: &mut State) {
 
 fn close(s: &mut State) {
     s.settings.finder = None;
+    s.settings.extensions.selected = None;
     s.settings.extensions.failure = None;
 }
 
@@ -70,15 +73,43 @@ pub fn search<'a>(rows: &'a [ExtensionInfo], query: &str) -> Vec<Found<'a>> {
 
 pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     let query = s.settings.finder.as_ref()?;
-    let body = body(s, query);
+    let held = &s.settings.extensions;
+    let current = held
+        .selected
+        .as_ref()
+        .and_then(|name| held.rows.iter().flatten().find(|row| &row.name == name));
+    let (body, title, description, actions) = match current {
+        Some(current) => (
+            details(s, current),
+            current.title.as_str(),
+            current.description.as_str(),
+            vec![
+                icon_button::view(
+                    &s.theme,
+                    "ext-back",
+                    "Extensions",
+                    &ARROW_LEFT,
+                    ICON_SM,
+                    None,
+                )
+                .on_press(|s: &mut State| s.settings.extensions.selected = None),
+            ],
+        ),
+        None => (
+            body(s, query),
+            "Extensions",
+            "Turn a feature on or off. It applies at once.",
+            Vec::new(),
+        ),
+    };
     Some(dialog::layer(
         s,
         cx,
         Spec {
             key: "extensions-dialog",
-            title: "Extensions",
-            description: "Turn a feature on or off. It applies at once.",
-            actions: Vec::new(),
+            title,
+            description,
+            actions,
             width: WIDTH,
             height: Some(HEIGHT),
             focus_return: "settings-extensions",
@@ -145,6 +176,55 @@ fn body(s: &State, query: &TextEdit) -> El {
     )
 }
 
+/// A folder's page (web's): its switch, why it failed to load, and what its half draws.
+fn details(s: &State, current: &ExtensionInfo) -> El {
+    let t = &s.theme;
+    let held = &s.settings.extensions;
+    let problem = held
+        .failure
+        .as_ref()
+        .filter(|(name, _)| *name == current.name)
+        .map(|(_, message)| message.as_str())
+        .or(current.error.as_deref());
+    let page = crate::extensions::details(s, &current.name).map(|page| {
+        page(
+            s,
+            &DetailsCx {
+                enabled: current.enabled,
+                installed: current.installed,
+            },
+        )
+    });
+    col()
+        .key(format!("ext/{}/details", current.name))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .w_full()
+                .gap(12.0)
+                .px(12.0)
+                .py(12.0)
+                .child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .center_y()
+                        .child(text("Enabled").font(type_::INTERFACE).color(t.ink))
+                        .child(extensions::switch(
+                            s,
+                            current,
+                            format!("ext/{}/details-switch", current.name),
+                        )),
+                )
+                .children(problem.map(|problem| alert::view(t, problem)))
+                .child(el().w_full().h(1.0).fill(t.edge_soft))
+                .children(page),
+        )
+}
+
 /// A folder's row: its name and what it is for, whether it loaded and why not, and its switch.
 fn item(s: &State, held: &Extensions, found: &Found, rule: bool) -> El {
     let t = &s.theme;
@@ -201,6 +281,14 @@ fn item(s: &State, held: &Extensions, found: &Found, rule: bool) -> El {
             info,
             format!("ext/{}/dialog-switch", info.name),
         ));
+    // A folder whose half has a page opens it, as web's row does.
+    let item = if crate::extensions::details(s, &info.name).is_some() {
+        let name = info.name.clone();
+        item.hover_fill(t.raised)
+            .on_press(move |s: &mut State| s.settings.extensions.selected = Some(name.clone()))
+    } else {
+        item
+    };
     if rule {
         item.border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
     } else {

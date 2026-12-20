@@ -21,6 +21,8 @@ pub struct Extensions {
     pub load_error: Option<String>,
     /// The last change the server refused: the folder, and its message, shown on its row.
     pub failure: Option<(String, String)>,
+    /// The folder whose details page the dialog shows, instead of the list.
+    pub selected: Option<String>,
     /// Changes asked for and not answered yet: a list read meanwhile is older than what the switches show.
     pending: usize,
     pub listed: Latest<Result<Vec<ExtensionInfo>, String>>,

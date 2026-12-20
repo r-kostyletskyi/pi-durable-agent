@@ -69,6 +69,6 @@ load instead of silently sending a bad identity.
 
 ## Native client
 
-The request shaping runs on the server, so it applies to the native client too. The
-Extensions dialog's diagnostics and account check (`details.tsx`) are not there: the native client has no
-extension details pages yet.
+The request shaping runs on the server, so it applies to the native client too. `native/` draws the
+Extensions dialog's page as `details.tsx` does: the billing diagnostics, read every three seconds while
+the page is open, and the account check.
