@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 
 use super::attachments::Source;
+use super::commands::new_session;
 use super::model_menu;
 use super::notice::Tone;
 use super::send_modes::SendMode;
@@ -987,4 +988,73 @@ fn the_phone_picker_keeps_clear_of_the_notch_the_home_indicator_and_the_keyboard
         footer_ok[1] + footer_ok[3] <= 844.0 - 300.0,
         "OK ends above the keyboard: {footer_ok:?}"
     );
+}
+
+fn field_height(rt: &Runtime<State>) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("scroll") && e.path.contains("compose"))
+        .expect("the field's scroll box is on screen")
+        .rect[3]
+}
+
+#[test]
+fn the_field_is_two_lines_when_empty_and_grows_to_ten() {
+    let line = crate::theme::text::INTERFACE.line_height;
+    let height = |text: &str| {
+        let mut s = state("http://127.0.0.1:9");
+        s.draft = rune::TextEdit::new(text);
+        field_height(&runtime(s, 1100.0))
+    };
+    assert_eq!(height(""), 2.0 * line, "web's rows=2");
+    assert_eq!(height("a\nb"), 2.0 * line);
+    assert_eq!(height("a\nb\nc"), 3.0 * line);
+    let twelve = (0..12)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(height(&twelve), 10.0 * line, "web's max-h-[10lh]");
+}
+
+#[test]
+fn opening_a_session_gives_its_field_the_keyboard_unless_a_finger_is_in_use() {
+    let focused = |touch: bool| {
+        let mut s = state("http://127.0.0.1:9");
+        s.history.remember(1, "sent before");
+        // The home page: no composer, so no field has the keyboard until a session opens.
+        crate::stream::leave(&mut s);
+        let mut rt = runtime(s, 1100.0);
+        rt.set_touch_controls(touch);
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, _| open(s, 1));
+        rt.frame(1.0 / 60.0);
+        rt.frame(1.0 / 60.0);
+        // The history is the field's own: it walks only when the field has the keys.
+        press(&mut rt, Key::Up);
+        rt.state.draft.text.clone()
+    };
+    assert_eq!(focused(false), "sent before");
+    assert_eq!(focused(true), "");
+}
+
+#[test]
+fn a_session_that_opens_under_an_overlay_does_not_take_the_keyboard_from_it() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/sessions", 201, r#"{"session":9}"#),
+    ]);
+    let mut s = state(&url);
+    crate::stream::leave(&mut s);
+    let mut rt = runtime(s, 1100.0);
+    // The sidebar's search has the keyboard when `/new` is answered.
+    rt.update(crate::shell::sessions::search::start);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.presented_focus_key(), Some("search-box"));
+    rt.update(|s, _| new_session(s, None));
+    stub::next(&requests);
+    until(&mut rt.state, &mut Tx::default(), |s| s.current == Some(9));
+    rt.frame(1.0 / 60.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.current, Some(9));
+    assert_ne!(rt.presented_focus_key(), Some("draft"));
 }

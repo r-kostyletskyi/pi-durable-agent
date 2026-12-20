@@ -10,6 +10,7 @@ use super::sidebar_header::{self, Place};
 use super::sidebar_width;
 use crate::State;
 use crate::folders::working_counts;
+use crate::format::sentence;
 use crate::state::Status;
 use crate::stream::open;
 use crate::theme::text as type_;
@@ -23,7 +24,7 @@ pub fn view(s: &State, lights: f32, width: f32, place: Place, touch: bool) -> El
     let t = &s.theme;
     let body = match &s.status {
         Status::Loading => notice(s, "Loading sessions…".to_owned()),
-        Status::Failed(error) => notice(s, format!("{error}. Trying again…")),
+        Status::Failed(error) => notice(s, format!("{}. Trying again…", sentence(error))),
         Status::Ready => sessions::list(s, touch),
     };
     // Which of the two servers the lists and the conversation come from.

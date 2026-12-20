@@ -9,6 +9,7 @@ mod api;
 mod composer;
 mod conversation;
 mod diff;
+mod failure;
 mod folders;
 mod format;
 mod fuzzy;

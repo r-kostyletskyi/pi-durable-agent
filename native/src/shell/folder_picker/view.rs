@@ -93,7 +93,7 @@ fn toolbar(t: &Theme, browse: &Browse) -> El {
         .into_iter()
         .enumerate()
         .flat_map(|(at, (name, path))| {
-            let separator = (at > 0).then(|| text("/").font(type_::CODE).color(t.faint).mx(4.0));
+            let separator = (at > 0).then(|| text("›").font(type_::CODE).color(t.faint).mx(4.0));
             let part = if at == last {
                 text(name).font(type_::CODE).color(t.ink)
             } else {

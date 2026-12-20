@@ -115,7 +115,8 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     (which asks for the folder), Collapse in the column or Close in the sheet; the heading shows from 288 points, as web's `@max-2xs`.
   - **Status bar** (`status_bar.rs`, `sessions_status.rs`): 28 points (44 under a finger) with the state of the
     app (working, ready or offline from the list stream, an issue in the danger tone) and, in `Menu`, the
-    sessions at work and the ones finished unseen; the server's `start`, `center` and `end` fields drawn
+    sessions at work and the ones finished unseen (a row an extension marks is listed, but is neither counted as working nor as
+    new, as web's `statusRows`); the server's `start`, `center` and `end` fields drawn
     as data by the code the composer's line uses (`ui/status_field.rs`; under `sm` the `end` ones go and a
     `center` one loses its label); the settings gear, which opens Settings.
     The menu's rows are web's `SessionRowContent` (mark, title over folder in mono, age), pressable and
@@ -125,7 +126,7 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   - **Settings** (`settings.rs`, `settings/`, web's `settings/`): a sheet from the right edge, 360 points on a wide
     window and the whole window below `sm`, over everything, the status bar too; Escape or a press outside closes it.
     Its sections are web's order: **Session** (the open session's model, as `provider/id` like web's, and its folder), **Extensions**
-    (a `Switch` for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
+    (web's switch for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
     **Server**; the footer holds the Extensions and Appearance buttons and Restart. A switch moves at once, asks
     `PUT /api/extensions/:name` with `{enabled}`, takes the folder the server answers with and reads the list again;
     a refusal puts it back and says the server's words on the folder's row in the dialog, or as a toast when the dialog
@@ -154,7 +155,10 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     was; the labels' probes and the extensions list follow. Web's Rebuild button is not here: it builds web's `dist/`.
   - **Home** (`home.rs`) is the page when no session is open: what is working, what is not viewed, and the 20
     most recent, and New session, which asks for the folder as the sidebar's plus does. A session started from
-    another has no row anywhere (`folders::sidebar_sessions`); the one that started it shows it at work.
+    another has no row anywhere (`folders::sidebar_sessions`); the one that started it shows it at work. While the
+    list has not come, the page says why and not that there are none: "The server did not answer. Trying again…" in
+    the danger tone, or "Loading sessions…". Its header's Home button is web's mark, `web/public/favicon.png`, drawn as
+    two icons (`ui/icons.rs`: the tile and the pi, in Mocha's `base` and `mauve` whatever the flavour, as the picture is).
   - **The session list** (`src/shell/sessions/`, over `src/folders.rs`, web's `session-folders.ts`, `session-order.ts`
     and `session-nesting.ts` on the cases of `test/session-*.test.ts`): folders by `cwd`, a worktree under its
     repository, newest run first, five sessions a folder then "N more" in steps and "Less", a fold per folder, and
@@ -202,7 +206,9 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     is not said (its own stream says it, as a plain toast at the bottom); a notice about no session is not said
     from the list, as web's `app.tsx`. One toast at a time.
   - **Times** (`main.rs`): the clocks of a run tick each second; the ages ("5m") on the home page and in the
-    status menu each minute, at the minute's boundary, and nothing wakes while neither is shown.
+    status menu each minute, at the minute's boundary, and nothing wakes while neither is shown. An age past a week is
+    a date, "Jun 8", read in the OS's time zone (`rune::time::LocalTime`), as web's is in the reader's, so a session
+    near midnight is on the day the reader sees (`format::ago_in` takes the zone, which the tests fix).
   - **A swipe from the left edge** opens the sheet below `lg` (`edge_swipe.rs`: 32 points from the edge, 60
     across; a swipe that turns more down than across is given up for good), on Rune's `on_edge_drag`, which only a
     finger starts.
@@ -238,7 +244,11 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   (groups, thoughts, the compaction summary) are Rune's headless `Disclosure`, open by key in
   `State::opened`; opening one keeps its header where it is (`Tx::keep_on_screen`), which is what web's
   letting go of the bottom is for. Markdown is `rune-kit`'s (`markdown` and `syntax` features, same rev as
-  `rune`): a finished reply is a `memo`, one still arriving parses only its growing tail. The clocks of a
+  `rune`): a finished reply is a `memo`, one still arriving parses only its growing tail. Prose is web's: the body is
+  `leading-relaxed` (`text::PROSE`, 15 over 24.375), lists indent 20 with `faint` markers, and a table wraps its cells
+  inside the transcript's column, in web's `Table` frame (a soft square border, the panel role under the header, 12 and 6
+  around a cell); the column is `MarkdownStyle::text_width`, read from the viewport the transcript reports and part of the
+  memo's version, so a resize rebuilds the answers on screen. The clocks of a
   run that goes on tick from `poll` once a second while the session is busy, as the wall time the
   window started at plus `Tx::clock`, so a headless capture is the same on every run.
 - **A tool step opens into its body** (`transcript/activity/step_body.rs`, web's `step-body.tsx`): a
@@ -254,7 +264,9 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   step that might open, and the view draws it `whole`, stacked in the transcript's own scroll. The prefs key
   `diff_layout` (`unified`, the default, or `split`; Settings' Appearance sets it) picks the
   layout, and split needs a card 560 pt wide as web's `useRoom` measures it (here the column less what is
-  around the card, the column held to the `width` setting); a card follows the column's width. Colours are `DiffLook`'s slots set from the roles, as web's `diffOptions` sets pierre's.
+  around the card, the column held to the `width` setting); a card follows the column's width. Colours are `DiffLook`'s slots set from the roles, as web's `diffOptions` sets pierre's, and a line's tint is
+  pierre's own `color-mix(in lab, panel, hue)` (`Theme::tinted`, a Lab mix in `theme.rs` tested against the colours web paints:
+  `#323b3c` and `#3f2d3d` under an added and a removed line on Mocha), 20% of the hue in a dark flavour and 12% in a light one.
 - **Pictures** (`src/images.rs`): `GET /api/entry-image` for a tool's, `GET /api/uploads` for a
   message's files, fetched and decoded by Rune's `ImageCache` on workers of its own (`fetch_keyed`,
   thumbnails decoded at card size with `fetch_keyed_scaled`). The cache holds its images weakly, so
@@ -280,7 +292,9 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
 - **The composer is web's sending side** (`src/composer/`, one file per concern as web's `composer/`):
   Return sends and Shift+Return breaks the line, except where the last pointer was a finger
   (`Cx::touch_controls`, web's `(pointer: coarse)`): there Return breaks the line too and ⌘Return sends, the
-  field's `return_inserts_newline`. The field grows to 8 lines, Stop calls `POST /api/abort`, and on the phone the
+  field's `return_inserts_newline`. The field is two lines tall when empty and grows to ten (web's `rows={2}` and `max-h-[10lh]`), and a session that is opened gives
+  it the keyboard, as web's composer does as it mounts (not when the last pointer was a finger, which would raise the software
+  keyboard over the transcript each time); Stop calls `POST /api/abort`, and on the phone the
   composer rides above the keyboard (`cx.keyboard_inset()`). The native client sends no `Origin`, which the
   server's same-origin gate lets through.
   - **Send modes** (`send_modes.rs`): while a run goes, a chevron beside Send opens `rune-kit`'s `Menu` (the
@@ -396,8 +410,21 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   colours through `SyntaxTheme`, mapped as `web/src/lib/highlight.ts` maps them. The components of
   `rune-kit` that take a `Kit` get one per flavour from `Theme::kit`: derived from the canvas, ink and accent,
   then made square (web has no rounded corners), with web's dialog (the panel role, a soft edge, a `sunken/70`
-  scrim) and its tabs (a sunken groove, the selected one raised) set on it. Toasts stay rounded: `rune-kit`
-  hard-codes the radius of its toast surface.
+  scrim, a title in `text-interface` medium) and its tabs (a sunken groove, the selected one raised, 15-point words, as
+  wide as the room and none narrower than its word: `ty.ui` and `segments_fit_labels`; a row of levels that cannot all
+  be read in a phone's width keeps them whole and scrolls) set on it. A menu item and a list row are `text-meta` (12 over
+  18) and 34 points tall (`ty.ui_compact`, `popup_row`), in a menu with 4 points around its items; the completion list's
+  name and words are one row on a baseline, 256 points at most (web's `max-h-64`, which is about seven rows). The
+  keyboard focus ring is the accent at 2 points (`Cx::focus_ring`), web's `ring-2 ring-accent`, where Rune's default is
+  the system's blue. The switch is `ui/switch.rs`, web's square 36 by 20 with a 16-point thumb, on `rune-kit`'s headless
+  `Switch`: the kit's own is a capsule. Toasts stay rounded: `rune-kit` hard-codes the radius of its toast surface.
+- **A failure to reach the server is said as web says it**, not as the system does: `api::plain` turns what ureq says
+  (refused, reset, no route, a read that went silent, an address that is nowhere, a certificate that was not accepted)
+  into "the server did not answer" (web's `issue`), "…in time", "the server's address was not found", "the server's
+  certificate was not accepted" or "the server refused the request (503)", never `io: Connection refused (os error 61)`.
+  The status bar says it as web's issue does, in lower case; the sidebar and the home page start it with a capital.
+- **What is read out holds what is seen** (label in name): a session's row says its title and its age, a folder and a
+  section their name and how many they hold, a menu item of the status menu its title, folder and age.
 - **Cargo features** are each there for one thing: `rune`'s `native-file-dialog` is the desktop's open and save
   dialogs, which the attach button's `Tx::open_files` needs (without it a Mac says "file dialogs need Rune's
   native-file-dialog feature"; iOS has its own document picker); `woff2` decodes web's mono font;
@@ -478,6 +505,23 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 `no unexpired profile for dev.vantuh`: press Run in that Xcode project again. `BUNDLE_ID` and
 `DEVICE` (a UDID from `xcrun devicectl list devices`) override the defaults.
 
+## Where native still differs from web, and why
+
+Found by a side-by-side of both clients on the same sessions; what Rune's own components do not allow, and nothing else:
+
+- **Inline code** is `rune-kit`'s chip: 4 points rounded, about 18 tall, no border, its padding made of spaces that cannot
+  wrap (`inline_code_pad(4)`), where web's is square, 21.5 tall with a soft border. The kit has no setting for the radius, a
+  border or a vertical padding, and what `Markdown::render` returns is one memo placeholder, so there is no tree to walk and
+  put a `SpanBox` (which has all of them) on. A chip that wraps at one of its own spaces paints that space past the end of
+  the line, as a hanging space is, about 8 points into the transcript's margin on a phone; the kit has no setting for it.
+- **A table** keeps the kit's 16 points under it where web has 12 (`table_margin` has no setter), and a chip in a cell is
+  counted by the kit without its padding, so a column can be a few points narrow.
+- **A diff** has a gutter for each side, old and new, where web's has one number (`DiffView` has no single-gutter option).
+- **A menu item**'s right padding is 6 and its label 12 points, as the kit makes it, where web's radio item has `pr-3` and
+  the send modes' labels are 15; the modes mark the chosen one with the kit's dot (`radio`, which a screen reader hears as a radio item, as web's
+  `DropdownMenuRadioItem`), where web draws a check.
+- **The completion list** is 256 points at most, as web's `max-h-64`, which is about seven 34-point rows, not five.
+
 ## Not built yet
 
 Each of these is a step toward the web client's screen, and each proves one thing before the next
@@ -494,7 +538,7 @@ depends on it:
   menu moves it, which web's has too), the fold and the page opening with motion, the extensions' menu items, row
   marks, folder items and filters, the shortcuts of web's commands (`sidebar.toggle`, `session.search`,
   `session.new`, `session.prev`, `session.next`, `session.rename`), the working-state mark's motion (the mark is
-  web's reduced-motion look), the favicon on Home, extensions' status items, header items and home groups, the
+  web's reduced-motion look), the favicon on the collapsed rail (it is on Home), extensions' status items, header items and home groups, the
   folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);
 - platforms: a Windows cross-build, and on an iPad what `Platforms` says was not tried (rotation, Split View, the keyboard,
   the pointer); the macOS app is not notarized, an icon, a launch screen and a version number that moves are not made.

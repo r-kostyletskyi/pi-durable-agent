@@ -88,6 +88,7 @@ fn chip(t: &Theme, card: Card) -> El {
         .center_y()
         .fill(t.raised)
         .border(1.0, if failed { t.danger } else { t.edge_soft })
+        .border_layout()
         .child(media)
         .child(body)
         .children(remove);

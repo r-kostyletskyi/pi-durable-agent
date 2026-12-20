@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use crate::failure::{REFUSED, UNREADABLE, plain, plain_io};
 use crate::folders::FolderLayout;
 use crate::prefs::Prefs;
 use crate::protocol::{
@@ -171,7 +172,14 @@ pub fn send(
     if let Some(mode) = mode {
         body["mode"] = mode.into();
     }
-    post(server, "/api/messages", &body)
+    // Web's words for a refusal of the message (`conversation.ts`), where `post` has the general ones.
+    post(server, "/api/messages", &body).map_err(|error| {
+        if error.starts_with(REFUSED) {
+            "the server refused the message".to_owned()
+        } else {
+            error
+        }
+    })
 }
 
 /// The page of entries older than `before` (`GET /api/history`), oldest first.
@@ -181,29 +189,26 @@ pub fn history(server: &str, session: u64, before: u64) -> Result<ClientHistory,
             "{server}/api/history?session={session}&before={before}"
         ))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     // A page carries whole entries, tool output included: more than ureq's default 10 MB is not a page.
     let body = response
         .body_mut()
         .with_config()
         .limit(64 << 20)
         .read_to_string()
-        .map_err(|error| error.to_string())?;
-    serde_json::from_str(&body).map_err(|error| error.to_string())
+        .map_err(plain)?;
+    serde_json::from_str(&body).map_err(|_| UNREADABLE.to_owned())
 }
 
 /// The body of a GET, as bytes: a picture. A body over `max` bytes is an error, not a truncated picture.
 pub fn bytes(server: &str, path: &str, max: usize) -> Result<Vec<u8>, String> {
-    let mut response = AGENT
-        .get(format!("{server}{path}"))
-        .call()
-        .map_err(|error| error.to_string())?;
+    let mut response = AGENT.get(format!("{server}{path}")).call().map_err(plain)?;
     response
         .body_mut()
         .with_config()
         .limit(max as u64)
         .read_to_vec()
-        .map_err(|error| error.to_string())
+        .map_err(plain)
 }
 
 /// `text` as a URL query value: everything but unreserved characters as `%XX`.
@@ -240,7 +245,7 @@ pub fn upload(
         .post(format!("{server}/api/files"))
         .header("x-filename", uri_component(name))
         .send(body)
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     json_of(&mut response)
 }
 
@@ -248,11 +253,8 @@ pub fn upload(
 fn json_of<T: DeserializeOwned>(
     response: &mut ureq::http::Response<ureq::Body>,
 ) -> Result<T, String> {
-    let body = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| error.to_string())?;
-    serde_json::from_str(&body).map_err(|error| error.to_string())
+    let body = response.body_mut().read_to_string().map_err(plain)?;
+    serde_json::from_str(&body).map_err(|_| UNREADABLE.to_owned())
 }
 
 /// Takes a waiting message out of `pi.inbox`; the server says where it got to: `aborted`, `already_placed`,
@@ -266,7 +268,7 @@ pub fn withdraw(server: &str, session: u64, id: u64) -> Result<String, String> {
         .post(format!("{server}/api/queued/withdraw"))
         .header("content-type", "application/json")
         .send(serde_json::json!({ "session": session, "id": id }).to_string())
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     Ok(json_of::<Answer>(&mut response)?.result)
 }
 
@@ -288,7 +290,7 @@ pub fn skills(server: &str, session: u64) -> Result<Vec<SkillInfo>, String> {
     let mut response = AGENT
         .get(format!("{server}/api/skills?session={session}"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     Ok(json_of::<Answer>(&mut response)?.skills)
 }
 
@@ -301,17 +303,17 @@ pub fn project_files(server: &str, session: u64) -> Result<Vec<String>, String> 
     let mut response = AGENT
         .get(format!("{server}/api/project-files?session={session}"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     // A big project's list is more than the default 10 MB limit of a body read as a string would allow for.
     let body = response
         .body_mut()
         .with_config()
         .limit(64 << 20)
         .read_to_string()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     serde_json::from_str::<Answer>(&body)
         .map(|answer| answer.files)
-        .map_err(|error| error.to_string())
+        .map_err(|_| UNREADABLE.to_owned())
 }
 
 /// What `POST /api/commands` takes.
@@ -334,7 +336,7 @@ pub fn run_command(
         .build()
         .header("content-type", "application/json")
         .send(command_body(session, name, args).to_string())
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     let status = response.status();
     if status.is_success() {
         #[derive(serde::Deserialize)]
@@ -367,7 +369,7 @@ pub fn create_session(server: &str, cwd: Option<&str>) -> Result<u64, String> {
         .post(format!("{server}/api/sessions"))
         .header("content-type", "application/json")
         .send(body.to_string())
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     Ok(json_of::<Answer>(&mut response)?.session)
 }
 
@@ -380,16 +382,16 @@ pub fn sessions(server: &str) -> Result<Vec<SessionSummary>, String> {
     let mut response = AGENT
         .get(format!("{server}/api/sessions"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     let body = response
         .body_mut()
         .with_config()
         .limit(64 << 20)
         .read_to_string()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     serde_json::from_str::<Answer>(&body)
         .map(|answer| answer.sessions)
-        .map_err(|error| error.to_string())
+        .map_err(|_| UNREADABLE.to_owned())
 }
 
 /// Archives a session, or brings it back (`POST /api/sessions/archive`).
@@ -433,7 +435,7 @@ pub fn folder_layout(server: &str) -> Result<FolderLayout, String> {
     let mut response = AGENT
         .get(format!("{server}/api/folder-layout"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     json_of(&mut response)
 }
 
@@ -450,7 +452,7 @@ pub fn favourites(server: &str) -> Result<Vec<String>, String> {
     let mut response = AGENT
         .get(format!("{server}/api/favourites"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     Ok(json_of::<Answer>(&mut response)?.folders)
 }
 
@@ -486,7 +488,7 @@ pub fn list_folders(server: &str, path: Option<&str>, hidden: bool) -> Result<Fo
             if hidden { 1 } else { 0 }
         ))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     json_of(&mut response)
 }
 
@@ -501,7 +503,7 @@ pub fn health(server: &str) -> Result<Health, String> {
     let mut response = AGENT
         .get(format!("{server}/api/health"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     json_of(&mut response)
 }
 
@@ -510,14 +512,14 @@ pub fn models(server: &str) -> Result<Models, String> {
     let mut response = AGENT
         .get(format!("{server}/api/models"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     let body = response
         .body_mut()
         .with_config()
         .limit(16 << 20)
         .read_to_string()
-        .map_err(|error| error.to_string())?;
-    serde_json::from_str(&body).map_err(|error| error.to_string())
+        .map_err(plain)?;
+    serde_json::from_str(&body).map_err(|_| UNREADABLE.to_owned())
 }
 
 /// `POST /api/scoped` and `DELETE /api/scoped` take a model by its provider and id.
@@ -541,7 +543,7 @@ pub fn set_scoped(server: &str, provider: &str, id: &str, add: bool) -> Result<(
             .header("content-type", "application/json")
             .send(body)
     };
-    response.map(drop).map_err(|error| error.to_string())
+    response.map(drop).map_err(plain)
 }
 
 /// What `POST /api/default` takes: the model and thinking level a new session starts with.
@@ -585,7 +587,7 @@ pub fn extensions(server: &str) -> Result<Vec<ExtensionInfo>, String> {
     let mut response = AGENT
         .get(format!("{server}/api/extensions"))
         .call()
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     Ok(json_of::<Answer>(&mut response)?.extensions)
 }
 
@@ -603,7 +605,7 @@ pub fn set_extension_enabled(
         .build()
         .header("content-type", "application/json")
         .send(serde_json::json!({ "enabled": enabled }).to_string())
-        .map_err(|error| error.to_string())?;
+        .map_err(plain)?;
     let status = response.status();
     if status.is_success() {
         return json_of(&mut response);
@@ -629,7 +631,7 @@ fn put(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String>
         .header("content-type", "application/json")
         .send(body.to_string())
         .map(drop)
-        .map_err(|error| error.to_string())
+        .map_err(plain)
 }
 
 fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String> {
@@ -638,7 +640,7 @@ fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String
         .header("content-type", "application/json")
         .send(body.to_string())
         .map(drop)
-        .map_err(|error| error.to_string())
+        .map_err(plain)
 }
 
 /// Whether a read of a stream failed for want of anything to read: ureq hands its own timeout over as an
@@ -732,7 +734,7 @@ pub fn follow<T: DeserializeOwned>(
                             if is_timeout(&error) {
                                 servers.reprobe();
                             }
-                            error.to_string()
+                            plain_io(&error)
                         }
                     }
                 }
@@ -740,7 +742,7 @@ pub fn follow<T: DeserializeOwned>(
                     if !fresh {
                         servers.reprobe();
                     }
-                    error.to_string()
+                    plain(error)
                 }
             };
             if stop.load(Ordering::Relaxed) {
@@ -750,7 +752,7 @@ pub fn follow<T: DeserializeOwned>(
             if moved.load(Ordering::Relaxed) {
                 continue;
             }
-            send(Err(format!("{server}: {dropped}")));
+            send(Err(dropped));
             std::thread::sleep(Duration::from_millis((1000 << failures.min(3)).min(5000)));
             failures += 1;
         }
@@ -781,6 +783,30 @@ mod tests {
             }
         });
         url
+    }
+
+    #[test]
+    fn a_message_the_server_refuses_is_said_in_web_s_words() {
+        let (url, _) = crate::stub::answering(400, r#"{"error":"no"}"#);
+        assert_eq!(
+            send(&url, 1, "hi", &[], None).unwrap_err(),
+            "the server refused the message"
+        );
+        // Any other call says what the status was.
+        let (url, _) = crate::stub::answering(503, "{}");
+        assert_eq!(
+            history(&url, 1, 5).unwrap_err(),
+            "the server refused the request (503)"
+        );
+    }
+
+    #[test]
+    fn a_refused_connection_reaches_a_caller_as_one_short_sentence() {
+        // Nothing listens on the discard port.
+        let said = send("http://127.0.0.1:9", 1, "hi", &[], None).unwrap_err();
+        assert_eq!(said, "the server did not answer");
+        let said = history("http://127.0.0.1:9", 1, 5).unwrap_err();
+        assert_eq!(said, "the server did not answer");
     }
 
     #[test]

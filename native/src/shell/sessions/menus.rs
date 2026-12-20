@@ -57,6 +57,7 @@ fn styled(t: &Theme, target: &Target) -> Menu {
         .placement(Placement::BottomEnd)
         .gutter(4.0)
         .min_width(MIN_WIDTH)
+        .padding(4.0)
         .surface_fill(t.panel)
         .inner_border(1.0)
         .border_color(t.edge_soft)

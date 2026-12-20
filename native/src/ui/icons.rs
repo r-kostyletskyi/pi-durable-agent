@@ -203,6 +203,20 @@ pub static HOUSE: Icon = Icon {
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>"#,
 };
 
+/// Web's mark, `web/public/favicon.png`, drawn as two layers on a 128-unit box: the rounded tile (a fill) and the
+/// pi (a stroke), each in a colour of its own, which the theme names (`Theme::logo`).
+pub static LOGO_TILE: Icon = Icon {
+    name: "logo-tile",
+    view: 128.0,
+    body: r#"<rect width="128" height="128" rx="28" fill="currentColor"/>"#,
+};
+
+pub static LOGO_PI: Icon = Icon {
+    name: "logo-pi",
+    view: 128.0,
+    body: r#"<g stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M30 44H98"/><path d="M50 44V92"/><path d="M80 44V74Q80 92 92 92"/></g>"#,
+};
+
 pub static CIRCLE_CHECK: Icon = Icon {
     name: "lucide-circle-check",
     view: 24.0,

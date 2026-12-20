@@ -38,17 +38,44 @@ pub fn syntax_theme(t: &Theme) -> SyntaxTheme {
     )
 }
 
-fn style(t: &Theme) -> MarkdownStyle {
-    MarkdownStyle::neutral(t.flavour.dark())
+/// The width of the transcript's text column less `inset`, what the block keeps around its text, or
+/// `None` before the transcript has reported its width. Tables fit to it, as web's wrap in theirs.
+fn column(s: &State, inset: f32) -> Option<f32> {
+    let viewport = s.viewport.0;
+    (viewport > 0.0).then(|| (viewport - 32.0).min(s.width.column().unwrap_or(f32::MAX)) - inset)
+}
+
+fn style(t: &Theme, column: Option<f32>) -> MarkdownStyle {
+    let style = MarkdownStyle::neutral(t.flavour.dark())
         .text(t.ink)
-        .muted(t.muted)
+        // Its list markers: web's `marker:text-faint`.
+        .muted(t.faint)
         .link(t.info)
-        .body_font(type_::INTERFACE)
+        .body_font(type_::PROSE)
         .heading_color(t.ink)
         .heading_font(1, semibold(type_::HEADING))
         .heading_font(2, semibold(type_::SUBHEADING))
-        .heading_font(3, semibold(type_::INTERFACE))
+        .heading_font(3, semibold(type_::PROSE))
+        // Web's blocks are 12 apart (`gap-3`); a heading adds its `mt-2` or `mt-1`.
+        .paragraph_margin(0.0, 12.0)
+        .heading_margin(1, 20.0, 12.0)
+        .heading_margin(2, 20.0, 12.0)
+        .heading_margin(3, 16.0, 12.0)
+        .heading_margin(4, 12.0, 12.0)
+        .code_margin(12.0, 12.0)
+        .list(20.0, 4.0)
+        .list_markers_outside(true)
+        .inline_code_font(0.88, 400.0)
         .inline_code_bg(t.raised)
+        // Web's `px-1`; the kit's chip is rounded and not as tall as web's, which has no setting (README).
+        .inline_code_pad(4.0)
+        // Web's `Table`: a square soft frame, the panel role under the header, 12 and 6 points in a cell,
+        // and the whole width of the column.
+        .table(t.edge_soft, t.panel)
+        .table_header_text(t.ink)
+        .table_cell_padding(12.0, 6.0)
+        .table_tabular_figures(false)
+        .table_full_width(true)
         .code_block(t.sunken, t.edge_soft)
         .code_block_radius(0.0)
         .table_radius(0.0)
@@ -57,7 +84,11 @@ fn style(t: &Theme) -> MarkdownStyle {
         .plain_code_text(t.ink)
         .syntax_theme(syntax_theme(t))
         .quote(t.edge, 2.0, 12.0, t.muted)
-        .rule(t.edge_soft)
+        .rule(t.edge_soft);
+    match column {
+        Some(width) => style.text_width(width),
+        None => style,
+    }
 }
 
 /// A fence long enough that nothing in `code` closes it.
@@ -83,15 +114,16 @@ pub fn code(t: &Theme, key: &str, code: &str, lang: &str) -> El {
         Markdown::new(fence(code, lang))
             .key(key)
             .scroll_wide(true)
-            .render(&style(t))
+            .render(&style(t, None))
     })
 }
 
 /// The words of an answer, or a compaction's summary, as markdown under `key`. A finished text is built
 /// once and kept while it stays on screen; one still arriving parses only its growing tail, which
 /// `rune-kit` does for the same key. `quotable` text can be selected, and the selection offered to quote.
-pub fn view(s: &State, key: &str, text: &str, streaming: bool, quotable: bool) -> El {
+pub fn view(s: &State, key: &str, text: &str, streaming: bool, quotable: bool, inset: f32) -> El {
     let t = &s.theme;
+    let column = column(s, inset);
     // The copy button that shows its check is part of the block it is in: the version says so.
     let copied = s
         .copied
@@ -129,7 +161,7 @@ pub fn view(s: &State, key: &str, text: &str, streaming: bool, quotable: bool) -
         if quotable {
             markdown = markdown.selectable(true);
         }
-        let view = markdown.render(&style(t));
+        let view = markdown.render(&style(t, column));
         if !quotable {
             return view;
         }
@@ -143,6 +175,10 @@ pub fn view(s: &State, key: &str, text: &str, streaming: bool, quotable: bool) -
     if streaming {
         build()
     } else {
-        memo(key, (t.flavour, text, quotable, copied), build)
+        memo(
+            key,
+            (t.flavour, text, quotable, copied, column.map(f32::to_bits)),
+            build,
+        )
     }
 }

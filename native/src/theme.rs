@@ -9,7 +9,8 @@ use std::sync::OnceLock;
 use rune::tok::TextStyle;
 use rune::{Color, ColorScheme, El, Shadow};
 use rune_kit::{
-    DialogMetrics, Kit, PaletteFocus, PaletteSeed, Radius, SegmentedLook, SegmentedMetrics,
+    DialogMetrics, Kit, PaletteFocus, PaletteSeed, PopupRowMetrics, Radius, SegmentedLook,
+    SegmentedMetrics,
 };
 
 // The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
@@ -294,11 +295,19 @@ impl Theme {
             // The hairline `SplitView` draws between the sidebar and the conversation: web's soft edge. The same
             // colour also draws `Menu` separators and `rune-kit`'s scroll bars, which web draws in it too.
             kit.c.border_muted = self.edge_soft;
-            // Web's `Switch`: an `edge` track, a `canvas` thumb, and the accent when on.
-            kit.c.layer_04 = self.edge;
-            kit.c.knob = self.canvas;
-            kit.c.knob_on = self.canvas;
+            // A menu item and a list row are web's `text-meta` (12 over 18) with `py-2`: 34 points tall.
+            kit.ty.ui_compact = text::META;
+            // A tab is `text-interface` (15), and a row of them is as wide as the room, none narrower than its
+            // word: web's `flex-1` over `whitespace-nowrap`.
+            kit.ty.ui = text::INTERFACE;
+            kit.segments_fit_labels = true;
+            kit.metrics.popup_row = Some(PopupRowMetrics {
+                height: 34.0,
+                ..PopupRowMetrics::kit(&kit)
+            });
             kit.metrics.dialog = Some(DialogMetrics {
+                // Web's `DialogTitle`: `text-interface font-medium`.
+                title: Some(text::medium(text::INTERFACE)),
                 fill: Some(self.panel),
                 border_width: 1.0,
                 border_color: Some(self.edge_soft),
@@ -307,7 +316,8 @@ impl Theme {
             // Web's `TabsList`: a sunken groove with 2 points around and between its triggers, the
             // selected one raised and in ink, the others muted.
             kit.metrics.segmented = Some(SegmentedMetrics {
-                height: 33.0,
+                // `py-1` around a 22.5 line, and the 2 points of the groove.
+                height: 34.5,
                 padding_x: 8.0,
                 inset: 2.0,
                 gap: 2.0,
@@ -322,6 +332,24 @@ impl Theme {
             });
             kit
         })
+    }
+
+    /// Web's `color-mix(in lab, panel, hue)` of the diff library (pierre): `hue` makes `dark` of the result in a
+    /// dark flavour and `light` in a light one. The mix is in Lab, which keeps the lightness of the panel; a plain
+    /// alpha over it would lift it.
+    pub fn tinted(&self, hue: Color, dark: f32, light: f32) -> Color {
+        lab_mix(
+            self.panel,
+            hue,
+            if self.flavour.dark() { dark } else { light },
+        )
+    }
+
+    /// The colours of web's mark: its tile and its pi. The favicon is a picture in Mocha's colours whatever the
+    /// flavour, so they are Mocha's `base` and `mauve`, as the roles name them there.
+    pub fn logo(&self) -> (Color, Color) {
+        let mocha = Theme::new(Flavour::Mocha);
+        (mocha.canvas, mocha.accent)
     }
 
     /// The `tag-*` role of a folder's hue.
@@ -430,6 +458,57 @@ impl Theme {
     }
 }
 
+/// CSS's `color-mix(in lab, base, tint share)`: the two in CIE Lab (D50, as CSS defines it), `share` of the way
+/// from `base` to `tint`.
+fn lab_mix(base: Color, tint: Color, share: f32) -> Color {
+    let share = share.clamp(0.0, 1.0);
+    // Linear sRGB to XYZ under D50 (Bradford) and back, and D50's white.
+    const TO_XYZ: [[f32; 3]; 3] = [
+        [0.4360747, 0.3850649, 0.1430804],
+        [0.2225045, 0.7168786, 0.0606169],
+        [0.0139322, 0.0971045, 0.7141733],
+    ];
+    const FROM_XYZ: [[f32; 3]; 3] = [
+        [3.133_856, -1.616_866_7, -0.490_614_6],
+        [-0.978_768_4, 1.916_141_5, 0.033_454],
+        [0.071_945_3, -0.228_991_4, 1.405_242_7],
+    ];
+    const WHITE: [f32; 3] = [0.96422, 1.0, 0.82521];
+    const EPSILON: f32 = 216.0 / 24389.0;
+    const KAPPA: f32 = 24389.0 / 27.0;
+    let apply =
+        |m: [[f32; 3]; 3], v: [f32; 3]| m.map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+    let to_lab = |c: Color| {
+        let xyz = apply(TO_XYZ, [c.r, c.g, c.b]);
+        let [fx, fy, fz] = std::array::from_fn(|i| {
+            let t = xyz[i] / WHITE[i];
+            if t > EPSILON {
+                t.cbrt()
+            } else {
+                (KAPPA * t + 16.0) / 116.0
+            }
+        });
+        [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+    };
+    let [l, a, b] = std::array::from_fn(|i| {
+        let (from, to) = (to_lab(base)[i], to_lab(tint)[i]);
+        from + (to - from) * share
+    });
+    let fy = (l + 16.0) / 116.0;
+    let f = [a / 500.0 + fy, fy, fy - b / 200.0];
+    let xyz: [f32; 3] = std::array::from_fn(|i| {
+        let cube = f[i].powi(3);
+        WHITE[i]
+            * if cube > EPSILON {
+                cube
+            } else {
+                (116.0 * f[i] - 16.0) / KAPPA
+            }
+    });
+    let [r, g, b] = apply(FROM_XYZ, xyz);
+    Color { r, g, b, a: 1.0 }
+}
+
 /// Type sizes of `styles.css`. Web leaves the line height of the small steps to Tailwind's
 /// preflight, which is 1.5 of the size; `subheading` and `heading` name theirs.
 pub mod text {
@@ -447,6 +526,8 @@ pub mod text {
     pub const UI: TextStyle = step(14.0, 21.0, 400.0);
     /// The body text.
     pub const INTERFACE: TextStyle = step(15.0, 22.5, 400.0);
+    /// The body text of Markdown, which web sets `leading-relaxed` (1.625 of its size).
+    pub const PROSE: TextStyle = step(15.0, 24.375, 400.0);
     pub const SUBHEADING: TextStyle = step(16.0, 24.0, 400.0);
     pub const HEADING: TextStyle = step(18.0, 28.0, 400.0);
     /// A diff's line height.
@@ -486,6 +567,8 @@ pub const LG: f32 = 1024.0;
 pub const STRIPE: f32 = 3.0;
 /// The floor of a pane header.
 pub const HEADER: f32 = 45.0;
+/// The sidebar's header row: 44 points, with no rule under it.
+pub const SIDEBAR_HEADER: f32 = 44.0;
 /// Web's `--chat-width` default, 46rem: the transcript's text stays this wide in a wide window.
 pub const CHAT_WIDTH: f32 = 736.0;
 /// The `wide` choice of the width setting, 72rem.
@@ -500,3 +583,29 @@ pub static MONO_FONTS: [&[u8]; 2] = [
     include_bytes!("../../web/src/fonts/JetBrainsMono.woff2"),
     include_bytes!("../../web/src/fonts/JetBrainsMono-Italic.woff2"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(got: Color, want: u32) {
+        let want = Color::srgb(want);
+        for (g, w) in [(got.r, want.r), (got.g, want.g), (got.b, want.b)] {
+            assert!((g - w).abs() < 0.001, "{got:?} is not {want:?}");
+        }
+    }
+
+    #[test]
+    fn a_diff_line_is_the_panel_mixed_in_lab_with_its_hue_as_web_s_library_mixes_it() {
+        let mocha = Theme::new(Flavour::Mocha);
+        // What the web client paints under an added and a removed line on Mocha.
+        close(mocha.tinted(mocha.ok, 0.2, 0.12), 0x323b3c);
+        close(mocha.tinted(mocha.danger, 0.2, 0.12), 0x3f2d3d);
+        // Light flavours mix in less.
+        let latte = Theme::new(Flavour::Latte);
+        assert_eq!(
+            latte.tinted(latte.ok, 0.2, 0.12),
+            lab_mix(latte.panel, latte.ok, 0.12)
+        );
+    }
+}

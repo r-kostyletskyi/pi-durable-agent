@@ -54,6 +54,8 @@ pub fn view(s: &State, turn_key: &str, summary: Option<&str>) -> El {
                     summary,
                     false,
                     false,
+                    // The box's 12 points of padding on each side and its border.
+                    26.0,
                 ))
         },
     );

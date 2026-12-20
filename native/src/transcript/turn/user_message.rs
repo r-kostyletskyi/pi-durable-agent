@@ -18,7 +18,7 @@ pub fn view(s: &State, key: &str, user: User) -> El {
         let local = LocalTime::at(at as i64);
         text(format!("{:02}:{:02}", local.hour, local.minute))
             .font(type_::META)
-            .color(t.faint)
+            .color(t.muted)
             .self_end()
     });
     let (quotes, rest) = match split_quote(user.text) {

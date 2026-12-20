@@ -4,13 +4,13 @@
 //! does (the sheet's of web waits for the answer; the two agree once it comes).
 
 use rune::{El, Latest, row, text};
-use rune_kit::Switch;
 
 use crate::State;
 use crate::composer::notice::{self, Tone};
 use crate::protocol::ExtensionInfo;
 use crate::stream::background;
 use crate::theme::text as type_;
+use crate::ui::switch;
 use crate::{api, shell::settings::content};
 
 #[derive(Default)]
@@ -107,15 +107,13 @@ pub fn toggle(s: &mut State, name: &str, enabled: bool) {
 pub fn switch(s: &State, row: &ExtensionInfo, key: String) -> El {
     let name = row.name.clone();
     let enabled = row.enabled;
-    Switch::new(enabled)
-        .key(key)
-        .label(format!("Enable {}", row.title))
-        .hide_label()
-        .web()
-        .flat()
-        .track_on_color(s.theme.accent)
-        .on_toggle(move |s: &mut State| toggle(s, &name, !enabled))
-        .build(s.theme.kit())
+    switch::view(
+        &s.theme,
+        key,
+        format!("Enable {}", row.title),
+        enabled,
+        move |s: &mut State| toggle(s, &name, !enabled),
+    )
 }
 
 /// One switch per folder that asked for one (`toggle`), on or off; nothing when none did, or before the server

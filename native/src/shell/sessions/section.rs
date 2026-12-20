@@ -53,7 +53,7 @@ pub fn view(s: &State, section: &Section<'_>, touch: bool) -> El {
         let mut line = row()
             .key(format!("section/{id}/fold"))
             .role("button")
-            .label(section.name.clone())
+            .label(format!("{} {}", section.name, section.folders))
             .expanded(!section.folded)
             .grow(1.0)
             .min_w(0.0)

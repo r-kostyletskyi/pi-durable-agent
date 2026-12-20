@@ -69,6 +69,12 @@ pub fn view(s: &State, cx: &Cx<State>, layer: &mut Vec<El>) {
         .child(browse)
         .child(thinking_section(
             t,
+            // The dialog's width less the 12 points the section keeps on each side.
+            (if narrow {
+                window_width - left - right
+            } else {
+                WIDTH
+            }) - 24.0,
             &levels,
             &thinking,
             picked.clone(),
@@ -117,13 +123,27 @@ pub fn view(s: &State, cx: &Cx<State>, layer: &mut Vec<El>) {
         .build(t.kit(), layer);
 }
 
+/// What a row of tabs needs to be as wide as its words and no wider, as web's `inline-flex` list is: each word and
+/// its `px-2`, the 2 points between and around them.
+fn tabs_width<S: AsRef<str>>(t: &Theme, labels: &[S]) -> f32 {
+    let font = t.kit().ty.ui;
+    let words: f32 = labels
+        .iter()
+        .map(|label| rune::text::measure(label.as_ref(), &[], font, None).0 + 16.0)
+        .sum();
+    // The gaps, the groove's 2 points on each side, and a point of slack: the kit shares the room out by what a word
+    // measures, and a width a rounding short of it would give the last word an equal share and cut it.
+    words + 2.0 * (labels.len() as f32 - 1.0) + 4.0 + 1.0
+}
+
 /// The title and the tabs, over a soft rule; the close button sits at the corner.
 fn header(t: &Theme, menu: &Menu, top: f32) -> El {
-    let tabs = SegmentedControl::new(&["scoped", "all"], Some(usize::from(menu.tab == Tab::All)))
+    let labels = ["scoped", "all"];
+    let tabs = SegmentedControl::new(&labels, Some(usize::from(menu.tab == Tab::All)))
         .key("model-tabs")
         .label("Models")
         .as_tabs()
-        .fit()
+        .width(Some(tabs_width(t, &labels)))
         .on_pick(|s: &mut State, at: usize, _: &mut Tx| {
             if let Some(menu) = s.picker.menu_mut() {
                 menu.tab = if at == 1 { Tab::All } else { Tab::Scoped };
@@ -319,17 +339,24 @@ fn apply_model(s: &mut State, model: &ModelChoice) {
 
 fn thinking_section(
     t: &Theme,
+    room: f32,
     levels: &[String],
     shown: &str,
     picked: Option<ModelChoice>,
     is_default: bool,
 ) -> El {
     let selected = levels.iter().position(|level| level == shown);
-    let mut tabs = SegmentedControl::new(levels, selected)
+    let tabs = SegmentedControl::new(levels, selected)
         .key("thinking")
         .label("Thinking")
-        .as_tabs()
-        .width(None);
+        .as_tabs();
+    // As wide as the room, each as wide as its word at least. Levels that cannot all be read in it (a phone's
+    // width, six or seven of them) keep their words whole and scroll sideways, where the kit would cut each short.
+    let mut tabs = if tabs_width(t, levels) <= room {
+        tabs.width(None)
+    } else {
+        tabs.fit().scrolls(true)
+    };
     for (at, level) in levels.iter().enumerate() {
         tabs = tabs.segment_active_ink(at, level_ink(t, level));
     }

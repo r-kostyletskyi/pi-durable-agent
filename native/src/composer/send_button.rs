@@ -86,6 +86,7 @@ fn menu(s: &State, layer: &mut Vec<El>) -> El {
             .focus_return("draft")
             // Web's check column sits before the labels.
             .check_placement(MenuCheckPlacement::Leading)
+            .padding(4.0)
             .surface_fill(t.panel)
             .inner_border(1.0)
             .border_color(t.edge_soft)

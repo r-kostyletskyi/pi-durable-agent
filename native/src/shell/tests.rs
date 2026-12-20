@@ -406,3 +406,82 @@ fn the_collapsed_rail_has_no_grip_to_drag_or_tab_to() {
     assert!(rt.find("sidebar-grip").is_none());
     assert!(rt.find("expand").is_some());
 }
+
+fn texts(rt: &Runtime<State>) -> Vec<String> {
+    rt.elements()
+        .into_iter()
+        .filter_map(|e| e.text)
+        .collect::<Vec<_>>()
+}
+
+#[test]
+fn home_says_the_server_did_not_answer_while_the_list_is_failing_and_not_that_there_are_no_sessions()
+ {
+    let mut state = State::with(Prefs::memory());
+    state.status = crate::state::Status::Failed("the server did not answer".into());
+    let rt = runtime(state, DESKTOP);
+    let said = texts(&rt);
+    assert!(
+        said.iter()
+            .any(|text| text == "The server did not answer. Trying again…"),
+        "{said:?}"
+    );
+    assert!(!said.iter().any(|text| text == "No sessions yet"));
+
+    let mut state = State::with(Prefs::memory());
+    state.status = crate::state::Status::Ready;
+    assert!(
+        texts(&runtime(state, DESKTOP))
+            .iter()
+            .any(|text| text == "No sessions yet")
+    );
+}
+
+fn label_of(rt: &Runtime<State>, key: &str) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no {key}"))
+        .label
+        .unwrap_or_default()
+}
+
+#[test]
+fn what_is_read_out_holds_what_is_seen_in_the_rows_and_the_folders() {
+    let rt = sample(DESKTOP);
+    let s = &rt.state;
+    let seen = texts(&rt);
+    // A row says its title and its age, both of which it shows.
+    let row = s.rows.iter().find(|row| row.active_at.is_some()).unwrap();
+    let (title, age) = (
+        row.title.clone().unwrap_or_default(),
+        crate::format::ago(row.active_at.unwrap(), s.now),
+    );
+    let name = label_of(&rt, &format!("row/{}/open", row.id));
+    assert_eq!(name, format!("{title}, {age}"));
+    assert!(seen.contains(&age), "{age} is on screen: {seen:?}");
+    // The status bar's trigger has no label of its own: it is read out as the words it shows.
+    assert_eq!(label_of(&rt, "sessions-status"), "");
+    assert!(
+        seen.iter()
+            .any(|text| ["ready", "working", "offline"].contains(&text.as_str())),
+        "{seen:?}"
+    );
+    // A folder says its name and how many it holds, which it shows.
+    let folder = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("folder/") && key.ends_with("/fold"))
+        })
+        .expect("a folder");
+    let label = folder.label.unwrap_or_default();
+    assert!(
+        label
+            .rsplit_once(' ')
+            .is_some_and(|(_, count)| count.parse::<usize>().is_ok()),
+        "{label}"
+    );
+}

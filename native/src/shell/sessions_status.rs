@@ -36,18 +36,35 @@ pub fn state_of(connected: bool, busy: bool, issue: Option<&str>) -> (Tone, Stri
     }
 }
 
-/// What the menu lists besides the open session, as web's `statusRows`: sessions at work, then those that
+/// The sessions the menu lists besides the open one, as web's `statusRows`.
+pub struct Others<'a> {
+    /// At work: counted, and listed first.
+    pub working: Vec<&'a SessionSummary>,
+    /// Idle, with a mark an extension holds on the row: listed, but neither working nor new.
+    pub marked: Vec<&'a SessionSummary>,
+    /// Finished while nobody looked, and not marked.
+    pub unseen: Vec<&'a SessionSummary>,
+}
+
+/// What the menu lists besides the open session: sessions at work, those an extension marks, and those that
 /// finished while nobody looked. Archived ones and the open one are left out; the rows come newest first.
-pub fn others(
-    rows: &[SessionSummary],
-    current: Option<u64>,
-) -> (Vec<&SessionSummary>, Vec<&SessionSummary>) {
+pub fn others(rows: &[SessionSummary], current: Option<u64>) -> Others<'_> {
     let listed = sidebar_sessions(rows)
         .into_iter()
         .filter(|row| !row.archived && Some(row.id) != current);
     let working = listed.clone().filter(|row| row.busy).collect();
-    let unseen = listed.filter(|row| row.unseen && !row.busy).collect();
-    (working, unseen)
+    let marked = listed
+        .clone()
+        .filter(|row| !row.busy && row.mark.is_some())
+        .collect();
+    let unseen = listed
+        .filter(|row| row.unseen && !row.busy && row.mark.is_none())
+        .collect();
+    Others {
+        working,
+        marked,
+        unseen,
+    }
 }
 
 /// The trigger and, in `layer`, the menu it opens.
@@ -59,11 +76,15 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
     // A session started from another has no row: the row that holds it stands in for it.
     let holder = holding_row(s.current, &s.rows);
     let focus = holder.or(s.current);
-    let (working, unseen) = others(&s.rows, focus);
-    // The open session is listed only while it is at work, like the others.
+    let Others {
+        working,
+        marked,
+        unseen,
+    } = others(&s.rows, focus);
+    // The open session is listed only while it is at work or marked, like the others.
     let active = focus
         .and_then(|id| s.rows.iter().find(|row| row.id == id))
-        .filter(|row| row.busy);
+        .filter(|row| row.busy || row.mark.is_some());
 
     let mark = match tone {
         Tone::Ok => t.ok,
@@ -125,6 +146,7 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
         // Web's `w-80 max-w-[calc(100vw-1rem)]`.
         .min_width(WIDTH.min(window - 16.0))
         .max_width(WIDTH.min(window - 16.0))
+        .padding(4.0)
         .surface_fill(t.panel)
         .inner_border(1.0)
         .border_color(t.edge_soft)
@@ -133,10 +155,10 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
         // Pressing the open one only closes the menu.
         menu = menu.custom(item(t, open_row, s.now, holder.is_none()));
     }
-    for each in working.iter().chain(&unseen) {
+    for each in working.iter().chain(&marked).chain(&unseen) {
         menu = menu.custom(item(t, each, s.now, false));
     }
-    if active.is_none() && working.is_empty() && unseen.is_empty() {
+    if active.is_none() && working.is_empty() && marked.is_empty() && unseen.is_empty() {
         menu = menu.custom(
             text("No session is working")
                 .font(type_::META)
@@ -154,6 +176,16 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
     menu.build(t.kit(), layer)
 }
 
+/// What is read out for an item: the title, the folder and the age, all of which it shows.
+fn item_name(session: &SessionSummary, now: f64) -> String {
+    let mut parts = vec![
+        session.title.as_deref().unwrap_or("New session").to_owned(),
+        format::folder_name(session.cwd.as_deref()).to_owned(),
+    ];
+    parts.extend(session.active_at.map(|at| format::ago(at, now)));
+    parts.join(", ")
+}
+
 /// One session as web's `SessionRowContent` lays it out: its mark, its title over its folder in mono, and how
 /// long ago it was at work, in plain words. The open one is raised and its press only closes the menu.
 fn item(t: &Theme, session: &SessionSummary, now: f64, is_open: bool) -> El {
@@ -161,7 +193,7 @@ fn item(t: &Theme, session: &SessionSummary, now: f64, is_open: bool) -> El {
     let entry = row()
         .key(format!("working/{id}"))
         .role("menuitem")
-        .label(session.title.as_deref().unwrap_or("New session").to_owned())
+        .label(item_name(session, now))
         .w_full()
         .px(8.0)
         .py(6.0)
@@ -240,12 +272,33 @@ mod tests {
     fn the_menu_lists_working_sessions_then_unseen_ones_without_the_open_or_archived() {
         let rows = rows();
         let ids = |list: Vec<&SessionSummary>| list.iter().map(|row| row.id).collect::<Vec<_>>();
-        let (working, unseen) = others(&rows, Some(1));
-        assert_eq!(ids(working), [2]);
+        let found = others(&rows, Some(1));
+        assert_eq!(ids(found.working), [2]);
         // A session at work that also has an unseen answer is counted once, as working.
-        assert_eq!(ids(unseen), [3]);
-        let (working, unseen) = others(&rows, None);
-        assert_eq!(ids(working), [1, 2]);
-        assert_eq!(ids(unseen), [3]);
+        assert_eq!(ids(found.unseen), [3]);
+        let found = others(&rows, None);
+        assert_eq!(ids(found.working), [1, 2]);
+        assert_eq!(ids(found.unseen), [3]);
+        assert!(found.marked.is_empty());
+    }
+
+    #[test]
+    fn an_idle_session_an_extension_marks_is_listed_but_is_not_counted_as_new() {
+        let json = r#"[
+            {"id":1,"title":"a","busy":false,"archived":false,"activeAt":9,"unseen":true,"mark":"waiting"},
+            {"id":2,"title":"b","busy":false,"archived":false,"activeAt":8,"unseen":true},
+            {"id":3,"title":"c","busy":true,"archived":false,"activeAt":7,"unseen":false,"mark":"x"},
+            {"id":4,"title":"d","busy":false,"archived":false,"activeAt":6,"unseen":false,"mark":"y"}
+        ]"#;
+        let rows: Vec<SessionSummary> = serde_json::from_str(json).unwrap();
+        let ids = |list: Vec<&SessionSummary>| list.iter().map(|row| row.id).collect::<Vec<_>>();
+        let found = others(&rows, None);
+        assert_eq!(ids(found.unseen), [2], "the marked rows are not new");
+        assert_eq!(ids(found.marked), [1, 4]);
+        assert_eq!(
+            ids(found.working),
+            [3],
+            "a mark does not make a session idle"
+        );
     }
 }

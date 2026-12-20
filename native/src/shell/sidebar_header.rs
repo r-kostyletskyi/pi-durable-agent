@@ -1,22 +1,24 @@
 //! The head of the session list (web's `sidebar-header.tsx`): Home, the title, Search, New session, and
 //! Collapse in the column or Close in the drawer. Folded to the rail it is the one button that opens it again.
 
-use rune::{Current, El, Tx, el, row, text};
+use rune::{Current, El, Tx, el, icon, row, text};
 
 use super::sessions::search;
 use super::{folder_picker, state};
 use crate::State;
 use crate::stream::leave;
-use crate::theme::{HEADER, text as type_, text::medium};
+use crate::theme::{HEADER, SIDEBAR_HEADER, text as type_, text::medium};
 use crate::ui::icon_button::{self, ICON_SM};
 use crate::ui::icons::{
-    ARCHIVE, ARROW_LEFT, HOUSE, PANEL_LEFT_CLOSE, PANEL_LEFT_OPEN, PLUS, SEARCH, X,
+    ARCHIVE, ARROW_LEFT, LOGO_PI, LOGO_TILE, PANEL_LEFT_CLOSE, PANEL_LEFT_OPEN, PLUS, SEARCH, X,
 };
 
 /// Under web's `18rem` the header's icons leave no room for the word, and a clipped one reads worse than none.
 const HEADING_FROM: f32 = 288.0;
 /// Web's `size-8` Home button, which overhangs its row by 4 points to the left.
 const HOME: f32 = 32.0;
+/// The mark inside it, web's `size-6`.
+const LOGO: f32 = 24.0;
 const HOME_OVERHANG: f32 = 4.0;
 /// The accent line under Home while it is the page.
 const UNDERLINE: f32 = 2.0;
@@ -36,14 +38,21 @@ pub fn view(s: &State, lights: f32, width: f32, place: Place) -> El {
     let header = row()
         .key("sidebar-header")
         .w_full()
-        .h(HEADER)
+        .h(SIDEBAR_HEADER)
         .pl(12.0 - HOME_OVERHANG)
         .pr(12.0)
         .gap(8.0)
         .center_y()
         .window_drag();
     let on_home = s.current.is_none();
-    let home = icon_button::view(t, "home", "Home", &HOUSE, HOME, None)
+    let (tile, pi) = t.logo();
+    // Web's `<img src="/favicon.png" className="size-6">`.
+    let mark = el()
+        .w(LOGO)
+        .h(LOGO)
+        .child(icon(&LOGO_TILE, LOGO).color(tile))
+        .child(icon(&LOGO_PI, LOGO).color(pi).absolute(0.0, 0.0));
+    let home = icon_button::with(t, "home", "Home", mark, HOME, None)
         .help("Home: every session")
         .on_press(|s: &mut State| leave(s))
         .children(on_home.then(|| {

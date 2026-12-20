@@ -131,13 +131,19 @@ fn look(t: &Theme) -> DiffLook {
         .faint(t.muted)
         .border(t.edge_soft)
         .hover(t.ink.alpha(0.06))
-        .added(t.ok.alpha(0.12), t.ok.alpha(0.22), t.ok.alpha(0.38))
+        // Pierre's tints: the line 20% of the hue (12% in a light flavour), its numbers 15% (9%), and the words
+        // that changed the hue at 20% (15%) over the line.
+        .added(
+            t.tinted(t.ok, 0.2, 0.12),
+            t.tinted(t.ok, 0.15, 0.09),
+            t.ok.alpha(if t.flavour.dark() { 0.2 } else { 0.15 }),
+        )
         .added_bar(t.ok)
         .added_number(t.ok)
         .removed(
-            t.danger.alpha(0.12),
-            t.danger.alpha(0.22),
-            t.danger.alpha(0.38),
+            t.tinted(t.danger, 0.2, 0.12),
+            t.tinted(t.danger, 0.15, 0.09),
+            t.danger.alpha(if t.flavour.dark() { 0.2 } else { 0.15 }),
         )
         .removed_bar(t.danger)
         .removed_number(t.danger)

@@ -114,6 +114,7 @@ pub fn view(s: &State, group: &Group) -> El {
         .key(group.key.clone())
         .w_full()
         .border(1.0, t.edge_soft)
+        .border_layout()
         .child(if body.is_some() {
             trigger.border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
         } else {

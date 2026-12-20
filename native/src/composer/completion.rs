@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Align, Cx, El, Key, Side, text};
+use rune::{Align, Cx, El, Key, Side, row as row_, text};
 use rune_kit::{PopupItem, PopupList};
 
 use crate::State;
@@ -336,14 +336,20 @@ pub fn view(s: &State, cx: &Cx<State>, layer: &mut Vec<El>) {
     let marked = s.completion.marked.min(rows.len() - 1);
     let width = cx.layout_size("compose").map_or(320.0, |[width, _]| width);
     let items = rows.iter().map(|row| {
-        PopupItem::new(row.insert.clone(), row.label.clone())
-            .label_with(
-                text(row.label.clone())
-                    .font(type_::CODE)
-                    .color(t.ink)
-                    .shrink(),
-            )
-            .description(row.description.clone())
+        // The name and its words on one baseline, the words straight after it, as web's `items-baseline`.
+        let name = text(row.label.clone()).font(type_::CODE).color(t.ink);
+        let words = text(row.description.clone())
+            .font(type_::META)
+            .color(t.faint)
+            .truncate()
+            .shrink()
+            .min_w(0.0);
+        // What is read out is the name and its words, which the row shows.
+        PopupItem::new(
+            row.insert.clone(),
+            format!("{} {}", row.label, row.description),
+        )
+        .label_with(row_().center_y().gap(8.0).child(name).child(words))
     });
     let chosen = Rc::clone(&rows);
     PopupList::new("completion", "compose")

@@ -41,6 +41,6 @@ fn item_view(s: &State, item: &Item) -> El {
             key,
             text,
             streaming,
-        } => markdown::view(s, key, text, *streaming, true),
+        } => markdown::view(s, key, text, *streaming, true, 0.0),
     }
 }

@@ -53,13 +53,20 @@ fn read_provider_error(raw: &str) -> ProviderError {
     }
 }
 
+/// Runs of white space, newlines included, as one space: what a browser does to the text of a span.
+fn collapse(words: &str) -> String {
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn view(t: &Theme, key: &str, raw: &str) -> El {
     let error = read_provider_error(raw);
-    let more = [error.detail, error.request_id]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let more = collapse(
+        &[error.detail, error.request_id]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · "),
+    );
     row()
         .key(key.to_owned())
         .w_full()
@@ -75,7 +82,12 @@ pub fn view(t: &Theme, key: &str, raw: &str) -> El {
                 .shrink()
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(error.title).font(type_::META).color(t.danger).wrap())
+                .child(
+                    text(collapse(&error.title))
+                        .font(type_::META)
+                        .color(t.danger)
+                        .wrap(),
+                )
                 .children(
                     (!more.is_empty())
                         .then(|| text(more).font(type_::CODE).color(t.faint).wrap_anywhere()),
@@ -98,6 +110,15 @@ mod tests {
                 request_id: Some("req_1".into())
             }
         );
+    }
+
+    #[test]
+    fn white_space_runs_and_newlines_collapse_to_one_space_as_in_a_browser() {
+        assert_eq!(
+            collapse("fetch failed\n  at run (a.ts:1)\r\n\tcaused by x"),
+            "fetch failed at run (a.ts:1) caused by x"
+        );
+        assert_eq!(collapse("  "), "");
     }
 
     #[test]

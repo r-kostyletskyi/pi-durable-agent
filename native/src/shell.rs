@@ -35,6 +35,8 @@ pub use state::Shell;
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let touch = cx.touch_controls();
     let t = &s.theme;
+    // Web's `focus-visible:ring-2 ring-accent`, in place of the platform's blue.
+    cx.focus_ring(2.0, 0.0, t.accent);
     let window = cx.window_size().0;
     let wide = window >= LG;
     let [top, right, bottom, left] = cx.safe_area();

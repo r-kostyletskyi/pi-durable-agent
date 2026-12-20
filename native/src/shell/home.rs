@@ -7,8 +7,9 @@ use super::conversation::sessions_button;
 use super::folder_picker;
 use crate::State;
 use crate::folders::sidebar_sessions;
-use crate::format;
+use crate::format::{self, sentence};
 use crate::protocol::SessionSummary;
+use crate::state::Status;
 use crate::stream::open;
 use crate::theme::{Theme, text as type_, text::medium};
 use crate::ui::icons::PLUS;
@@ -103,11 +104,14 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         )
         .child(el().grow(1.0))
         .child(new);
+    // A list that has not come says why, in web's words for an unreachable server, rather than that there are none.
     let empty = s.rows.is_empty().then(|| {
-        text("No sessions yet")
-            .font(type_::META)
-            .color(t.faint)
-            .px(8.0)
+        let (words, ink) = match &s.status {
+            Status::Failed(error) => (format!("{}. Trying again…", sentence(error)), t.danger),
+            Status::Loading => ("Loading sessions…".to_owned(), t.faint),
+            Status::Ready => ("No sessions yet".to_owned(), t.faint),
+        };
+        text(words).font(type_::META).color(ink).px(8.0)
     });
     let page = col()
         .key("home-groups")

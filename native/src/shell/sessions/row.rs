@@ -34,7 +34,11 @@ pub fn view(s: &State, entry: &Row<'_>, touch: bool, holding: Option<u64>) -> El
     let hit = row()
         .key(format!("row/{id}/open"))
         .role("button")
-        .label(title.to_owned())
+        // What is read out holds what is seen (the title and the age), so a voice can say what it sees.
+        .label(match &time {
+            Some(time) => format!("{title}, {time}"),
+            None => title.to_owned(),
+        })
         .grow(1.0)
         .min_w(0.0)
         .px(8.0)

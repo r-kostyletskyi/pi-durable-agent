@@ -23,6 +23,19 @@ pub fn view(
     on: Option<bool>,
 ) -> El {
     let lit = on == Some(true);
+    with(
+        t,
+        key,
+        label,
+        icon(mark, MARK).color(if lit { t.ink } else { t.muted }),
+        side,
+        on,
+    )
+}
+
+/// `view` around any `content`, a picture of its own for instance.
+pub fn with(t: &Theme, key: &str, label: &str, content: El, side: f32, on: Option<bool>) -> El {
+    let lit = on == Some(true);
     let button = el()
         .key(key)
         .role("button")
@@ -35,7 +48,7 @@ pub fn view(
         .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
-        .child(icon(mark, MARK).color(if lit { t.ink } else { t.muted }));
+        .child(content);
     let button = if lit { button.fill(t.raised) } else { button };
     match on {
         Some(on) => button.checked(on),

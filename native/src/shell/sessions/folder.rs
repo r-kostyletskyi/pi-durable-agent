@@ -99,7 +99,7 @@ fn title_button(s: &State, group: &Group<'_>) -> El {
     let mut line = row()
         .key(format!("folder/{cwd}/fold"))
         .role("button")
-        .label(group.name.clone())
+        .label(format!("{} {}", group.name, group.rows.len()))
         .expanded(!group.folded)
         .grow(1.0)
         .min_w(0.0)

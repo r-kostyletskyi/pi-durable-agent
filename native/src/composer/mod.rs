@@ -25,6 +25,7 @@ use rune::{
 };
 
 use crate::quote::with_quotes;
+use crate::shell::folder_picker::FolderPicker;
 use crate::theme::{text as type_, text::medium};
 use crate::ui::attachments as chips;
 use crate::ui::icons::{PAPERCLIP, SQUARE};
@@ -45,6 +46,26 @@ pub struct Sent {
     written: String,
     quotes: Vec<String>,
     files: Vec<u64>,
+}
+
+/// The field is two lines tall when empty (web's `rows={2}`) and grows to ten (`max-h-[10lh]`).
+const MIN_LINES: usize = 2;
+const MAX_LINES: usize = 10;
+
+/// Whether something is open over the conversation that has the keyboard: a sheet, a dialog, a menu, the search.
+/// A session that opens meanwhile (a `/new` that was answered, the last one restored) must not take it.
+fn overlay_open(s: &State) -> bool {
+    s.shell.settings
+        || !matches!(s.picker, model_menu::Picker::Closed)
+        || !matches!(s.folder_picker, FolderPicker::Closed)
+        || s.sessions.search.open
+        || s.sessions.menu.is_open()
+        || s.sessions.renaming.is_some()
+        || s.sessions.deleting.is_some()
+        || s.sessions.naming.is_some()
+        || s.modes_menu.is_open()
+        || s.shell.working.is_open()
+        || s.lightbox.is_some()
 }
 
 /// The open session's draft: the field's text, or the text a session left behind.
@@ -87,7 +108,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .on_submit(|s: &mut State, _| send(s))
         .on_key_preview(keys)
         .on_input_paste(paste);
-    let field = auto_grow(field, 1, 8).w_full();
+    let field = auto_grow(field, MIN_LINES, MAX_LINES).w_full();
 
     let files = s.files.of(session);
     let quotes = s.quotes.of(session);
@@ -159,6 +180,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .gap(6.0)
         .fill(t.sunken)
         .border(1.0, t.edge)
+        .border_layout()
         .focus_within_ring(1.0, -1.0, t.accent)
         .children(chips::pending(s, session))
         .children(quotes)
@@ -168,6 +190,19 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
     // The list floats over the box.
     completion::view(s, cx, &mut layer);
 
+    // Web focuses the field as its composer mounts, which it does for each session. A finger would raise the software
+    // keyboard over the transcript each time, which web's mobile browsers do not do; an open overlay keeps what it has.
+    // The marker mounts once per session and says, in the build that mounts it, whether to focus: one that stays
+    // mounted does not take the keyboard from an overlay that closes later.
+    let due = !cx.touch_controls() && !overlay_open(s);
+    let focus = el()
+        .key(format!("focus-on-open/{session}"))
+        .a11y_hidden()
+        .on_mount_any(move |tx: &mut Tx| {
+            if due {
+                tx.focus_when_shown("draft", false);
+            }
+        });
     let meta = meta::view(s);
     let error = s
         .composer_error
@@ -190,6 +225,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
                 .child(compose)
                 .children(meta),
         )
+        .child(focus)
         .children(layer)
 }
 

@@ -1,5 +1,7 @@
 //! Counts, prices and durations as the transcript says them, ported from `web/src/lib/format.ts`.
 
+use rune::time::LocalTime;
+
 /// A token count as one short word: 947, 1k, 1.5k, 46k, 250k, 1M, 1.5M. Exact under a thousand;
 /// one decimal of k under ten thousand, whole k to a million, one decimal of M past it. A rounding
 /// that reaches the next unit says it there, so 999_999 is "1M", not "1000k".
@@ -62,6 +64,15 @@ pub fn duration(ms: f64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// `words` as the start of a sentence: its first letter in capitals. Web's issues are lower case in the status bar,
+/// where they stand alone, and the sidebar and the home page say them in a sentence.
+pub fn sentence(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// The last part of a folder's path, as web's `folderName`; "no folder" for a session that has none.
 pub fn folder_name(cwd: Option<&str>) -> &str {
     match cwd {
@@ -71,9 +82,14 @@ pub fn folder_name(cwd: Option<&str>) -> &str {
 }
 
 /// Elapsed time as one short unit, web's `ago`: "now", "5m", "2h", "3d", and a date such as "Jun 15" past a week.
-/// Both times are Unix milliseconds. The date is in UTC, where web's is in the reader's time zone.
-// shortcut: UTC and English month names, until the shell reads the locale.
+/// Both times are Unix milliseconds. The date is in the OS's time zone, as web's is in the reader's.
+// shortcut: English month names, until the shell reads the locale.
 pub fn ago(at: f64, now: f64) -> String {
+    ago_in(at, now, LocalTime::at)
+}
+
+/// `ago`, with the clock a date is read on: the OS's in the app, a fixed offset in a test.
+fn ago_in(at: f64, now: f64, zone: impl Fn(i64) -> LocalTime) -> String {
     const MINUTE: f64 = 60_000.0;
     const HOUR: f64 = 60.0 * MINUTE;
     const DAY: f64 = 24.0 * HOUR;
@@ -87,33 +103,25 @@ pub fn ago(at: f64, now: f64) -> String {
     } else if elapsed < 7.0 * DAY {
         format!("{}d", (elapsed / DAY).floor())
     } else {
-        short_date(at)
+        short_date(&zone(at as i64))
     }
 }
 
-/// "Jun 15": the month and day of a Unix time in milliseconds, in UTC (Hinnant's civil-from-days).
-fn short_date(at: f64) -> String {
+/// "Jun 15": the month and day of a local time.
+fn short_date(local: &LocalTime) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let days = (at / 86_400_000.0).floor() as i64 + 719_468;
-    let day_of_era = days.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 {
-        shifted + 3
-    } else {
-        shifted - 9
-    };
-    format!("{} {day}", MONTHS[(month - 1) as usize])
+    format!("{} {}", MONTHS[(local.month - 1) as usize], local.day)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn utc(ms: i64) -> LocalTime {
+        LocalTime::at_offset(ms, 0)
+    }
 
     #[test]
     fn a_time_since_is_one_short_unit_and_a_date_after_a_week() {
@@ -130,11 +138,43 @@ mod tests {
             (7.0 * 86_400_000.0, "Jun 8"),
             (167.0 * 86_400_000.0, "Dec 30"),
         ] {
-            assert_eq!(ago(now - ago_ms, now), said, "{ago_ms}");
+            assert_eq!(ago_in(now - ago_ms, now, utc), said, "{ago_ms}");
         }
         // A time ahead of the clock is now, not a negative age.
-        assert_eq!(ago(now + 5_000.0, now), "now");
-        assert_eq!(short_date(951_782_400_000.0), "Feb 29", "a leap day");
+        assert_eq!(ago_in(now + 5_000.0, now, utc), "now");
+        assert_eq!(short_date(&utc(951_782_400_000)), "Feb 29", "a leap day");
+    }
+
+    fn at_offset(hours: i32) -> impl Fn(i64) -> LocalTime {
+        move |ms| LocalTime::at_offset(ms, hours * 3600)
+    }
+
+    #[test]
+    fn a_date_is_the_day_in_the_readers_zone_not_in_utc() {
+        let now = 1_750_000_800_000.0;
+        // 2025-06-07 23:30 UTC, more than a week before `now`: already Jun 8 in Kyiv (UTC+3 in summer) and
+        // still Jun 7 in Los Angeles (UTC-7).
+        let at = 1_749_339_000_000.0;
+        assert_eq!(ago_in(at, now, at_offset(0)), "Jun 7");
+        assert_eq!(ago_in(at, now, at_offset(3)), "Jun 8");
+        assert_eq!(ago_in(at, now, at_offset(-7)), "Jun 7");
+        // 2025-06-08 00:30 UTC is the evening of the 7th in Los Angeles.
+        assert_eq!(ago_in(at + 3_600_000.0, now, at_offset(-7)), "Jun 7");
+        assert_eq!(ago_in(at + 3_600_000.0, now, at_offset(0)), "Jun 8");
+        // A new year's first hour, in a zone ahead of UTC, is the new year's day.
+        let eve = 1_767_222_000_000.0 - 3_600_000.0 * 0.5; // 2025-12-31 22:30 UTC
+        assert_eq!(ago_in(eve, eve + 8.0 * 86_400_000.0, at_offset(2)), "Jan 1");
+    }
+
+    #[test]
+    fn a_sentence_starts_with_a_capital() {
+        assert_eq!(
+            sentence("the server did not answer"),
+            "The server did not answer"
+        );
+        assert_eq!(sentence("Already"), "Already");
+        assert_eq!(sentence("ї"), "Ї");
+        assert_eq!(sentence(""), "");
     }
 
     #[test]
