@@ -142,15 +142,9 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
         .trigger(trigger)
         .open_state(&s.shell.working, |s: &mut State| &mut s.shell.working)
         .placement(Placement::TopStart)
-        .gutter(4.0)
         // Web's `w-80 max-w-[calc(100vw-1rem)]`.
         .min_width(WIDTH.min(window - 16.0))
-        .max_width(WIDTH.min(window - 16.0))
-        .padding(4.0)
-        .surface_fill(t.panel)
-        .inner_border(1.0)
-        .border_color(t.edge_soft)
-        .selected_fill(t.raised);
+        .max_width(WIDTH.min(window - 16.0));
     if let Some(open_row) = active {
         // Pressing the open one only closes the menu.
         menu = menu.custom(item(t, open_row, s.now, holder.is_none()));

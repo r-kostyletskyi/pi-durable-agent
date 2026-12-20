@@ -4,6 +4,7 @@
 
 use rune::{El, ScrollSpec, el, icon, row, text};
 
+use super::icon_button::{self, ICON};
 use super::icons::{QUOTE, X};
 use crate::State;
 use crate::theme::{Theme, text as type_};
@@ -25,18 +26,15 @@ const MAX_HEIGHT: f32 = 225.0;
 /// A quote. `remove` is the composer's: it takes the quote back; in a message it is what was sent.
 pub fn view(t: &Theme, key: &str, words: &str, remove: Option<Remove>) -> El {
     let button = remove.map(|remove| {
-        el().key(format!("{key}/remove"))
-            .role("button")
-            .label("Remove the quote")
-            .help("Remove the quote")
-            .w(28.0)
-            .h(28.0)
-            .center()
-            .hover_fill(t.raised)
-            .focusable(true)
-            .press_on_return()
-            .on_press(move |s: &mut State| remove(s))
-            .child(icon(&X, 14.0).color(t.faint))
+        icon_button::view(
+            t,
+            &format!("{key}/remove"),
+            "Remove the quote",
+            &X,
+            ICON,
+            None,
+        )
+        .on_press(move |s: &mut State| remove(s))
     });
     row()
         .key(key.to_owned())

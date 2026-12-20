@@ -750,7 +750,6 @@ fn model_opens_the_picker_once_the_models_have_come_and_ok_sets_the_session_and_
         menu.chosen = Some("openai/gpt-5".into());
     }
     rt.frame(1.0 / 60.0);
-    rt.click("thinking");
     rt.click("model-ok");
     rt.frame(1.0 / 60.0);
     let request = stub::next(&requests);

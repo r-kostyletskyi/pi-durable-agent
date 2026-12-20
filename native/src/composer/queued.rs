@@ -8,6 +8,7 @@ use crate::State;
 use crate::protocol::{ClientQueued, QueuedMode};
 use crate::quote::split_quote;
 use crate::theme::{SM, STRIPE, Theme, text as type_, text::medium};
+use crate::ui::icon_button::{self, ICON};
 use crate::ui::icons::{BOT, CLOCK, PAPERCLIP, PENCIL, X, ZAP};
 use crate::ui::quote as quote_card;
 
@@ -152,7 +153,6 @@ fn card(s: &State, session: u64, item: &ClientQueued, wide: bool) -> El {
             "edit",
             "Edit and send again",
             &PENCIL,
-            14.0,
             move |s, _| {
                 queued_actions::withdraw(s, session, item.clone(), true);
             },
@@ -165,7 +165,6 @@ fn card(s: &State, session: u64, item: &ClientQueued, wide: bool) -> El {
         "remove",
         "Remove from the queue",
         &X,
-        16.0,
         move |s, _| {
             queued_actions::withdraw(s, session, item.clone(), false);
         },
@@ -193,20 +192,8 @@ fn action(
     name: &str,
     label: &'static str,
     mark: &'static Icon,
-    size: f32,
     on_press: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
-    el().key(format!("{scope}/{name}"))
-        .role("button")
-        .label(label)
-        .help(label)
-        .w(28.0)
-        .h(28.0)
-        .center()
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
+    icon_button::view(t, &format!("{scope}/{name}"), label, mark, ICON, None)
         .on_press(move |s: &mut State, tx: &mut rune::Tx| on_press(s, tx))
-        .child(icon(mark, size).color(t.muted))
 }

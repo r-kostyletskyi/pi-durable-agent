@@ -1,8 +1,8 @@
 //! The Appearance dialog (web's `appearance/`): the flavour as a grid of cards each drawn in its own colours, the
 //! width of the conversation, and how a diff is laid out. Each applies at once and is kept in the prefs.
 
-use rune::{Cx, El, GridTrack, Shadow, Tx, col, el, row, text};
-use rune_kit::SegmentedControl;
+use rune::{Cx, El, Tx, col, el, row, text};
+use rune_kit::{RadioGroup, RadioItem, SegmentedControl};
 
 use crate::State;
 use crate::diff::DiffLayout;
@@ -14,8 +14,11 @@ use crate::width::Width;
 /// Web's `sm:max-w-lg`.
 const WIDTH: f32 = 512.0;
 
-pub fn open(s: &mut State) {
+/// The keyboard starts on the flavour in force, as web's dialog focuses its checked radio.
+pub fn open(s: &mut State, tx: &mut Tx) {
     s.settings.appearance = true;
+    let ring = tx.focus_visible();
+    tx.focus(format!("flavour/{}", s.theme.flavour.name()), ring);
 }
 
 fn close(s: &mut State) {
@@ -55,17 +58,16 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        // The whole window: the flavours scroll above the two settings; a card is as tall as what it holds.
         .child(if narrow {
-            // The whole window: the cards scroll above the two settings.
             col()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec::default())
-                .child(flavours(s, 2))
+                .child(flavours(s))
         } else {
-            // A card as tall as what it holds: nothing for a scroll to give room to.
-            flavours(s, 4)
+            flavours(s)
         })
         .child(setting(
             t,
@@ -108,11 +110,11 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     Some(dialog::layer(
         s,
         cx,
-        &Spec {
+        Spec {
             key: "appearance-dialog",
             title: "Appearance",
             description: "Pick a theme, a chat width and a diff layout. They apply at once.",
-            heading: false,
+            actions: Vec::new(),
             width: WIDTH,
             height: None,
             focus_return: "settings-appearance",
@@ -148,30 +150,38 @@ fn setting(t: &Theme, title: &str, help: &str, choices: El) -> El {
         .child(choices)
 }
 
-/// The cards, `columns` to a row.
-fn flavours(s: &State, columns: usize) -> El {
-    let cards = Flavour::ALL
-        .iter()
-        .map(|flavour| card(&s.theme, *flavour, *flavour == s.theme.flavour));
-    el().key("flavours")
-        .role("radiogroup")
-        .label("Theme")
-        .w_full()
+/// The flavours as a kit `RadioGroup`, each drawn in its own colours.
+fn flavours(s: &State) -> El {
+    let group = Flavour::ALL.iter().fold(
+        RadioGroup::new().key("flavours").label("Theme").gap(8.0),
+        |group, flavour| {
+            let flavour = *flavour;
+            group.item(
+                RadioItem::new(title(flavour), flavour == s.theme.flavour)
+                    .key(format!("flavour/{}", flavour.name()))
+                    .content(preview(&s.theme, flavour))
+                    .on_select_tx(move |s: &mut State, tx: &mut Tx| set_flavour(s, tx, flavour)),
+            )
+        },
+    );
+    el().w_full()
         .padding(12.0)
-        .gap(12.0)
-        .grid_columns(&vec![GridTrack::fr(1.0); columns])
-        .focus_group()
-        .focus_follows()
-        .children(cards)
+        .child(group.build(s.theme.kit()))
 }
 
-/// A tiny app drawn in `p`'s own colours (web's `Preview`), its name, and six dots.
-fn card(t: &Theme, flavour: Flavour, chosen: bool) -> El {
+fn title(flavour: Flavour) -> String {
+    let mut title = flavour.name().to_owned();
+    title[..1].make_ascii_uppercase();
+    title
+}
+
+/// A tiny app drawn in `flavour`'s own colours (web's `Preview`), its name, and six dots.
+fn preview(t: &Theme, flavour: Flavour) -> El {
     let p = Theme::new(flavour);
     let bar = |width: f32, height: f32, fill| el().w_frac(width).h(height).fill(fill);
-    let preview = row()
-        .w_full()
-        .h(64.0)
+    let tile = row()
+        .w(96.0)
+        .h(48.0)
         .gap(4.0)
         .fill(p.canvas)
         .border(1.0, p.edge_soft)
@@ -181,8 +191,8 @@ fn card(t: &Theme, flavour: Flavour, chosen: bool) -> El {
             col()
                 .grow(1.0)
                 .justify_center()
-                .gap(6.0)
-                .padding(6.0)
+                .gap(4.0)
+                .padding(4.0)
                 .child(bar(0.8, 4.0, p.ink))
                 .child(bar(0.6, 4.0, p.muted))
                 .child(bar(0.33, 8.0, p.accent)),
@@ -192,37 +202,10 @@ fn card(t: &Theme, flavour: Flavour, chosen: bool) -> El {
             .into_iter()
             .map(|fill| el().w(12.0).h(12.0).fill(fill)),
     );
-    let name = flavour.name();
-    let mut title = name.to_owned();
-    title[..1].make_ascii_uppercase();
-    let card = col()
-        .key(format!("flavour/{name}"))
-        .role("radio")
-        .label(title.clone())
-        .checked(chosen)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .gap(8.0)
-        .padding(8.0)
-        .fill(t.raised)
-        .border(1.0, t.edge_soft)
-        .focus_ring(2.0, 2.0, t.accent)
-        .on_press(move |s: &mut State, tx: &mut Tx| set_flavour(s, tx, flavour))
-        .child(preview)
-        .child(text(title).font(type_::INTERFACE).color(t.ink))
-        .child(dots);
-    if chosen {
-        // The keyboard starts on the card in force, as web's dialog focuses its checked radio.
-        let card = card.autofocus();
-        // An accent ring inside the card's own border, as web's `inset-ring-2`.
-        card.box_shadow(Shadow {
-            spread: 2.0,
-            color: t.accent,
-            inset: true,
-            ..Shadow::default()
-        })
-    } else {
-        card
-    }
+    row().gap(12.0).center_y().child(tile).child(
+        col()
+            .gap(6.0)
+            .child(text(title(flavour)).font(type_::INTERFACE).color(t.ink))
+            .child(dots),
+    )
 }

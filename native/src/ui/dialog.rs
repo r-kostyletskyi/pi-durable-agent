@@ -1,20 +1,19 @@
-//! Web's `DialogContent` for the settings' dialogs: `rune-kit`'s `Dialog`, the whole window on a phone and a
-//! card from `sm` up, under its own header (a title, a line of help and the close button at the corner,
-//! which a phone's notch must clear).
+//! `rune-kit`'s `Dialog` on this app's window: a card from `sm` up, the whole window on a phone. The kit knows
+//! nothing of a notch or a software keyboard, so on a phone the layer is moved clear of the safe area and ends
+//! above the keyboard; the band above the notch is the panel's own colour.
 
-use rune::{Cx, El, col, el, icon, text};
+use rune::{Cx, El, el};
 use rune_kit::Dialog;
 
 use crate::State;
-use crate::theme::{SM, text as type_, text::medium};
-use crate::ui::icons::X;
+use crate::theme::SM;
 
 pub struct Spec<'a> {
     pub key: &'a str,
     pub title: &'a str,
     pub description: &'a str,
-    /// The title in web's `text-heading`, where it is not the usual body size.
-    pub heading: bool,
+    /// Beside the close button in the header.
+    pub actions: Vec<El>,
     /// The card's width and, when it has one, its height before it is held to 88% of the window.
     pub width: f32,
     pub height: Option<f32>,
@@ -26,7 +25,7 @@ pub struct Spec<'a> {
 pub fn layer(
     s: &State,
     cx: &Cx<State>,
-    spec: &Spec,
+    spec: Spec,
     body: El,
     footer: Option<El>,
     on_close: fn(&mut State),
@@ -37,73 +36,38 @@ pub fn layer(
     let [top, right, bottom, left] = if narrow { cx.safe_area() } else { [0.0; 4] };
     let keyboard = if narrow { cx.keyboard_inset() } else { 0.0 };
     let bottom = if keyboard > 0.0 { 0.0 } else { bottom };
-    let header = col()
-        .w_full()
-        .gap(2.0)
-        .pl(12.0)
-        .pr(40.0)
-        .pt(10.0 + top)
-        .pb(10.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
-        .child(
-            text(spec.title.to_owned())
-                .font(medium(if spec.heading {
-                    type_::HEADING
-                } else {
-                    type_::INTERFACE
-                }))
-                .color(t.ink),
-        )
-        .children((!spec.description.is_empty()).then(|| {
-            text(spec.description.to_owned())
-                .wrap()
-                .font(type_::META)
-                .color(t.muted)
-        }));
-    let close = el()
-        .key(format!("{}/close", spec.key))
-        .role("button")
-        .label("Close")
-        .help("Close")
-        .pin(None, Some(10.0 + top), Some(12.0 + right), None)
-        .w(24.0)
-        .h(24.0)
-        .center()
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .on_press(on_close)
-        .child(icon(&X, 16.0).color(t.muted));
-    let frame = col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .pl(left)
-        .pr(right)
-        .child(header)
-        .child(body);
-    let mut layer = Vec::new();
-    let mut dialog = Dialog::new(spec.key.to_owned(), spec.title)
+    let shown = (window_height - keyboard).max(0.0);
+    let (width, height) = (window_width - left - right, shown - top);
+    let mut dialog = Dialog::new(spec.key, spec.title)
         .open(true)
-        .header(false)
-        .width(if narrow { window_width } else { spec.width })
-        .layer_margin(if narrow { 0.0 } else { 16.0 })
+        .header_actions(spec.actions)
         .focus_return(spec.focus_return)
-        .child(frame.child(close))
+        .child(body)
         .on_close(on_close);
+    if !spec.description.is_empty() {
+        dialog = dialog.description(spec.description);
+    }
     dialog = match (narrow, spec.height) {
-        (true, _) => dialog.height((window_height - keyboard).max(0.0)),
-        (false, Some(height)) => dialog.height(height.min(window_height * 0.88)),
-        (false, None) => dialog.fit(),
+        (true, _) => dialog.width(width).height(height).layer_margin(0.0),
+        (false, Some(card)) => dialog
+            .width(spec.width)
+            .height(card.min(window_height * 0.88)),
+        (false, None) => dialog.width(spec.width).fit(),
     };
     if let Some(footer) = footer {
-        dialog = dialog.footer(footer.pr(right).pb(bottom));
+        dialog = dialog.footer(footer.pb(bottom));
     }
+    let mut layer = Vec::new();
     dialog.build(t.kit(), &mut layer);
+    let inside = if narrow {
+        el().absolute(left, top).w(width).h(height)
+    } else {
+        el().absolute(0.0, 0.0).w_full().h(shown)
+    };
     el().key(format!("{}/layer", spec.key))
         .absolute(0.0, 0.0)
         .w_full()
-        .h((window_height - keyboard).max(0.0))
-        .children(layer)
+        .h(shown)
+        .children((top > 0.0).then(|| el().absolute(0.0, 0.0).w_full().h(top).fill(t.panel)))
+        .child(inside.children(layer))
 }

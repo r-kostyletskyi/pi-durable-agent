@@ -505,7 +505,11 @@ fn the_rename_form_opens_under_its_row_and_the_keyboard_goes_back_to_its_button_
         field_x < 400.0 && row_x < 400.0,
         "in the sidebar, not centred on the window: {field_x}"
     );
-    assert_eq!(rt.presented_focus_key(), Some("rename-name"));
+    let focused = rt.elements().into_iter().find(|e| e.focused);
+    assert!(
+        focused.is_some_and(|e| e.path.contains("rename-name")),
+        "the field has the keyboard"
+    );
 
     rt.key(KeyEvent {
         key: Key::Escape,

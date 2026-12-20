@@ -4,6 +4,7 @@
 use rune::{Color, El, SurfaceFit, el, icon, row, text};
 use rune_kit::Spinner;
 
+use super::icon_button::{self, ICON_SM};
 use super::icons::{PAPERCLIP, TRIANGLE_ALERT, X};
 use super::lightbox::{self, Shot};
 use crate::State;
@@ -66,19 +67,15 @@ fn chip(t: &Theme, card: Card) -> El {
                 .max_w(160.0)
         }));
     let remove = remove.map(|remove| {
-        el().key(format!("{key}/remove"))
-            .role("button")
-            .label(format!("Remove {name}"))
-            .help("Remove")
-            .w(20.0)
-            .h(20.0)
-            .center()
-            .hover_fill(t.edge_soft)
-            .focusable(true)
-            .keyboard_focus_only()
-            .press_on_return()
-            .on_press(move |s: &mut State, tx: &mut rune::Tx| remove(s, tx))
-            .child(icon(&X, 12.0).color(t.muted))
+        icon_button::view(
+            t,
+            &format!("{key}/remove"),
+            &format!("Remove {name}"),
+            &X,
+            ICON_SM,
+            None,
+        )
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| remove(s, tx))
     });
     let card = row()
         .key(key)

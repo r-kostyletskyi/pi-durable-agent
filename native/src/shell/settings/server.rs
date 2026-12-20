@@ -10,7 +10,7 @@ use crate::api::{self, Servers};
 use crate::composer::notice::{self, Tone};
 use crate::stream::{self, background};
 use crate::theme::{Theme, text as type_};
-use crate::ui::text_button::view as text_button;
+use crate::ui::text_button::primary;
 use crate::{State, ui::alert};
 
 /// Web's words for a restart that went and for one that could not.
@@ -202,19 +202,12 @@ pub fn addresses(s: &State) -> El {
     let held = &s.settings.addresses;
     let saving = held.saving;
     let can_save = changed(s) && !saving;
-    let button = text_button(
-        t,
-        "server-save",
-        if saving { "Saving…" } else { "Save" },
-        t.on_accent,
-    )
-    .fill(t.accent)
-    .self_start();
-    let button = if can_save {
-        button.hover_fill(t.accent.alpha(0.9)).on_press(save)
-    } else {
-        button.disabled(true).opacity(0.5)
-    };
+    let button = primary(t, if saving { "Saving…" } else { "Save" })
+        .disabled(!can_save)
+        .on_press(save)
+        .build(t.kit())
+        .key("server-save")
+        .self_start();
     let remote = s.servers.remote();
     let overridden = (!held.overridden.is_empty()).then(|| {
         text(format!(

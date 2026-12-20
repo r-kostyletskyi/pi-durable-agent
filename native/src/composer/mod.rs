@@ -28,6 +28,7 @@ use crate::quote::with_quotes;
 use crate::shell::folder_picker::FolderPicker;
 use crate::theme::{text as type_, text::medium};
 use crate::ui::attachments as chips;
+use crate::ui::icon_button;
 use crate::ui::icons::{PAPERCLIP, SQUARE};
 use crate::ui::quote as quote_card;
 use crate::{State, api};
@@ -116,36 +117,9 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
     let uploading = s.files.uploading(session);
 
     let mut layer = Vec::new();
-    let attach = el()
-        .key("attach")
-        .role("button")
-        .label("Attach a file")
-        .help("Attach a file")
-        .w(BUTTON)
-        .h(BUTTON)
-        .center()
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .on_press(pick_files)
-        .child(icon(&PAPERCLIP, 16.0).color(t.muted));
-    let stop = busy.then(|| {
-        el().key("stop")
-            .role("button")
-            .label("Stop")
-            .help("Stop")
-            .w(BUTTON)
-            .h(BUTTON)
-            .center()
-            .fill(t.danger.alpha(0.2))
-            .hover_fill(t.danger.alpha(0.3))
-            .focusable(true)
-            .keyboard_focus_only()
-            .press_on_return()
-            .on_press(stop)
-            .child(icon(&SQUARE, 12.0).color(t.danger))
-    });
+    let attach = icon_button::view(t, "attach", "Attach a file", &PAPERCLIP, BUTTON, None)
+        .on_press(pick_files);
+    let stop = busy.then(|| icon_button::danger(t, "stop", "Stop", &SQUARE, BUTTON).on_press(stop));
     let toolbar = row()
         .w_full()
         .gap(6.0)

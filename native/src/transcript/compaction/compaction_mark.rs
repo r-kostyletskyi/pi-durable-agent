@@ -48,6 +48,7 @@ pub fn view(s: &State, turn_key: &str, summary: Option<&str>) -> El {
                 .py(10.0)
                 .fill(t.panel)
                 .border(1.0, t.edge_soft)
+                .border_layout()
                 .child(markdown::view(
                     s,
                     &format!("{key}:summary"),

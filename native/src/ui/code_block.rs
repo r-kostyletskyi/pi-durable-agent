@@ -2,8 +2,9 @@
 //! button on the right, the code highlighted below. The code itself is `rune-kit`'s, drawn through a
 //! Markdown fence so a tool's file and an answer's block are coloured by the same highlighter.
 
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, icon, row, text};
 
+use super::icon_button::{self, ICON};
 use super::icons::{CHECK, COPY};
 use super::markdown;
 use crate::State;
@@ -36,25 +37,14 @@ fn copy(s: &mut State, tx: &mut Tx, id: &str, code: &str) {
 /// The row above the code: `title` on the left, the copy button on the right.
 pub fn header(t: &Theme, id: &str, title: &str, code: &str, copied: bool) -> El {
     let (id, code) = (id.to_owned(), code.to_owned());
-    let (glyph, ink) = if copied {
-        (&CHECK, t.ok)
+    let button = if copied {
+        // The check keeps the success colour for the 1.5 s it shows.
+        let check = icon(&CHECK, 16.0).color(t.ok);
+        icon_button::with(t, &id, "Copied", check, ICON, None)
     } else {
-        (&COPY, t.faint)
-    };
-    let label = if copied { "Copied" } else { "Copy" };
-    let button = el()
-        .key(id.clone())
-        .role("button")
-        .label(label)
-        .help(label)
-        .w(28.0)
-        .h(28.0)
-        .center()
-        .hover_fill(t.raised)
-        .focusable(true)
-        .press_on_return()
-        .on_press(move |s: &mut State, tx: &mut Tx| copy(s, tx, &id, &code))
-        .child(icon(glyph, 14.0).color(ink));
+        icon_button::view(t, &id, "Copy", &COPY, ICON, None)
+    }
+    .on_press(move |s: &mut State, tx: &mut Tx| copy(s, tx, &id, &code));
     row()
         .w_full()
         .h(32.0)

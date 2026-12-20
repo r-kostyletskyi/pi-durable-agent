@@ -126,7 +126,7 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   - **Settings** (`settings.rs`, `settings/`, web's `settings/`): a sheet from the right edge, 360 points on a wide
     window and the whole window below `sm`, over everything, the status bar too; Escape or a press outside closes it.
     Its sections are web's order: **Session** (the open session's model, as `provider/id` like web's, and its folder), **Extensions**
-    (web's switch for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
+    (a `rune-kit` `Switch` in its default look for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
     **Server**; the footer holds the Extensions and Appearance buttons and Restart. A switch moves at once, asks
     `PUT /api/extensions/:name` with `{enabled}`, takes the folder the server answers with and reads the list again;
     a refusal puts it back and says the server's words on the folder's row in the dialog, or as a toast when the dialog
@@ -135,10 +135,10 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     `fuzzy_match` with the title's weight of web, each row's title, description, installed or not, and its failure); web's
     `details.tsx` pages are React and have no counterpart: a row shows the data the server sends and nothing more, and
     extensions' own settings sections, which are browser components too, leave nothing here. `appearance.rs` is web's
-    Appearance dialog: the four flavours as cards each drawn in its own colours (a radio group of buttons, since a
-    `RadioGroup` of the kit draws a dot web's cards do not), and `SegmentedControl`s for the width (comfortable 736 pt,
-    wide 1152, full) and the diff layout (the kit's segments are all as wide as the widest label, where web's are as wide
-    as their own); each applies at once and is kept in the prefs (`flavour`, `width`,
+    Appearance dialog: the four flavours as a `rune-kit` `RadioGroup` (its dot and roving arrow keys, each item's content a
+    small preview drawn in the flavour's own colours, so the cards of web are a list here; the keyboard starts on the
+    flavour in force, which `appearance::open` asks for with `Tx::focus`), and `SegmentedControl`s in the kit's look for the
+    width (comfortable 736 pt, wide 1152, full) and the diff layout; each applies at once and is kept in the prefs (`flavour`, `width`,
     `diff_layout`). A flavour is the theme every view reads (`Theme::new`, and `Theme::kit` is one per flavour), the
     window's chrome (`Tx::set_color_scheme`), and the memo versions of the session list and of Markdown carry the
     flavour, which `RUNE_VERIFY_MEMO` checks on a switch in `settings/tests.rs`. A width reaches the transcript's
@@ -213,8 +213,9 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     across; a swipe that turns more down than across is given up for good), on Rune's `on_edge_drag`, which only a
     finger starts.
   - **Buttons are focusable**, as web's are: `focusable(true)` with `keyboard_focus_only()` (a press does not
-    take the caret from the message). Icon-only buttons are built by `ui/icon_button.rs`; text buttons and rows
-    set the same properties by hand.
+    take the caret from the message). Icon-only buttons are `rune-kit`'s `IconButton` (`ui/icon_button.rs`: ghost, muted, a
+    toggle is `pressed`), text buttons its `Button` (`ui/text_button.rs`: `plain`, and `primary` in the accent); both are
+    pressed by Return and take focus from the keyboard only. Rows set the same properties by hand.
 - **Both lists are event streams on `api::follow`**: `/api/sessions/events` for as long as the app
   runs, `/api/events?session=<id>` for the open session. Each runs on a thread of its own: it reads
   the SSE with `src/sse.rs`, sends each frame through one channel and wakes `poll` with Rune's
@@ -332,7 +333,8 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     starts a word before the caret offers the folder's files (`GET /api/project-files`, shortest first with
     nothing typed, else by `fuzzy_score` and then length, 30 at most). `fuzzy.rs` is `lib/fuzzy.ts` and its
     scores are read off it; offsets are in characters where web's are UTF-16 units. The list is `rune-kit`'s
-    `PopupList` anchored above the box (web hand-builds a `cmdk` popup): the arrows move the mark round, Tab or
+    `PopupList` in its default look (a row is its name with the words after it as the item's description), anchored above
+    the box (web hand-builds a `cmdk` popup): the arrows move the mark round, Tab or
     Enter pick, Escape closes it until the text changes, all from the field's `on_key_preview`, so the field
     does not eat them. A pick of `/new` or `/model` runs it (unless a file or a quote waits, when it is only
     filled in as text); a pick replaces the mention and is one undo step. The lists are fetched off the UI
@@ -345,9 +347,9 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
     own sentence when it refused (a 400's `error`).
   - **Model chip and picker** (`model_chip.rs`, `model_menu.rs`, `model_dialog.rs`): the chip shows the model's
     short name and its thinking level in the level's colour (`Theme::thinking`); it and `/model` open the
-    picker once `GET /api/models` has answered, as web's does. The picker is `rune-kit`'s `Dialog` (full
+    picker once `GET /api/models` has answered, as web's does. The picker is `rune-kit`'s `Dialog` (`ui/dialog.rs`: full
     screen on a phone, a 576 pt card from `sm` up) with `SegmentedControl` tabs for scoped and all (web's
-    `Tabs`), a search, the models in a `virtual_rows` list (a name, its provider, its window and a
+    `Tabs`) as a header action beside the close button, a kit `TextInput` search, the models in a `virtual_rows` list (a name, its provider, its window and a
     default/current mark; `+` and `−` move a model in or out of the scoped list on the all tab), the model's
     thinking levels, Make default and OK. The mark moves with the arrows, Home and End, Enter or a double
     press applies, and OK applies the marked model at the level shown (the first it has when it lacks the
@@ -409,15 +411,16 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   directly, and `rune-kit`'s Markdown is restyled through `MarkdownStyle`'s builders and its code
   colours through `SyntaxTheme`, mapped as `web/src/lib/highlight.ts` maps them. The components of
   `rune-kit` that take a `Kit` get one per flavour from `Theme::kit`: derived from the canvas, ink and accent,
-  then made square (web has no rounded corners), with web's dialog (the panel role, a soft edge, a `sunken/70`
-  scrim, a title in `text-interface` medium) and its tabs (a sunken groove, the selected one raised, 15-point words, as
-  wide as the room and none narrower than its word: `ty.ui` and `segments_fit_labels`; a row of levels that cannot all
-  be read in a phone's width keeps them whole and scrolls) set on it. A menu item and a list row are `text-meta` (12 over
-  18) and 34 points tall (`ty.ui_compact`, `popup_row`), in a menu with 4 points around its items; the completion list's
-  name and words are one row on a baseline, 256 points at most (web's `max-h-64`, which is about seven rows). The
-  keyboard focus ring is the accent at 2 points (`Cx::focus_ring`), web's `ring-2 ring-accent`, where Rune's default is
-  the system's blue. The switch is `ui/switch.rs`, web's square 36 by 20 with a 16-point thumb, on `rune-kit`'s headless
-  `Switch`: the kit's own is a capsule. Toasts stay rounded: `rune-kit` hard-codes the radius of its toast surface.
+  then made square (the app's own surfaces are), with the panel role as the dialog's fill, the `sunken/70` scrim,
+  the soft edge as the hairline of `SplitView`, `Menu` separators and scroll bars, the segmented groove and raised
+  segment in `sunken` and `raised`, the kit's danger tones (Stop, "Yes, delete", invalid fields) from the `danger` role
+  (the kit derives them from a neutral red otherwise), and an unchosen radio's ring (1 pt, the `faint` role; the kit's
+  0.5 pt border is under 3:1). **Nothing else is set**: sizes, type, padding and row heights of `Dialog`, `Menu`,
+  `PopupList`, `Button`, `IconButton`, `Switch`, `RadioGroup`, `SegmentedControl`, `TextInput` and the toasts are the
+  kit's own, which is not web's pixels (web is no longer the reference for them); the colours of a menu and a popover are the kit's derived ones, from the same canvas, ink and
+  accent. A row of thinking levels that cannot all be read in a phone's width scrolls (`as_tabs().fit()`). The keyboard focus ring is the accent
+  (`PaletteFocus::Accent`), where Rune's default is the system's blue. Toasts stay rounded: `rune-kit` hard-codes the
+  radius of its toast surface.
 - **A failure to reach the server is said as web says it**, not as the system does: `api::plain` turns what ureq says
   (refused, reset, no route, a read that went silent, an address that is nowhere, a certificate that was not accepted)
   into "the server did not answer" (web's `issue`), "…in time", "the server's address was not found", "the server's
@@ -507,7 +510,16 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 
 ## Where native still differs from web, and why
 
-Found by a side-by-side of both clients on the same sessions; what Rune's own components do not allow, and nothing else:
+Web is no longer the pixel reference: where `rune-kit` has a component, its default look is used (see the theme above),
+and the colours are the Catppuccin roles. What follows is what a component does not allow, or what is hand-built on
+purpose:
+
+- **Kept by hand, on purpose**: the settings sheet and the session list's sheet (`modal` over a panel, with
+  `edge_swipe.rs`; `rune-kit`'s `Drawer` has its own state and swipe, which would replace tested behaviour), the model
+  list and the folder picker's two lists (rows with a double press, a scope button and their own arrow keys from the
+  search field; `PopupList` is a popup that takes the keys itself), the code block's copy button (`CopyButton` wants one
+  `CopyButtonState` per button, where one `State::copied` serves every block), and toasts' places (web's, kept because a
+  session's toast at the top right is behaviour).
 
 - **Inline code** is `rune-kit`'s chip: 4 points rounded, about 18 tall, no border, its padding made of spaces that cannot
   wrap (`inline_code_pad(4)`), where web's is square, 21.5 tall with a soft border. The kit has no setting for the radius, a
@@ -517,10 +529,10 @@ Found by a side-by-side of both clients on the same sessions; what Rune's own co
 - **A table** keeps the kit's 16 points under it where web has 12 (`table_margin` has no setter), and a chip in a cell is
   counted by the kit without its padding, so a column can be a few points narrow.
 - **A diff** has a gutter for each side, old and new, where web's has one number (`DiffView` has no single-gutter option).
-- **A menu item**'s right padding is 6 and its label 12 points, as the kit makes it, where web's radio item has `pr-3` and
-  the send modes' labels are 15; the modes mark the chosen one with the kit's dot (`radio`, which a screen reader hears as a radio item, as web's
-  `DropdownMenuRadioItem`), where web draws a check.
-- **The completion list** is 256 points at most, as web's `max-h-64`, which is about seven 34-point rows, not five.
+- **A menu item** is the kit's: its size, padding and font are its own, and the send modes mark the chosen one with the
+  kit's dot (`radio`, which a screen reader hears as a radio item, as web's `DropdownMenuRadioItem`), where web draws a check.
+- **The Appearance dialog** lists the flavours as radio rows with a preview each, where web has a grid of cards; the kit's
+  `RadioGroup` lays its items in one row or one column.
 
 ## Not built yet
 

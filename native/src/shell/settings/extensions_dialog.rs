@@ -73,11 +73,11 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
     Some(dialog::layer(
         s,
         cx,
-        &Spec {
+        Spec {
             key: "extensions-dialog",
             title: "Extensions",
             description: "Turn a feature on or off. It applies at once.",
-            heading: true,
+            actions: Vec::new(),
             width: WIDTH,
             height: Some(HEIGHT),
             focus_return: "settings-extensions",
@@ -110,6 +110,8 @@ fn body(s: &State, query: &TextEdit) -> El {
                 .text_style(type_::UI)
                 .leading_icon(&SEARCH)
                 .width(None)
+                // The keyboard starts in the search, as web's dialog has it.
+                .autofocus()
                 .on_edit_opt(|s: &mut State| s.settings.finder.as_mut())
                 .build(t.kit()),
         ),

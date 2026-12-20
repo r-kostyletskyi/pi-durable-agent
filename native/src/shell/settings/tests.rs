@@ -124,6 +124,14 @@ fn a_flavour_picked_in_the_dialog_is_on_every_view_at_once_and_kept_for_the_next
     rt.click("settings-appearance");
     rt.frame(FRAME);
     assert_eq!(rt.state.theme.flavour, Flavour::Mocha);
+    // The keyboard starts on the flavour in force, as web's dialog focuses its checked radio.
+    rt.settle_all();
+    assert!(
+        rt.elements()
+            .into_iter()
+            .any(|e| e.focused && e.path.contains("flavour%2Fmocha")),
+        "the checked flavour has the keyboard"
+    );
 
     // The strict memo check of the window fails this frame if a kept subtree still holds the last flavour.
     rt.click("flavour/latte");
@@ -509,9 +517,17 @@ fn escape_closes_a_dialog_before_the_sheet_under_it() {
     let mut rt = window(state);
     rt.click("settings");
     rt.frame(FRAME);
+    rt.state.settings.extensions.rows = Some(Vec::new());
     rt.click("settings-extensions");
     rt.frame(FRAME);
     assert!(rt.state.settings.finder.is_some());
+    rt.settle_all();
+    assert!(
+        rt.elements()
+            .into_iter()
+            .any(|e| e.focused && e.path.contains("ext-search")),
+        "the keyboard starts in the search"
+    );
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),

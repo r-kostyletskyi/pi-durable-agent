@@ -1,7 +1,8 @@
-//! Web's ghost icon button (`Button variant="ghost"` at `size="icon"` or `"icon-sm"`): muted, raised under
-//! the pointer, and in ink on a raised fill while what it toggles is on. Focusable, as every web button is.
+//! A ghost icon button: `rune-kit`'s `IconButton`, focusable by keyboard only so that a press does not take the
+//! caret from the message.
 
-use rune::{El, Icon, el, icon};
+use rune::{El, Icon};
+use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::theme::Theme;
 
@@ -9,11 +10,9 @@ use crate::theme::Theme;
 pub const ICON: f32 = 28.0;
 /// Web's `size-6`.
 pub const ICON_SM: f32 = 24.0;
-/// The icon inside, web's `size-4`.
-const MARK: f32 = 16.0;
 
-/// A button `side` points square; the caller adds `on_press`. `on` is `Some` for a toggle (web's
-/// `aria-pressed`): the button is then raised and inked while it is on.
+/// A button `side` points square; the caller adds `on_press`. `on` is `Some` for a toggle (`aria-pressed`): the
+/// button is then lit while it is on.
 pub fn view(
     t: &Theme,
     key: &str,
@@ -22,36 +21,45 @@ pub fn view(
     side: f32,
     on: Option<bool>,
 ) -> El {
-    let lit = on == Some(true);
-    with(
+    build(
         t,
+        IconButton::new(mark).variant(IconButtonVariant::GhostMuted),
         key,
         label,
-        icon(mark, MARK).color(if lit { t.ink } else { t.muted }),
         side,
         on,
     )
 }
 
+/// `view` for what stops a run: the kit's danger look.
+pub fn danger(t: &Theme, key: &str, label: &str, mark: &'static Icon, side: f32) -> El {
+    let button = IconButton::new(mark).variant(IconButtonVariant::Danger);
+    build(t, button, key, label, side, None)
+}
+
 /// `view` around any `content`, a picture of its own for instance.
 pub fn with(t: &Theme, key: &str, label: &str, content: El, side: f32, on: Option<bool>) -> El {
-    let lit = on == Some(true);
-    let button = el()
-        .key(key)
-        .role("button")
+    build(
+        t,
+        IconButton::from_el(content).variant(IconButtonVariant::GhostMuted),
+        key,
+        label,
+        side,
+        on,
+    )
+}
+
+fn build(t: &Theme, button: IconButton, key: &str, label: &str, side: f32, on: Option<bool>) -> El {
+    let button = button
         .label(label)
         .help(label)
-        .w(side)
-        .h(side)
-        .center()
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .child(content);
-    let button = if lit { button.fill(t.raised) } else { button };
+        .side(side)
+        .press_on_return(true);
     match on {
-        Some(on) => button.checked(on),
+        Some(on) => button.pressed(on),
         None => button,
     }
+    .build(t.kit())
+    .key(key)
+    .keyboard_focus_only()
 }

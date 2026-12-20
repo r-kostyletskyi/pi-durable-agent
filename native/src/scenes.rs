@@ -43,6 +43,8 @@ pub fn sample_list(s: &mut State) {
     s.status = Status::Ready;
     s.connected = true;
     s.current = Some(1);
+    // The address the sidebar's last line names, so a capture is the same on every run.
+    s.servers.choose(s.servers.local());
 }
 
 pub fn sample(s: &mut State) {

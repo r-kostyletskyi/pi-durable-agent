@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{Checkbox, Dialog};
+use rune_kit::{ButtonVariant, Checkbox};
 
 use super::key as press_key;
 use super::{
@@ -12,10 +12,11 @@ use super::{
 };
 use crate::State;
 use crate::api::Dir;
-use crate::theme::{SM, Theme, text as type_};
+use crate::theme::{Theme, text as type_};
+use crate::ui::dialog::{self, Spec};
 use crate::ui::icon_button;
 use crate::ui::icons::{ARROW_UP, FOLDER, HOUSE, LAPTOP, STAR};
-use crate::ui::text_button::view as text_button;
+use crate::ui::text_button::{plain, primary};
 
 /// Web's `sm:max-w-3xl` and `sm:h-[min(44rem,88dvh)]`.
 const WIDTH: f32 = 768.0;
@@ -36,45 +37,29 @@ pub fn layer(s: &State, cx: &Cx<State>) -> Option<El> {
         return None;
     };
     let t = &s.theme;
-    let (window_width, window_height) = cx.window_size();
-    let narrow = window_width < SM;
-    // Full screen on a phone, which `Dialog` knows nothing of: clear of the notch and the home indicator.
-    let [top, right, bottom, left] = if narrow { cx.safe_area() } else { [0.0; 4] };
-    let keyboard = if narrow { cx.keyboard_inset() } else { 0.0 };
-    let bottom = if keyboard > 0.0 { 0.0 } else { bottom };
     let body = col()
         .key("pick")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .pl(left)
-        .pr(right)
-        .pt(top)
         .child(toolbar(t, browse))
         .child(lists(s, browse));
-    let footer = footer(t, browse).pb(bottom);
-    let mut layer = Vec::new();
-    Dialog::new("folder-picker", "New session: pick a folder")
-        .open(true)
-        .width(if narrow { window_width } else { WIDTH })
-        .height(if narrow {
-            (window_height - keyboard).max(0.0)
-        } else {
-            HEIGHT.min(window_height * 0.88)
-        })
-        .layer_margin(if narrow { 0.0 } else { 16.0 })
-        .focus_return("home-new")
-        .child(body)
-        .footer(footer)
-        .on_close(|s: &mut State| close(s))
-        .build(t.kit(), &mut layer);
-    Some(
-        el().key("picker-layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h((window_height - keyboard).max(0.0))
-            .children(layer),
-    )
+    Some(dialog::layer(
+        s,
+        cx,
+        Spec {
+            key: "folder-picker",
+            title: "New session: pick a folder",
+            description: "",
+            actions: Vec::new(),
+            width: WIDTH,
+            height: Some(HEIGHT),
+            focus_return: "home-new",
+        },
+        body,
+        Some(footer(t, browse)),
+        |s: &mut State| close(s),
+    ))
 }
 
 /// The Up button and the path as a breadcrumb: a press on a part goes there, the last is where it is.
@@ -371,14 +356,12 @@ fn scroll(key: &str, content: El) -> El {
 
 fn footer(t: &Theme, browse: &Browse) -> El {
     let here = browse.here();
-    let open = text_button(t, "pick/open", "Open", t.on_accent)
-        .fill(t.accent)
-        .hover_fill(t.accent.alpha(0.9))
-        .on_press(move |s: &mut State| open_in(s, &here));
+    let open = primary(t, "Open")
+        .on_press(move |s: &mut State| open_in(s, &here))
+        .build(t.kit())
+        .key("pick/open");
     row()
         .w_full()
-        .px(16.0)
-        .py(12.0)
         .gap(12.0)
         .center_y()
         .child(
@@ -393,9 +376,10 @@ fn footer(t: &Theme, browse: &Browse) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            text_button(t, "pick/cancel", "Cancel", t.ink)
-                .fill(t.raised)
-                .on_press(|s: &mut State| close(s)),
+            plain("Cancel", ButtonVariant::Neutral)
+                .on_press(|s: &mut State| close(s))
+                .build(t.kit())
+                .key("pick/cancel"),
         )
         .child(open)
 }

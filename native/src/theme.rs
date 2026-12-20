@@ -8,10 +8,7 @@ use std::sync::OnceLock;
 
 use rune::tok::TextStyle;
 use rune::{Color, ColorScheme, El, Shadow};
-use rune_kit::{
-    DialogMetrics, Kit, PaletteFocus, PaletteSeed, PopupRowMetrics, Radius, SegmentedLook,
-    SegmentedMetrics,
-};
+use rune_kit::{DialogMetrics, Kit, PaletteFocus, PaletteSeed, RadioLook, Radius, SegmentedLook};
 
 // The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
 #[allow(dead_code)]
@@ -274,9 +271,12 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// Rune's kit, for the components that take one (`Dialog`, `DiffView`, `Spinner`, `Skeleton`),
-    /// one per flavour and derived from this theme's canvas, ink and accent, so what a component draws
-    /// that a view did not colour itself still belongs to the theme. Where a view can name a role it does.
+    /// Rune's kit, for the components that take one (`Dialog`, `Menu`, `Button`, `SegmentedControl`, `Switch`, ...),
+    /// one per flavour. Its palette is derived from this theme's canvas, ink and accent, so what a component draws
+    /// that a view did not colour itself still belongs to the theme; sizes, type and spacing are the kit's own. Only
+    /// colours are set from the roles: the scrim, the soft edge, the danger tones, the dialog's panel, the segmented groove
+    /// and an unchosen radio's ring.
+    /// Where a view can name a role it does.
     pub fn kit(&self) -> &'static Kit {
         static KITS: [OnceLock<Kit>; 4] = [const { OnceLock::new() }; 4];
         KITS[self.flavour as usize].get_or_init(|| {
@@ -288,40 +288,27 @@ impl Theme {
                 },
                 PaletteFocus::Accent,
             );
-            // Web draws square corners everywhere, and its dialog is the panel role under a `sunken/70` scrim,
-            // with a soft edge.
+            // Square corners, as the app's own surfaces have.
             kit.radius = Radius::square();
             kit.c.scrim = self.sunken.alpha(0.7);
-            // The hairline `SplitView` draws between the sidebar and the conversation: web's soft edge. The same
-            // colour also draws `Menu` separators and `rune-kit`'s scroll bars, which web draws in it too.
+            // The hairline `SplitView` draws between the sidebar and the conversation, and the one of `Menu`
+            // separators and scroll bars: the soft edge.
             kit.c.border_muted = self.edge_soft;
-            // A menu item and a list row are web's `text-meta` (12 over 18) with `py-2`: 34 points tall.
-            kit.ty.ui_compact = text::META;
-            // A tab is `text-interface` (15), and a row of them is as wide as the room, none narrower than its
-            // word: web's `flex-1` over `whitespace-nowrap`.
-            kit.ty.ui = text::INTERFACE;
-            kit.segments_fit_labels = true;
-            kit.metrics.popup_row = Some(PopupRowMetrics {
-                height: 34.0,
-                ..PopupRowMetrics::kit(&kit)
+            // The kit derives its danger tones from a neutral red, not from the theme: Stop, "Yes, delete" and
+            // invalid fields take the danger role.
+            kit.c.danger.fg = self.danger;
+            kit.c.danger.icon = self.danger;
+            kit.c.danger.bg = self.danger.alpha(0.2);
+            kit.c.danger.border = self.danger.alpha(0.5);
+            // An unchosen radio's ring at 0.5 pt in the kit's border is under 3:1 on the panel.
+            kit.metrics.radio_look = Some(RadioLook {
+                border_width: 1.0,
+                unchecked_border: Some(self.faint),
+                ..RadioLook::kit(&kit)
             });
             kit.metrics.dialog = Some(DialogMetrics {
-                // Web's `DialogTitle`: `text-interface font-medium`.
-                title: Some(text::medium(text::INTERFACE)),
                 fill: Some(self.panel),
-                border_width: 1.0,
-                border_color: Some(self.edge_soft),
                 ..DialogMetrics::kit(&kit)
-            });
-            // Web's `TabsList`: a sunken groove with 2 points around and between its triggers, the
-            // selected one raised and in ink, the others muted.
-            kit.metrics.segmented = Some(SegmentedMetrics {
-                // `py-1` around a 22.5 line, and the 2 points of the groove.
-                height: 34.5,
-                padding_x: 8.0,
-                inset: 2.0,
-                gap: 2.0,
-                ..SegmentedMetrics::kit(&kit)
             });
             kit.metrics.segmented_look = Some(SegmentedLook {
                 track_fill: self.sunken,

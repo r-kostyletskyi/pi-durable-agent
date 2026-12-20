@@ -13,5 +13,4 @@ pub mod match_text;
 pub mod quote;
 pub mod state_mark;
 pub mod status_field;
-pub mod switch;
 pub mod text_button;

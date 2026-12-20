@@ -5,14 +5,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Align, Cx, El, Key, Side, row as row_, text};
+use rune::{Align, Cx, El, Key, Side};
 use rune_kit::{PopupItem, PopupList};
 
 use crate::State;
 use crate::api;
 use crate::fuzzy::fuzzy_score;
 use crate::protocol::SkillInfo;
-use crate::theme::text as type_;
 
 /// What the composer runs itself instead of saying something; the names `command` matches on.
 const COMMANDS: [(&str, &str, bool); 3] = [
@@ -22,8 +21,6 @@ const COMMANDS: [(&str, &str, bool); 3] = [
 ];
 
 const FILE_MATCHES: usize = 30;
-/// Web's `max-h-64`: where the list stops growing and scrolls.
-const MAX_HEIGHT: f32 = 256.0;
 
 /// A command with no arguments: picking it runs it, there is nothing left to type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -336,30 +333,15 @@ pub fn view(s: &State, cx: &Cx<State>, layer: &mut Vec<El>) {
     let marked = s.completion.marked.min(rows.len() - 1);
     let width = cx.layout_size("compose").map_or(320.0, |[width, _]| width);
     let items = rows.iter().map(|row| {
-        // The name and its words on one baseline, the words straight after it, as web's `items-baseline`.
-        let name = text(row.label.clone()).font(type_::CODE).color(t.ink);
-        let words = text(row.description.clone())
-            .font(type_::META)
-            .color(t.faint)
-            .truncate()
-            .shrink()
-            .min_w(0.0);
-        // What is read out is the name and its words, which the row shows.
-        PopupItem::new(
-            row.insert.clone(),
-            format!("{} {}", row.label, row.description),
-        )
-        .label_with(row_().center_y().gap(8.0).child(name).child(words))
+        PopupItem::new(row.insert.clone(), row.label.clone()).description(row.description.clone())
     });
     let chosen = Rc::clone(&rows);
     PopupList::new("completion", "compose")
         .anchored("compose", Side::Top, Align::Start, 6.0)
         .width(width)
-        .max_height(MAX_HEIGHT)
         .items(items)
         .active(Some(marked))
         .label("Completions")
-        .surface_fill(t.panel)
         // The field keeps the keys and the caret: the list is only pointed at.
         .non_blocking_dismiss(true)
         .on_choose(move |s: &mut State, id: &str, _: &mut rune::Tx| {

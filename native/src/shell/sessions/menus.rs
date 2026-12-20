@@ -16,8 +16,6 @@ use crate::ui::icons::{
     ARCHIVE, ARCHIVE_RESTORE, ARROW_DOWN, ARROW_UP, ELLIPSIS, PENCIL, PLUS, TRASH,
 };
 
-/// The menu's width, web's default `min-w-40`.
-const MIN_WIDTH: f32 = 160.0;
 /// How long a menu takes to close and hand the keyboard back: the name field opens after it.
 const CLOSING: f64 = 0.35;
 /// The icons beside an item, web's `size-4`.
@@ -49,26 +47,17 @@ pub fn names(target: &Target) -> (String, &'static str) {
     }
 }
 
-/// A menu in the look of the app's, for `target`.
-fn styled(t: &Theme, target: &Target) -> Menu {
+/// A menu for `target`, in the kit's own look.
+fn styled(target: &Target) -> Menu {
     let (key, label) = names(target);
-    Menu::new(key)
-        .label(label)
-        .placement(Placement::BottomEnd)
-        .gutter(4.0)
-        .min_width(MIN_WIDTH)
-        .padding(4.0)
-        .surface_fill(t.panel)
-        .inner_border(1.0)
-        .border_color(t.edge_soft)
-        .selected_fill(t.raised)
+    Menu::new(key).label(label).placement(Placement::BottomEnd)
 }
 
 /// The anchor of `target`'s menu around its `⋯` button. The list is clipped and kept between frames, so only this
 /// sits in it: the open menu itself is `overlay`, mounted at the window's root, anchored to this by key.
 pub fn trigger(s: &State, target: Target, button: El) -> El {
     let own = target.clone();
-    styled(&s.theme, &target)
+    styled(&target)
         .trigger(button)
         .on_toggle(move |s: &mut State| open(s, own.clone()))
         .build_trigger(s.theme.kit())
@@ -79,10 +68,8 @@ pub fn overlay(s: &State, target: &Target, layer: &mut Vec<El>, items: impl FnOn
     if !s.sessions.menu.is_open() {
         return;
     }
-    items(
-        styled(&s.theme, target).open_state(&s.sessions.menu, |s: &mut State| &mut s.sessions.menu),
-    )
-    .build_overlay(s.theme.kit(), layer);
+    items(styled(target).open_state(&s.sessions.menu, |s: &mut State| &mut s.sessions.menu))
+        .build_overlay(s.theme.kit(), layer);
 }
 
 fn lead(t: &Theme, mark: &'static rune::Icon) -> El {
