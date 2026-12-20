@@ -36,6 +36,10 @@ pub trait Host: 'static {
     fn revision(&self) -> u64;
     /// Says a failure where the app says its own (web's `toast.error`).
     fn notify(&mut self, tx: &mut Tx, text: String);
+    /// Every session, unfiltered: the sidebar leaves out those started from another session.
+    fn sessions(&self) -> Vec<SessionRow<'_>>;
+    /// Says that `session` did something, as a toast whose press opens it (web's `showSessionAlert`).
+    fn alert_session(&mut self, tx: &mut Tx, session: u64, title: String, description: String);
     /// The halves' own state, one value per type.
     fn store(&self) -> &Store;
     fn store_mut(&mut self) -> &mut Store;
@@ -139,9 +143,16 @@ pub struct ComposerItem<S> {
     pub view: fn(&S, &mut Vec<El>) -> Option<El>,
 }
 
-/// The row a session menu is open on.
+/// One session of the list, as far as a half reads it (web's `SessionSummary`).
+#[derive(Clone, Copy)]
 pub struct SessionRow<'a> {
     pub id: u64,
+    pub title: Option<&'a str>,
+    pub cwd: Option<&'a str>,
+    /// Its own run is going.
+    pub busy: bool,
+    /// The session this one was started from, when something other than a person started it.
+    pub parent: Option<u64>,
     /// What an extension that holds the session says instead of the working pulse.
     pub mark: Option<&'a str>,
 }

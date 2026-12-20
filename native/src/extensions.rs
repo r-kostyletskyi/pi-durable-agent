@@ -2,7 +2,7 @@
 //! core names none of them; `halves` is generated from the folders.
 
 use pi_durable_agent_native_sdk::{
-    Actions, Half, Host, SessionMenuItem, StatusItem, Store, ToolView,
+    Actions, Half, Host, SessionMenuItem, SessionRow, StatusItem, Store, ToolView,
 };
 use rune::{El, Icon, Tx, Waker, el, row};
 
@@ -42,6 +42,14 @@ impl Host for State {
         notice::say(self, tx, Tone::Error, text);
     }
 
+    fn sessions(&self) -> Vec<SessionRow<'_>> {
+        self.rows.iter().map(row_of).collect()
+    }
+
+    fn alert_session(&mut self, tx: &mut Tx, session: u64, title: String, description: String) {
+        notice::say_session(self, tx, Tone::Success, session, title, Some(description));
+    }
+
     fn store(&self) -> &Store {
         &self.store
     }
@@ -59,6 +67,17 @@ impl Host for State {
 
     fn waker(&self) -> Option<Waker> {
         self.waker.clone()
+    }
+}
+
+pub fn row_of(row: &crate::protocol::SessionSummary) -> SessionRow<'_> {
+    SessionRow {
+        id: row.id,
+        title: row.title.as_deref(),
+        cwd: row.cwd.as_deref(),
+        busy: row.busy,
+        parent: row.parent,
+        mark: row.mark.as_deref(),
     }
 }
 

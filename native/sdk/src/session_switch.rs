@@ -176,6 +176,10 @@ mod tests {
             0
         }
         fn notify(&mut self, _: &mut Tx, _: String) {}
+        fn sessions(&self) -> Vec<crate::SessionRow<'_>> {
+            Vec::new()
+        }
+        fn alert_session(&mut self, _: &mut Tx, _: u64, _: String, _: String) {}
         fn store(&self) -> &Store {
             &self.store
         }
