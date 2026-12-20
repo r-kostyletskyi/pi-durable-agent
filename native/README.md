@@ -52,6 +52,8 @@ cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, an
 ./ios-sim.sh                            # build for the booted iOS Simulator (an iPad), install and launch
 ./mac-app.sh                            # release build, bundled as target/mac/PiDurable.app
 ./mac-app.sh --install                  # and copied to /Applications
+./windows-share.sh                      # Windows x64 build, served on the LAN at :8790 until its page's Stop
+./windows-share.sh --once               # and stops after the first full download
 ```
 
 Headless runs use a virtual clock and do not wait for the network, so a `--snap` without a scene
@@ -70,7 +72,7 @@ The first build takes about 40 s; `ios-device.sh` after that about 10 s.
 - `cargo fmt --check` and `cargo clippy -- -D warnings` pass. `pnpm check` and `pnpm test` do not
   look at this folder.
 
-Not checked yet: Android, Windows, and what `Platforms` below lists as not tried on an iPad.
+Not checked yet: Android, running on Windows (the Windows x64 build cross-compiles here), and what `Platforms` below lists as not tried on an iPad.
 
 ## Decisions
 
@@ -81,6 +83,11 @@ Not checked yet: Android, Windows, and what `Platforms` below lists as not tried
   `default-features` `` surfaces as `no matching package named 'rune' found`. Bump the channel
   together with the Rune rev. The file also lists `aarch64-apple-ios`, so rustup installs that
   target by itself.
+- **Windows builds cross-compile on this Mac** with `cargo-xwin` (`cargo install cargo-xwin --locked`), which
+  fetches the MSVC CRT and Windows SDK libraries once (about 1 GB in `~/Library/Caches/cargo-xwin`); the link is
+  Rune's `rust-lld` and nothing here compiles C for that target. `windows-share.sh` serves the `.exe` over plain
+  HTTP on `0.0.0.0`: anyone on the LAN can fetch it or press Stop. The app on Windows reads the server address from
+  Settings, so it needs the Mac's LAN server (`pnpm preview:phone`) with mkcert's CA trusted in Windows' store.
 - **iPhone builds go through Rune's `scripts/ios-app`**, taken from the checkout Cargo already
   fetched (`cargo metadata`), not from a clone. `ios-app` looks for the binary in Rune's own
   `target/`, so `ios-device.sh` builds with Cargo first and passes the binary with `--binary`.
