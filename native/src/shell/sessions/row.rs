@@ -8,7 +8,8 @@ use super::listing::Row;
 use super::{Target, menus};
 use crate::stream::open;
 use crate::theme::{Theme, text as type_};
-use crate::ui::icon_button::ICON;
+use crate::ui::icon_button::{self, ICON};
+use crate::ui::icons::ELLIPSIS;
 use crate::ui::{match_text, state_mark};
 use crate::{State, format};
 
@@ -59,10 +60,11 @@ pub fn view(s: &State, entry: &Row<'_>, touch: bool, holding: Option<u64>) -> El
         )
         .child(time_slot(t, time, touch || menu_open));
 
-    let actions = menus::button(
+    let actions = icon_button::on_raised(
         t,
-        format!("row/{id}/menu"),
+        &format!("row/{id}/menu"),
         &format!("Actions for {title}"),
+        &ELLIPSIS,
         ICON,
     )
     // On a fine pointer the button is there while the pointer is on the row, or its menu is open.

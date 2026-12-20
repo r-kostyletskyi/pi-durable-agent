@@ -31,6 +31,16 @@ pub fn view(
     )
 }
 
+/// `view` on a row that lights `raised` under the pointer or while open: the button sinks to the panel under its
+/// own pointer instead (web's session row, `hover:bg-panel`), so it still reads as a button on either fill.
+pub fn on_raised(t: &Theme, key: &str, label: &str, mark: &'static Icon, side: f32) -> El {
+    let panel = t.panel;
+    let button = IconButton::new(mark)
+        .variant(IconButtonVariant::GhostMuted)
+        .skin_with(move |skin| skin.hover(panel).pressed(panel));
+    build(t, button, key, label, side, None)
+}
+
 /// `view` for what stops a run: the kit's danger look.
 pub fn danger(t: &Theme, key: &str, label: &str, mark: &'static Icon, side: f32) -> El {
     let button = IconButton::new(mark).variant(IconButtonVariant::Danger);

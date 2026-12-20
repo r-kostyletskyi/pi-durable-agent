@@ -33,7 +33,7 @@ pub fn is_open_on(s: &State, target: &Target) -> bool {
 }
 
 /// The `⋯` button of a row of a list. A mouse shows it on hover (the caller dims it), a finger always has it.
-/// `side` is web's `size-7` for a session and `size-6` for a folder.
+/// `side` is web's `size-6`. A session row has its own, `icon_button::on_raised`.
 pub fn button(t: &Theme, key: String, label: &str, side: f32) -> El {
     icon_button::view(t, &key, label, &ELLIPSIS, side, None)
 }
