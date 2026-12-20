@@ -6,9 +6,9 @@
 
 use std::sync::OnceLock;
 
-use rune::Color;
 use rune::tok::TextStyle;
-use rune_kit::Kit;
+use rune::{Color, El, Shadow};
+use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 // The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
 #[allow(dead_code)]
@@ -262,12 +262,36 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// Rune's kit, for the components that take one (`Spinner`, `Skeleton`). A view gives each of them
-    /// its colours from the roles; the kit's own are never drawn, so a dark and a light one will do.
+    /// Rune's kit, for the components that take one (`Dialog`, `DiffView`, `Spinner`, `Skeleton`),
+    /// one per flavour and derived from this theme's canvas, ink and accent, so what a component draws
+    /// that a view did not colour itself still belongs to the theme. Where a view can name a role it does.
     pub fn kit(&self) -> &'static Kit {
-        static KITS: [OnceLock<Kit>; 2] = [const { OnceLock::new() }; 2];
-        let dark = self.flavour.dark();
-        KITS[usize::from(dark)].get_or_init(|| Kit::neutral(dark))
+        static KITS: [OnceLock<Kit>; 4] = [const { OnceLock::new() }; 4];
+        KITS[self.flavour as usize].get_or_init(|| {
+            Kit::from_palette_focus(
+                PaletteSeed {
+                    bg: self.canvas,
+                    fg: self.ink,
+                    accent: self.accent,
+                },
+                PaletteFocus::Accent,
+            )
+        })
+    }
+
+    /// Web's `shadow-float` under a floating surface: `0 10px 15px -3px` and `0 4px 6px -4px` in the shadow role.
+    pub fn float(&self, surface: El) -> El {
+        let layer = |y, blur, spread| Shadow {
+            x: 0.0,
+            y,
+            blur,
+            spread,
+            color: self.shadow,
+            inset: false,
+        };
+        surface
+            .box_shadow(layer(10.0, 15.0, -3.0))
+            .box_shadow(layer(4.0, 6.0, -4.0))
     }
 
     pub fn new(flavour: Flavour) -> Self {
@@ -347,7 +371,6 @@ pub mod text {
     pub const SUBHEADING: TextStyle = step(16.0, 24.0, 400.0);
     pub const HEADING: TextStyle = step(18.0, 28.0, 400.0);
     /// A diff's line height.
-    #[allow(dead_code)]
     pub const LEADING_DIFF: f32 = 20.0;
 
     /// Web's `tabular-nums`: the digits all as wide as each other, so a ticking clock does not shake.

@@ -1,0 +1,209 @@
+//! Scenes for `--scene`: states of the transcript a capture or a `--script` can reach without a server.
+
+use rune::Color;
+
+use crate::images::{Size, Source};
+use crate::theme::{Flavour, Theme};
+use crate::ui::diff;
+use crate::{State, Status};
+
+/// The unix milliseconds the scenes' clock starts at, so a capture is the same on every run.
+const EPOCH: f64 = 1_750_000_800_000.0;
+
+/// A picture of `width` x `height` blending two theme colours, for a sample that has no server to fetch from.
+fn gradient(width: u32, height: u32, from: Color, to: Color) -> Vec<u8> {
+    let channel = |a: f32, b: f32, at: f32| ((a + (b - a) * at).clamp(0.0, 1.0) * 255.0) as u8;
+    (0..width * height)
+        .flat_map(|at| {
+            let (x, y) = (
+                (at % width) as f32 / width as f32,
+                (at / width) as f32 / height as f32,
+            );
+            let mix = (x + y) / 2.0;
+            [
+                channel(from.r, to.r, mix),
+                channel(from.g, to.g, mix),
+                channel(from.b, to.b, mix),
+                255,
+            ]
+        })
+        .collect()
+}
+
+/// The session list, with the first session open.
+pub fn sample_list(s: &mut State) {
+    let rows = r#"[
+        {"id":1,"title":"Fix the composer on the phone","busy":true,"archived":false,"activeAt":3,"unseen":false},
+        {"id":2,"title":"A session whose title is far too long to fit on one line of the session list, so it is cut","busy":false,"archived":false,"activeAt":2,"unseen":true},
+        {"id":3,"title":null,"busy":false,"archived":false,"activeAt":null,"unseen":false}
+    ]"#;
+    s.rows = serde_json::from_str(rows).unwrap_or_default();
+    s.status = Status::Ready;
+    s.current = Some(1);
+}
+
+pub fn sample(s: &mut State) {
+    sample_list(s);
+    // What a long session holds: groups with thinking, calls and a failed one, statistics, a
+    // compaction, an answer that ended in an error, and one that is streaming now.
+    // Fixed, so a capture is the same on every run (the clock stays at 0 headless): 2025-06-15 15:20:00 UTC.
+    s.epoch = 1_750_000_800_000.0;
+    let at = |ago: f64| s.epoch - ago * 1000.0;
+    let hello = format!(
+        r###"{{"type":"hello","session":1,"more":false,"model":"m","live":{{"busy":true,"startedAt":{live_start},
+        "usage":{{"input":0,"output":0,"cost":0}},
+        "tools":[{{"callId":"d","name":"bash","status":"running"}}],
+        "blocks":[{{"type":"text","text":"The composer now keeps its height when the keyboard"}}]}},"entries":[
+        {{"id":1,"kind":"compaction","summary":"## Goal\nThe composer jumps on the phone.\n\n- the shell is `web/src/app.tsx`"}},
+        {{"id":2,"kind":"user","text":"The composer jumps when the keyboard opens on the phone. Fix it.","at":{t0}}},
+        {{"id":3,"kind":"assistant","blocks":[{{"type":"thinking","text":"The visual viewport shrinks when the keyboard opens, so anything sized from the window jumps."}},{{"type":"toolCall","id":"a","name":"read","args":{{"path":"web/src/composer/composer.tsx"}}}},{{"type":"toolCall","id":"b","name":"grep","args":{{"pattern":"visualViewport"}}}}],
+          "stats":{{"model":"claude-sonnet-4-5","thinkingLevel":"high","stopReason":"toolUse","input":18400,"cached":12000,"output":640,"cost":0.043,"startedAt":{t1},"durationMs":4200}}}},
+        {{"id":4,"kind":"toolResult","callId":"a","name":"read","text":"one\ntwo\nthree","isError":false,"at":{t2},"durationMs":12}},
+        {{"id":5,"kind":"toolResult","callId":"b","name":"grep","text":"No matches found","isError":false,"at":{t2}}},
+        {{"id":6,"kind":"assistant","blocks":[{{"type":"text","text":"Looking at **the composer** first:\n\n```ts\nconst height = visualViewport.height;\n```"}},{{"type":"toolCall","id":"c","name":"edit","args":{{"path":"web/src/composer/composer.tsx","edits":[{{"oldText":"a\nb","newText":"a\nc\nd"}}]}}}},{{"type":"toolCall","id":"e","name":"read","args":{{"path":"/home/me/.pi/agent/skills/tdd/SKILL.md"}}}},{{"type":"toolCall","id":"f","name":"bash","args":{{"command":"pnpm test"}}}}],
+          "stats":{{"model":"claude-sonnet-4-5","thinkingLevel":"high","stopReason":"toolUse","input":21000,"cached":0,"output":900,"cost":0.061,"startedAt":{t3},"durationMs":6100}}}},
+        {{"id":7,"kind":"toolResult","callId":"c","name":"edit","text":"ok","isError":false,"at":{t3},"durationMs":30}},
+        {{"id":8,"kind":"toolResult","callId":"e","name":"read","text":"skill","isError":false,"at":{t3}}},
+        {{"id":9,"kind":"toolResult","callId":"f","name":"bash","text":"ℹ pass 46\nℹ fail 2\nℹ duration_ms 3112.5","isError":true,"at":{t3},"durationMs":3200}},
+        {{"id":10,"kind":"user","text":"Now the sidebar does the same.","at":{t4}}},
+        {{"id":11,"kind":"assistant","blocks":[{{"type":"thinking","text":"..."}}],"error":"529 {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}},\"request_id\":\"req_011\"}}",
+          "stats":{{"model":"claude-sonnet-4-5","stopReason":"error","input":22000,"cached":0,"output":0,"cost":0,"startedAt":{t4},"durationMs":900}}}},
+        {{"id":12,"kind":"user","text":"Try again.","at":{t5}}},
+        {{"id":13,"kind":"assistant","blocks":[{{"type":"thinking","text":"Run the checks before answering."}},{{"type":"toolCall","id":"d","name":"bash","args":{{"command":"pnpm check"}}}}],
+          "stats":{{"model":"claude-sonnet-4-5","thinkingLevel":"high","stopReason":"toolUse","input":22400,"cached":19000,"output":120,"cost":0.012,"startedAt":{t6},"durationMs":2000}}}}
+    ]}}"###,
+        t0 = at(600.0),
+        t1 = at(595.0),
+        t2 = at(590.0),
+        t3 = at(560.0),
+        t4 = at(300.0),
+        t5 = at(20.0),
+        t6 = at(14.0),
+        live_start = at(8.0),
+    );
+    if let Ok(event) = serde_json::from_str(&hello) {
+        s.conversation.apply(event);
+    }
+    s.now = s.epoch;
+}
+
+/// A session with older entries still to ask for: the room above its first turn.
+pub fn sample_older(s: &mut State) {
+    sample_list(s);
+    let hello = r#"{"type":"hello","session":1,"more":true,"model":"m","live":{"busy":false},"entries":[
+        {"id":8,"kind":"user","text":"What did we decide about the composer?"},
+        {"id":9,"kind":"assistant","blocks":[{"type":"text","text":"To keep its height when the keyboard opens."}]}]}"#;
+    if let Ok(event) = serde_json::from_str(hello) {
+        s.conversation.apply(event);
+    }
+}
+
+/// A session whose stream has not answered yet.
+pub fn sample_loading(s: &mut State) {
+    sample_list(s);
+}
+
+pub fn sample_drawer(s: &mut State) {
+    sample(s);
+    s.drawer = true;
+}
+
+pub fn sample_latte(s: &mut State) {
+    sample(s);
+    s.theme = Theme::new(Flavour::Latte);
+}
+
+/// A session of tool calls with their bodies, an edit's diff, pictures a call returned and a message
+/// sent with a file, a quote, a skill and a mention. Every step is open, so a capture shows what
+/// each body looks like.
+pub fn tools(s: &mut State) {
+    sample_list(s);
+    s.epoch = EPOCH;
+    s.now = EPOCH;
+    let at = |ago: f64| EPOCH - ago * 1000.0;
+    let hello = format!(
+        r###"{{"type":"hello","session":1,"more":false,"model":"m","live":{{"busy":false}},"entries":[
+        {{"id":1,"kind":"user","at":{t0},"text":"> the composer jumps when the keyboard opens\n\n/skill:tdd please fix it, see @web/src/composer/composer.tsx.",
+          "files":[{{"name":"shot.png","path":"/uploads/shot.png","size":48213,"image":true}},{{"name":"notes.pdf","path":"/uploads/notes.pdf","size":120400,"image":false}}]}},
+        {{"id":2,"kind":"assistant","blocks":[
+          {{"type":"toolCall","id":"a","name":"bash","args":{{"command":"pnpm test"}}}},
+          {{"type":"toolCall","id":"b","name":"read","args":{{"path":"web/src/composer/composer.tsx"}}}},
+          {{"type":"toolCall","id":"c","name":"write","args":{{"path":"notes/plan.md","content":"# Plan\n\n- keep the height\n- add a test\n"}}}},
+          {{"type":"toolCall","id":"d","name":"edit","args":{{"path":"web/src/composer/composer.tsx","edits":[{{"oldText":"a","newText":"b"}}]}}}},
+          {{"type":"toolCall","id":"e","name":"fetch","args":{{"url":"https://example.com/status","timeout":5}}}},
+          {{"type":"toolCall","id":"f","name":"bash","args":{{"command":"pnpm build"}}}},
+          {{"type":"toolCall","id":"g","name":"read","args":{{"path":"/tmp/shots/after.png"}}}}],
+          "stats":{{"model":"claude-sonnet-4-5","stopReason":"toolUse","input":21000,"cached":0,"output":900,"cost":0.061,"startedAt":{t1},"durationMs":6100}}}},
+        {{"id":3,"kind":"toolResult","callId":"a","name":"bash","text":"ℹ tests 49\nℹ pass 47\nℹ fail 2\nℹ duration_ms 3112.5\n\nnot ok 12 - the composer keeps its height\n  ---\n  error: expected 640, got 412","isError":false,"truncated":true,"at":{t1},"durationMs":3200}},
+        {{"id":4,"kind":"toolResult","callId":"b","name":"read","text":"import {{ useState }} from \"react\";\n\nexport function Composer() {{\n    const height = visualViewport.height;\n    const [draft, setDraft] = useState(\"\");\n\n    return <textarea value={{draft}} onChange={{(event) => setDraft(event.target.value)}} />;\n}}","isError":false,"at":{t1}}},
+        {{"id":5,"kind":"toolResult","callId":"c","name":"write","text":"Wrote 4 lines","isError":false,"at":{t1}}},
+        {{"id":6,"kind":"toolResult","callId":"d","name":"edit","text":"Edited","isError":false,"at":{t1},
+          "diff":"  3 export function Composer() {{\n-4     const height = visualViewport.height;\n+4     const height = window.innerHeight;\n+5     const room = height - 120;\n  5     const [draft, setDraft] = useState(\"\");\n    ...\n 20 }}\n-21 export default Composer;\n+22 export default Composer;"}},
+        {{"id":7,"kind":"toolResult","callId":"e","name":"fetch","text":"200 OK\n{{\"ok\":true}}","isError":false,"at":{t1}}},
+        {{"id":8,"kind":"toolResult","callId":"f","name":"bash","text":"[error] src/composer.tsx(4,13): error TS2304: Cannot find name 'height'.\nCommand exited with code 2","isError":true,"at":{t1}}},
+        {{"id":9,"kind":"toolResult","callId":"g","name":"read","text":"[info] Read image file [image/png].","isError":false,"images":[{{"mimeType":"image/png"}},{{"mimeType":"image/png"}}],"at":{t1}}},
+        {{"id":10,"kind":"assistant","blocks":[{{"type":"text","text":"The composer now reads **window.innerHeight**:\n\n```ts\nconst height = window.innerHeight;\n```\n\nWhich of these should I keep?"}}],
+          "stats":{{"model":"claude-sonnet-4-5","stopReason":"stop","input":22000,"cached":19000,"output":120,"cost":0.012,"startedAt":{t2},"durationMs":2000}}}}
+    ]}}"###,
+        t0 = at(120.0),
+        t1 = at(100.0),
+        t2 = at(80.0),
+    );
+    if let Ok(event) = serde_json::from_str(&hello) {
+        s.conversation.apply(event);
+    }
+    let t = s.theme;
+    let seed = |source: Source, size: Size, (w, h): (u32, u32), from: Color, to: Color| {
+        s.images.seed(source, size, w, h, gradient(w, h, from, to));
+    };
+    for (index, (from, to)) in [(t.accent, t.info), (t.ok, t.warn)].into_iter().enumerate() {
+        let source = Source::Entry {
+            session: 1,
+            entry: 9,
+            index,
+        };
+        seed(source.clone(), Size::Thumb, (84, 84), from, to);
+        seed(source, Size::Full, (1200, 750), from, to);
+    }
+    let upload = Source::Upload {
+        path: "/uploads/shot.png".into(),
+    };
+    seed(upload.clone(), Size::Thumb, (84, 84), t.danger, t.spark);
+    seed(upload, Size::Full, (800, 500), t.danger, t.spark);
+    // Every step open, and the edit's card made as it is when its step is opened.
+    for step in 0..7 {
+        s.opened.insert(format!("t1:a0:{step}"));
+    }
+    s.opened.insert("t1:a0".into());
+    s.viewport = (736.0, 600.0);
+    if let Some(result) = s.conversation.entries.iter().find_map(|entry| match entry {
+        crate::protocol::ClientEntry::ToolResult {
+            diff: Some(text), ..
+        } => Some(text.clone()),
+        _ => None,
+    }) {
+        diff::prepare(s, 6, &result, Some("web/src/composer/composer.tsx"));
+    }
+}
+
+/// `tools`, with edits laid out side by side where the column has room for it.
+pub fn split(s: &mut State) {
+    s.diff_layout = crate::diff::DiffLayout::Split;
+    tools(s);
+}
+
+/// An answer to select from, and a quote already waiting above the composer.
+pub fn quote(s: &mut State) {
+    sample_list(s);
+    s.epoch = EPOCH;
+    s.now = EPOCH;
+    let hello = r#"{"type":"hello","session":1,"more":false,"model":"m","live":{"busy":false},"entries":[
+        {"id":1,"kind":"user","text":"What should the composer do when the keyboard opens?"},
+        {"id":2,"kind":"assistant","blocks":[{"type":"text","text":"It should keep its height: read the visual viewport once, and do not size it from the window."}]}]}"#;
+    if let Ok(event) = serde_json::from_str(hello) {
+        s.conversation.apply(event);
+    }
+    s.quotes.add(1, "read the visual viewport once");
+    s.quotes
+        .add(1, "do not size it from the window,\nthat is what jumps");
+}

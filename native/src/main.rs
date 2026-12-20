@@ -8,18 +8,23 @@
 mod api;
 mod composer;
 mod conversation;
+mod diff;
 mod format;
+mod images;
 mod paging;
 mod prefs;
 mod protocol;
+mod quote;
+mod scenes;
 mod shell;
 mod sse;
 mod step_summary;
 mod theme;
 mod transcript;
 mod turns;
+mod ui;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -27,16 +32,31 @@ use std::time::Duration;
 
 use api::Servers;
 use conversation::Conversation;
+use diff::DiffLayout;
+use images::Images;
 use prefs::Prefs;
 use protocol::{ClientHistory, ServerEvent, SessionSummary, SessionsEvent};
+use quote::Quotes;
 use rune::machine::Attempt;
 use rune::{App, AppSpec, ColorScheme, Latest, TextEdit, Tx, WakeKey, Waker};
-use theme::{Flavour, Theme};
+use rune_kit::ImageZoom;
+use rune_kit::diff::DiffState;
+use theme::Theme;
+use transcript::selection_quote::Picked;
+use ui::code_block::Copied;
+use ui::lightbox::{self, Lightbox};
 
 /// What the stream threads hand the UI thread, each frame tagged by the stream it came from.
 enum Frame {
     List(Result<SessionsEvent, String>),
     Session(u64, ServerEvent),
+}
+
+/// What a send that went through carried: the draft it was written as, and the quotes in front of it.
+struct Sent {
+    session: u64,
+    written: String,
+    quotes: Vec<String>,
 }
 
 enum Status {
@@ -60,13 +80,31 @@ struct State {
     drawer: bool,
     /// The open session's transcript, fed by its event stream.
     conversation: Conversation,
-    /// The transcript's height, as its scroll viewport last reported it.
-    viewport: f32,
+    /// The transcript's width and height, as its scroll viewport last reported them.
+    viewport: (f32, f32),
     /// The page of older entries asked for, with the attempt that asked.
     older: Latest<(Attempt, Result<ClientHistory, String>)>,
     /// The folds the reader opened, by key: groups, thoughts, compaction summaries. Keys name the
     /// open session's turns, so they are dropped when another session opens.
     opened: HashSet<String>,
+    /// How an edit's diff is laid out, from the prefs.
+    diff_layout: DiffLayout,
+    /// The cards of the edits the reader has opened, by the result entry that holds the diff: what
+    /// `DiffView` draws from.
+    diffs: HashMap<u64, DiffState>,
+    /// Edits opened before their result came, by call id, with the path they edit.
+    awaiting: HashMap<String, Option<String>>,
+    /// The pictures the transcript shows, fetched and decoded off the UI thread, a bounded number kept.
+    images: Images,
+    /// The picture open full size, and how it is zoomed.
+    lightbox: Option<Lightbox>,
+    zoom: ImageZoom,
+    /// Words quoted from answers, waiting above each session's composer.
+    quotes: Quotes,
+    /// Words selected in an answer now, offered to quote.
+    picked: Option<Picked>,
+    /// The copy button pressed last, until its check mark goes.
+    copied: Option<Copied>,
     /// Unix milliseconds, as the clocks of a run that goes on show it; ticks once a second while busy.
     now: f64,
     /// Unix milliseconds when the window's clock (`Tx::clock`) read 0, so `now` is the epoch plus the clock.
@@ -81,7 +119,7 @@ struct State {
     /// What is being typed to the open session.
     draft: TextEdit,
     /// The answer to the last send or stop: the text it sent, or none for a stop.
-    sent: Latest<Result<Option<String>, String>>,
+    sent: Latest<Result<Option<Sent>, String>>,
     /// Why the last send or stop failed; cleared by the next send.
     composer_error: Option<String>,
 }
@@ -98,13 +136,22 @@ impl State {
             theme: Theme::new(prefs.flavour()),
             servers: Servers::from_prefs(&prefs),
             restore: prefs.last_session(),
+            diff_layout: prefs.diff_layout(),
             prefs,
             rows: Vec::new(),
             status: Status::Loading,
             current: None,
             drawer: false,
             conversation: Conversation::default(),
-            viewport: 0.0,
+            viewport: (0.0, 0.0),
+            diffs: HashMap::new(),
+            awaiting: HashMap::new(),
+            images: Images::new(),
+            lightbox: None,
+            zoom: ImageZoom::new(),
+            quotes: Quotes::default(),
+            picked: None,
+            copied: None,
             older: Latest::default(),
             opened: HashSet::new(),
             now: unix_ms(),
@@ -130,6 +177,11 @@ fn open(s: &mut State, id: u64) {
     s.prefs.set_last_session(id);
     s.conversation = Conversation::default();
     s.opened.clear();
+    s.diffs.clear();
+    s.awaiting.clear();
+    s.lightbox = None;
+    s.picked = None;
+    s.copied = None;
     s.older.cancel();
     if let Some(stop) = s.stream.take() {
         stop.store(true, Ordering::Relaxed);
@@ -169,88 +221,8 @@ fn follow_list(s: &mut State) {
     );
 }
 
-/// The session list, with the first session open.
-fn sample_list(s: &mut State) {
-    let rows = r#"[
-        {"id":1,"title":"Fix the composer on the phone","busy":true,"archived":false,"activeAt":3,"unseen":false},
-        {"id":2,"title":"A session whose title is far too long to fit on one line of the session list, so it is cut","busy":false,"archived":false,"activeAt":2,"unseen":true},
-        {"id":3,"title":null,"busy":false,"archived":false,"activeAt":null,"unseen":false}
-    ]"#;
-    s.rows = serde_json::from_str(rows).unwrap_or_default();
-    s.status = Status::Ready;
-    s.current = Some(1);
-}
-
-fn sample(s: &mut State) {
-    sample_list(s);
-    // What a long session holds: groups with thinking, calls and a failed one, statistics, a
-    // compaction, an answer that ended in an error, and one that is streaming now.
-    // Fixed, so a capture is the same on every run (the clock stays at 0 headless): 2025-06-15 15:20:00 UTC.
-    s.epoch = 1_750_000_800_000.0;
-    let at = |ago: f64| s.epoch - ago * 1000.0;
-    let hello = format!(
-        r###"{{"type":"hello","session":1,"more":false,"model":"m","live":{{"busy":true,"startedAt":{live_start},
-        "usage":{{"input":0,"output":0,"cost":0}},
-        "tools":[{{"callId":"d","name":"bash","status":"running"}}],
-        "blocks":[{{"type":"text","text":"The composer now keeps its height when the keyboard"}}]}},"entries":[
-        {{"id":1,"kind":"compaction","summary":"## Goal\nThe composer jumps on the phone.\n\n- the shell is `web/src/app.tsx`"}},
-        {{"id":2,"kind":"user","text":"The composer jumps when the keyboard opens on the phone. Fix it.","at":{t0}}},
-        {{"id":3,"kind":"assistant","blocks":[{{"type":"thinking","text":"The visual viewport shrinks when the keyboard opens, so anything sized from the window jumps."}},{{"type":"toolCall","id":"a","name":"read","args":{{"path":"web/src/composer/composer.tsx"}}}},{{"type":"toolCall","id":"b","name":"grep","args":{{"pattern":"visualViewport"}}}}],
-          "stats":{{"model":"claude-sonnet-4-5","thinkingLevel":"high","stopReason":"toolUse","input":18400,"cached":12000,"output":640,"cost":0.043,"startedAt":{t1},"durationMs":4200}}}},
-        {{"id":4,"kind":"toolResult","callId":"a","name":"read","text":"one\ntwo\nthree","isError":false,"at":{t2},"durationMs":12}},
-        {{"id":5,"kind":"toolResult","callId":"b","name":"grep","text":"No matches found","isError":false,"at":{t2}}},
-        {{"id":6,"kind":"assistant","blocks":[{{"type":"text","text":"Looking at **the composer** first:\n\n```ts\nconst height = visualViewport.height;\n```"}},{{"type":"toolCall","id":"c","name":"edit","args":{{"path":"web/src/composer/composer.tsx","edits":[{{"oldText":"a\nb","newText":"a\nc\nd"}}]}}}},{{"type":"toolCall","id":"e","name":"read","args":{{"path":"/home/me/.pi/agent/skills/tdd/SKILL.md"}}}},{{"type":"toolCall","id":"f","name":"bash","args":{{"command":"pnpm test"}}}}],
-          "stats":{{"model":"claude-sonnet-4-5","thinkingLevel":"high","stopReason":"toolUse","input":21000,"cached":0,"output":900,"cost":0.061,"startedAt":{t3},"durationMs":6100}}}},
-        {{"id":7,"kind":"toolResult","callId":"c","name":"edit","text":"ok","isError":false,"at":{t3},"durationMs":30}},
-        {{"id":8,"kind":"toolResult","callId":"e","name":"read","text":"skill","isError":false,"at":{t3}}},
-        {{"id":9,"kind":"toolResult","callId":"f","name":"bash","text":"ℹ pass 46\nℹ fail 2\nℹ duration_ms 3112.5","isError":true,"at":{t3},"durationMs":3200}},
-        {{"id":10,"kind":"user","text":"Now the sidebar does the same.","at":{t4}}},
-        {{"id":11,"kind":"assistant","blocks":[{{"type":"thinking","text":"..."}}],"error":"529 {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}},\"request_id\":\"req_011\"}}",
-          "stats":{{"model":"claude-sonnet-4-5","stopReason":"error","input":22000,"cached":0,"output":0,"cost":0,"startedAt":{t4},"durationMs":900}}}},
-        {{"id":12,"kind":"user","text":"Try again.","at":{t5}}},
-        {{"id":13,"kind":"assistant","blocks":[{{"type":"thinking","text":"Run the checks before answering."}},{{"type":"toolCall","id":"d","name":"bash","args":{{"command":"pnpm check"}}}}],
-          "stats":{{"model":"claude-sonnet-4-5","thinkingLevel":"high","stopReason":"toolUse","input":22400,"cached":19000,"output":120,"cost":0.012,"startedAt":{t6},"durationMs":2000}}}}
-    ]}}"###,
-        t0 = at(600.0),
-        t1 = at(595.0),
-        t2 = at(590.0),
-        t3 = at(560.0),
-        t4 = at(300.0),
-        t5 = at(20.0),
-        t6 = at(14.0),
-        live_start = at(8.0),
-    );
-    if let Ok(event) = serde_json::from_str(&hello) {
-        s.conversation.apply(event);
-    }
-    s.now = s.epoch;
-}
-
-/// A session with older entries still to ask for: the room above its first turn.
-fn sample_older(s: &mut State) {
-    sample_list(s);
-    let hello = r#"{"type":"hello","session":1,"more":true,"model":"m","live":{"busy":false},"entries":[
-        {"id":8,"kind":"user","text":"What did we decide about the composer?"},
-        {"id":9,"kind":"assistant","blocks":[{"type":"text","text":"To keep its height when the keyboard opens."}]}]}"#;
-    if let Ok(event) = serde_json::from_str(hello) {
-        s.conversation.apply(event);
-    }
-}
-
-/// A session whose stream has not answered yet.
-fn sample_loading(s: &mut State) {
-    sample_list(s);
-}
-
-fn sample_drawer(s: &mut State) {
-    sample(s);
-    s.drawer = true;
-}
-
-fn sample_latte(s: &mut State) {
-    sample(s);
-    s.theme = Theme::new(Flavour::Latte);
-}
+/// Wakes `poll` when a copy button's check mark is due to go.
+const COPIED: WakeKey = WakeKey::new(2);
 
 /// Wakes `poll` once a second while a run goes on, so the clocks the transcript shows tick.
 const CLOCK: WakeKey = WakeKey::new(1);
@@ -261,8 +233,22 @@ fn unix_ms() -> f64 {
         .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
 }
 
-fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = answers(s, tx);
+    // A picture that arrived is held under the bound, and the viewer can size the one it shows.
+    s.images.trim();
+    changed |= lightbox::sized(s);
+    if s.lightbox.is_some() {
+        changed |= s.zoom.poll(now, tx);
+    }
+    if let Some(copied) = &s.copied {
+        if tx.clock() >= copied.until {
+            s.copied = None;
+            changed = true;
+        } else {
+            tx.wake_at_key(COPIED, copied.until);
+        }
+    }
     if s.conversation.live.busy {
         let now = s.epoch + tx.clock() * 1000.0;
         changed |= (now / 1000.0).floor() != (s.now / 1000.0).floor();
@@ -311,13 +297,21 @@ fn answers(s: &mut State, tx: &mut Tx) -> bool {
         }
         changed = true;
     }
+    changed |= ui::diff::arrived(s);
     if let Some((attempt, page)) = s.older.take() {
         changed |= land(s, tx, attempt, page);
     }
     if let Some(answer) = s.sent.take() {
         match answer {
-            Ok(Some(said)) if s.draft.text.trim() == said => s.draft.clear(),
-            Ok(_) => {}
+            Ok(Some(sent)) => {
+                // The draft clears unless it was edited while the message was on its way; the quotes that
+                // went out are gone either way, and ones added meanwhile stay.
+                if s.draft.text.trim() == sent.written {
+                    s.draft.clear();
+                }
+                s.quotes.remove(sent.session, &sent.quotes);
+            }
+            Ok(None) => {}
             Err(error) => s.composer_error = Some(error),
         }
         changed = true;
@@ -333,15 +327,19 @@ fn main() {
     let mut spec = AppSpec::new("pi-durable-agent", (1100.0, 720.0), State::new, shell::view);
     spec.families = (theme::SANS, theme::MONO);
     spec.scenes = &[
-        ("sample", sample),
-        ("older", sample_older),
-        ("loading", sample_loading),
-        ("drawer", sample_drawer),
-        ("latte", sample_latte),
+        ("sample", scenes::sample),
+        ("tools", scenes::tools),
+        ("split", scenes::split),
+        ("quote", scenes::quote),
+        ("older", scenes::sample_older),
+        ("loading", scenes::sample_loading),
+        ("drawer", scenes::sample_drawer),
+        ("latte", scenes::sample_latte),
     ];
     spec.setup = Some(|s: &mut State, waker| {
         s.sent.set_waker(waker.clone());
         s.older.set_waker(waker.clone());
+        s.images.set_waker(waker.clone());
         s.waker = Some(waker);
     });
     spec.poll = Some(poll);
@@ -369,7 +367,7 @@ mod tests {
     #[test]
     fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
         let mut state = State::with(Prefs::memory());
-        sample(&mut state);
+        scenes::sample(&mut state);
         let mut rt = Runtime::new(
             state,
             shell::view,
@@ -394,7 +392,7 @@ mod tests {
     #[test]
     fn a_wide_window_keeps_the_list_beside_the_conversation() {
         let mut state = State::with(Prefs::memory());
-        sample(&mut state);
+        scenes::sample(&mut state);
         let mut rt = Runtime::new(
             state,
             shell::view,
@@ -429,7 +427,7 @@ mod tests {
     #[test]
     fn a_send_the_server_refuses_keeps_the_draft_and_says_why() {
         let mut s = State::with(Prefs::memory());
-        sample(&mut s);
+        scenes::sample(&mut s);
         // Nothing listens on the discard port: the send fails at once, and no real server is reached.
         s.servers = Servers::new("http://127.0.0.1:9", None);
         s.draft = TextEdit::new("keep me");
@@ -441,5 +439,103 @@ mod tests {
         }
         assert!(s.composer_error.is_some());
         assert_eq!(s.draft.text, "keep me");
+    }
+
+    /// A server that answers every request with `{}`, telling the body of each to the channel.
+    fn taking_bodies() -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (told, bodies) = channel();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let _ = told.send(String::from_utf8_lossy(&body).into_owned());
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+                );
+            }
+        });
+        (url, bodies)
+    }
+
+    #[test]
+    fn a_message_goes_out_behind_its_quotes_which_are_cleared_once_it_went_and_not_the_ones_added_meanwhile()
+     {
+        let (url, bodies) = taking_bodies();
+        let mut s = State::with(Prefs::memory());
+        scenes::sample(&mut s);
+        s.servers = Servers::new(&url, None);
+        s.quotes.add(1, "first words");
+        s.draft = TextEdit::new("  and my question  ");
+        composer::send(&mut s);
+        s.quotes.add(1, "words added while it was on its way");
+
+        // The first request is the server probe, which has no body.
+        let body =
+            std::iter::from_fn(|| bodies.recv_timeout(std::time::Duration::from_secs(10)).ok())
+                .find(|body| !body.is_empty())
+                .expect("the message reached the server");
+        let sent: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(sent["text"], "> first words\n\nand my question");
+        assert_eq!(sent["session"], 1);
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !s.draft.text.is_empty() && std::time::Instant::now() < deadline {
+            answers(&mut s, &mut Tx::default());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(s.draft.text.is_empty());
+        assert_eq!(s.quotes.of(1), ["words added while it was on its way"]);
+    }
+
+    #[test]
+    fn quotes_alone_are_a_message_and_a_refused_send_keeps_them() {
+        let mut s = State::with(Prefs::memory());
+        scenes::sample(&mut s);
+        s.servers = Servers::new("http://127.0.0.1:9", None);
+        s.quotes.add(1, "only words");
+        composer::send(&mut s);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while s.composer_error.is_none() && std::time::Instant::now() < deadline {
+            answers(&mut s, &mut Tx::default());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            s.composer_error.is_some(),
+            "the send was made, with nothing but a quote"
+        );
+        assert_eq!(s.quotes.of(1), ["only words"]);
+    }
+
+    #[test]
+    fn a_second_send_while_the_first_is_on_its_way_does_nothing() {
+        let (url, bodies) = taking_bodies();
+        let mut s = State::with(Prefs::memory());
+        scenes::sample(&mut s);
+        s.servers = Servers::new(&url, None);
+        s.quotes.add(1, "words");
+        s.draft = TextEdit::new("once");
+        composer::send(&mut s);
+        composer::send(&mut s);
+
+        let sent: Vec<String> = std::iter::from_fn(|| {
+            bodies
+                .recv_timeout(std::time::Duration::from_millis(1500))
+                .ok()
+        })
+        .filter(|body| !body.is_empty())
+        .collect();
+        assert_eq!(sent.len(), 1, "{sent:?}");
     }
 }

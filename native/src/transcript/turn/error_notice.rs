@@ -5,7 +5,7 @@ use rune::{El, col, icon, row, text};
 use serde_json::Value;
 
 use crate::theme::{Theme, text as type_};
-use crate::transcript::icons::CIRCLE_ALERT;
+use crate::ui::icons::CIRCLE_ALERT;
 
 #[derive(Debug, PartialEq)]
 struct ProviderError {

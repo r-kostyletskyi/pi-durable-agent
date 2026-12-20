@@ -308,3 +308,180 @@ fn a_page_that_completes_the_turn_a_hello_cut_does_not_move_what_the_reader_sees
         "the next turn moved from {next} to {after}"
     );
 }
+
+const EDIT_LOG: &str = r#"{"id":1,"kind":"user","text":"go"},
+    {"id":2,"kind":"assistant","blocks":[
+        {"type":"toolCall","id":"a","name":"edit","args":{"path":"a.ts","edits":[{"oldText":"x","newText":"y"}]}},
+        {"type":"toolCall","id":"b","name":"read","args":{"path":"a.ts"}}]},
+    {"id":3,"kind":"toolResult","callId":"a","name":"edit","text":"ok","isError":false,
+        "diff":"-1 const x = 1;\n+1 const y = 1;\n 2 export {};"},
+    {"id":4,"kind":"toolResult","callId":"b","name":"read","text":"const y = 1;\nexport {};","isError":false}"#;
+
+#[test]
+fn opening_an_edit_makes_its_card_and_draws_its_lines() {
+    let mut rt = runtime(hello(EDIT_LOG, false));
+    rt.click("t1:a0-trigger");
+    settle(&mut rt);
+    assert!(
+        rt.state.diffs.is_empty(),
+        "no card is made for a step nobody opened"
+    );
+
+    rt.click("t1:a0:0-trigger");
+    settle(&mut rt);
+    assert!(rt.state.diffs.contains_key(&3), "keyed by the result entry");
+    assert!(rt.find("t1:a0:0/lines").is_some(), "the lines are drawn");
+
+    // A card is the session's: another one starts without it.
+    crate::open(&mut rt.state, 2);
+    assert!(rt.state.diffs.is_empty() && rt.state.opened.is_empty());
+}
+
+#[test]
+fn a_file_a_tool_read_has_a_copy_button_that_shows_its_check_until_it_is_due_to_go() {
+    let mut rt = runtime(hello(EDIT_LOG, false));
+    rt.click("t1:a0-trigger");
+    rt.click("t1:a0:1-trigger");
+    settle(&mut rt);
+    assert!(
+        rt.find("t1:a0:1/copy").is_some(),
+        "the file's block has its copy button"
+    );
+
+    rt.click("t1:a0:1/copy");
+    settle(&mut rt);
+    let copied = rt.state.copied.as_ref().expect("a copy was made");
+    assert_eq!(copied.id, "t1:a0:1/copy");
+    assert!(copied.until > 0.0);
+
+    // Before it is due the check stays; once due it goes, and the view is told.
+    rt.state.copied.as_mut().unwrap().until = 1e9;
+    assert!(!crate::poll(&mut rt.state, 0.0, &mut Tx::default()));
+    assert!(rt.state.copied.is_some());
+    rt.state.copied.as_mut().unwrap().until = -1.0;
+    assert!(crate::poll(&mut rt.state, 0.0, &mut Tx::default()));
+    assert!(rt.state.copied.is_none());
+}
+
+#[test]
+fn words_selected_in_an_answer_are_offered_and_quoting_them_goes_to_the_composer() {
+    let log = r#"{"id":1,"kind":"user","text":"go"},
+        {"id":2,"kind":"assistant","blocks":[{"type":"text","text":"Which of these should I keep? Some more words here."}]}"#;
+    let mut rt = runtime(hello(log, false));
+    let (x, y) = rt.find("t1:r0").unwrap();
+    rt.pointer_move(x - 100.0, y);
+    rt.pointer_down(x - 100.0, y);
+    rt.frame(0.02);
+    for step in 1..=10 {
+        rt.pointer_move(x - 100.0 + step as f32 * 10.0, y);
+        rt.frame(0.02);
+    }
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    let picked = rt.state.picked.as_ref().expect("the selection is offered");
+    assert_eq!(picked.text, "me more word");
+    assert!(
+        rt.find("quote").is_some(),
+        "the Quote button follows the words"
+    );
+
+    rt.click("quote");
+    settle(&mut rt);
+    assert_eq!(rt.state.quotes.of(1), ["me more word"]);
+    assert!(rt.state.picked.is_none());
+    assert!(rt.find("quote").is_none());
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("draft"),
+        "the caret is ready for the question"
+    );
+}
+
+#[test]
+fn a_picture_opens_in_the_viewer_which_steps_between_pictures_and_closes() {
+    let log = r#"{"id":1,"kind":"user","text":"look","files":[
+            {"name":"a.png","path":"/u/a.png","size":10,"image":true},
+            {"name":"b.png","path":"/u/b.png","size":10,"image":true}]}"#;
+    let mut rt = runtime(hello(log, false));
+    rt.update(|s, _| {
+        for path in ["/u/a.png", "/u/b.png"] {
+            let source = crate::images::Source::Upload { path: path.into() };
+            for size in [crate::images::Size::Thumb, crate::images::Size::Full] {
+                s.images
+                    .seed(source.clone(), size, 8, 4, vec![128; 8 * 4 * 4]);
+            }
+        }
+    });
+    settle(&mut rt);
+
+    rt.click("t1/user/file//u/b.png");
+    settle(&mut rt);
+    let open = rt.state.lightbox.as_ref().expect("the picture opened");
+    assert_eq!(
+        (open.shots.len(), open.index),
+        (2, 1),
+        "it opened on the one that was pressed"
+    );
+    assert!(rt.find("lightbox-previous").is_some());
+
+    rt.click("lightbox-previous");
+    assert_eq!(rt.state.lightbox.as_ref().map(|open| open.index), Some(0));
+    rt.click("lightbox-previous");
+    assert_eq!(
+        rt.state.lightbox.as_ref().map(|open| open.index),
+        Some(0),
+        "no wrapping"
+    );
+    rt.click("lightbox-next");
+    assert_eq!(rt.state.lightbox.as_ref().map(|open| open.index), Some(1));
+
+    rt.click(rune_kit::image_zoom::CLOSE_KEY);
+    assert!(rt.state.lightbox.is_none());
+}
+
+#[test]
+fn an_edit_opened_before_its_result_comes_gets_its_card_when_the_result_arrives() {
+    let waiting = r#"{"id":1,"kind":"user","text":"go"},
+        {"id":2,"kind":"assistant","blocks":[{"type":"toolCall","id":"a","name":"edit","args":{"path":"a.ts"}}]}"#;
+    let mut state = hello(waiting, false);
+    let mut rt = runtime({
+        // The run is still going: the call may yet get its result.
+        if let ServerEvent::Hello { live, .. } = &mut state {
+            live.busy = true;
+        }
+        state
+    });
+    rt.click("t1:a0-trigger");
+    rt.click("t1:a0:0-trigger");
+    settle(&mut rt);
+    assert!(rt.state.diffs.is_empty());
+    assert!(
+        rt.state.awaiting.contains_key("a"),
+        "the step waits for its result"
+    );
+
+    rt.update(|s, _| {
+        s.conversation.apply(entries(
+            r#"{"id":3,"kind":"toolResult","callId":"a","name":"edit","text":"ok","isError":false,
+                "diff":"-1 old\n+1 new"}"#,
+        ));
+        assert!(crate::ui::diff::arrived(s));
+    });
+    settle(&mut rt);
+    assert!(rt.state.awaiting.is_empty());
+    assert!(rt.find("t1:a0:0/lines").is_some(), "the card is drawn");
+}
+
+#[test]
+fn a_code_block_in_an_answer_shows_its_check_after_its_copy_button_is_pressed() {
+    let log = r#"{"id":1,"kind":"user","text":"go"},
+        {"id":2,"kind":"assistant","blocks":[{"type":"text","text":"Try:\n\n```ts\nconst a = 1;\n```"}]}"#;
+    let mut rt = runtime(hello(log, false));
+    rt.click("t1:r0/code-0/copy");
+    settle(&mut rt);
+    let copied = rt.state.copied.as_ref().expect("a copy was made");
+    assert_eq!(copied.id, "t1:r0/code-0/copy");
+    // The block drew its check: its button is labelled as copied.
+    let copy = rt.find_by_role("button", "Copied");
+    assert!(copy.is_ok(), "the answer's button shows the check");
+}

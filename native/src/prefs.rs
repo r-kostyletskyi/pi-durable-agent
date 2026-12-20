@@ -5,6 +5,7 @@
 //! dropped, since losing a preference costs less than stopping the app.
 //! `RUNE_PREFS_DIR` moves the folder.
 
+use crate::diff::DiffLayout;
 use crate::theme::Flavour;
 
 const APP_ID: &str = "pi-durable-agent";
@@ -26,6 +27,14 @@ impl Prefs {
         self.0
             .get::<String>("flavour")
             .and_then(|name| Flavour::from_name(&name))
+            .unwrap_or_default()
+    }
+
+    /// How an edit's diff is laid out: unified unless `diff_layout` says `split`, as web's `diff-layout`.
+    pub fn diff_layout(&self) -> DiffLayout {
+        self.0
+            .get::<String>("diff_layout")
+            .and_then(|name| DiffLayout::from_name(&name))
             .unwrap_or_default()
     }
 
@@ -64,9 +73,12 @@ mod tests {
         assert_eq!(prefs.flavour(), Flavour::Mocha);
         assert_eq!(prefs.last_session(), None);
 
+        assert_eq!(prefs.diff_layout(), DiffLayout::Unified);
+        prefs.0.set("diff_layout", &"split".to_owned()).unwrap();
         prefs.set_last_session(7);
         let again = Prefs(rune::prefs::Prefs::at(&file));
         assert_eq!(again.last_session(), Some(7));
+        assert_eq!(again.diff_layout(), DiffLayout::Split);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

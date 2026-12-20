@@ -1,16 +1,16 @@
 //! One step of an open group: a mark on the timeline's rule, then what the step was.
-//! A tool call is one line for now (its name, what it was about, what it came to); web opens it into
-//! its arguments, output, diff and images.
+//! A tool call is a line (its name, what it was about, what it came to) that opens into its body.
 
 use rune::{Color, El, col, el, row, text};
 
-use super::{mark, thought_body};
+use super::{mark, step_body, thought_body};
 use crate::State;
 use crate::format::duration;
-use crate::step_summary::{Tone, outcome_of, skill_of, subject_of};
+use crate::step_summary::{Tone, arg_of, outcome_of, skill_of, subject_of};
 use crate::theme::{Theme, text as type_, text::semibold, text::tabular};
-use crate::transcript::fold::fold;
-use crate::turns::{Step, ToolStep};
+use crate::transcript::fold::{fold, fold_with};
+use crate::turns::{Step, StepStatus, ToolStep};
+use crate::ui::diff;
 
 /// A step's line is 34 pt: the 13 pt of indent lands the mark's centre on the rule.
 const LINE: f32 = 34.0;
@@ -92,29 +92,24 @@ fn tool_line(s: &State, step: &Step, tool: &ToolStep, first: bool, last: bool) -
             Some(Tone::Danger) => t.danger,
             None => t.muted,
         };
-        let font = tabular(type_::CODE);
         let line = match outcome.counts {
-            // Lines added in green and removed in red, a side with none left out.
-            Some((added, removed)) => row()
-                .gap(6.0)
-                .children(
-                    (added > 0 || removed == 0)
-                        .then(|| text(format!("+{added}")).font(font).color(t.ok)),
-                )
-                .children(
-                    (removed > 0).then(|| text(format!("−{removed}")).font(font).color(t.danger)),
-                ),
-            None => row().child(text(outcome.text).font(font).color(ink).max_lines(1)),
+            Some((added, removed)) => diff::counts(t, added, removed),
+            None => row().child(
+                text(outcome.text)
+                    .font(tabular(type_::CODE))
+                    .color(ink)
+                    .truncate()
+                    .min_w(0.0),
+            ),
         };
         // Web caps the outcome at 40% of the line.
-        let line = line.shrink().max_w_frac(0.4).self_center();
+        let line = line.shrink().min_w(0.0).max_w_frac(0.4).self_center();
         match took {
             Some(took) => line.help(format!("took {}", duration(took))),
             None => line,
         }
     });
-    row()
-        .key(tool.key.clone())
+    let header = row()
         .w_full()
         .min_h(LINE)
         .pl(INDENT)
@@ -139,5 +134,36 @@ fn tool_line(s: &State, step: &Step, tool: &ToolStep, first: bool, last: bool) -
                 .min_w(0.0)
                 .self_center(),
         )
-        .children(outcome)
+        .children(outcome);
+    // An edit's card is made when its step is open and its result is here, whichever comes later:
+    // parsing a patch is not done for every step that might open.
+    let edit = tool.status != StepStatus::Error
+        && (tool.result.is_some_and(|result| result.diff.is_some())
+            || (tool.result.is_none() && tool.name == "edit"));
+    let (call, path) = (tool.id.to_owned(), arg_of(tool.args, "path"));
+    let (trigger, body) = fold_with(
+        s,
+        &tool.key,
+        tool.name,
+        header.hover_fill(t.raised.alpha(0.5)),
+        move |s| {
+            if edit {
+                diff::wanted(s, &call, path.clone());
+            }
+        },
+        || {
+            col()
+                .w_full()
+                .pl(BODY_INDENT)
+                .pr(14.0)
+                .pt(6.0)
+                .pb(12.0)
+                .child(step_body::view(s, tool))
+        },
+    );
+    col()
+        .key(tool.key.clone())
+        .w_full()
+        .child(trigger)
+        .children(body)
 }

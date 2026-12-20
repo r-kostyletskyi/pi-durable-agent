@@ -94,6 +94,15 @@ pub struct ClientAnswerStats {
     pub duration_ms: Option<f64>,
 }
 
+/// A file sent with a message (`ClientAttachment`): `path` is where the server keeps it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ClientAttachment {
+    pub name: String,
+    pub path: String,
+    pub size: f64,
+    pub image: bool,
+}
+
 /// One committed entry of the transcript (`ClientEntry`): immutable once sent, ordered by `id`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -103,6 +112,8 @@ pub enum ClientEntry {
         text: String,
         #[serde(default)]
         at: Option<f64>,
+        #[serde(default)]
+        files: Vec<ClientAttachment>,
     },
     Assistant {
         id: u64,
@@ -122,9 +133,13 @@ pub enum ClientEntry {
         /// The server cut the output, so its lines cannot be counted.
         #[serde(default)]
         truncated: bool,
-        /// The pictures the call returned: only how many is shown.
+        /// The pictures the call returned, in the order of `GET /api/entry-image`'s `index`: only how
+        /// many is read, the bytes are fetched by entry and position.
         #[serde(default)]
         images: Vec<serde::de::IgnoredAny>,
+        /// An edit's diff as the tool wrote it: `+12 text`, `-12 text`, ` 12 text`, and `   ...` where lines are skipped.
+        #[serde(default)]
+        diff: Option<String>,
         #[serde(default)]
         at: Option<f64>,
         #[serde(default)]

@@ -4,16 +4,15 @@
 //! only those on screen are built, an older page lands above the reader's row without moving it, and
 //! the list follows its bottom while the reader is there (`stick_bottom`).
 //!
-//! A tool call is one line for now; opening it into arguments, output, diffs and images, and the
-//! copy and quote actions, come after.
+//! A tool call is a line that opens into its body (`activity/step_body.rs`), pictures a group's calls
+//! returned sit under it, and words selected in an answer can be quoted into the composer.
 
 mod activity;
 mod badge;
 mod compaction;
 mod fold;
-mod icons;
 mod loading;
-mod markdown;
+pub mod selection_quote;
 mod turn;
 
 use std::borrow::Cow;
@@ -80,7 +79,7 @@ fn row_view(s: &State, at: usize) -> El {
                 .font(type_::META)
                 .color(t.danger)
                 .w_full(),
-            _ => loading::older_room(t, s.viewport),
+            _ => loading::older_room(t, s.viewport.1),
         }
         // The room is not a turn: prepending below it holds the reader's turn, not the room.
         .no_scroll_anchor(),
@@ -115,7 +114,10 @@ pub fn view(s: &State) -> El {
             // Two screens from the top the older page is asked for, so a flick upward does not reach the
             // top before it lands.
             let (asked, shown) = (s.conversation.older, s.viewport);
-            s.viewport = pos.viewport[1];
+            s.viewport = (pos.viewport[0], pos.viewport[1]);
+            if s.viewport.0 != shown.0 {
+                crate::ui::diff::follow_width(s);
+            }
             if pos.offset[1] < pos.viewport[1] * 2.0 {
                 let by_user = matches!(pos.source, ScrollSource::Direct | ScrollSource::Momentum);
                 ask_older(s, by_user, tx.clock());

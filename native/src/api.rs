@@ -141,6 +141,32 @@ pub fn history(server: &str, session: u64, before: u64) -> Result<ClientHistory,
     serde_json::from_str(&body).map_err(|error| error.to_string())
 }
 
+/// The body of a GET, as bytes: a picture. A body over `max` bytes is an error, not a truncated picture.
+pub fn bytes(server: &str, path: &str, max: usize) -> Result<Vec<u8>, String> {
+    let mut response = AGENT
+        .get(format!("{server}{path}"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    response
+        .body_mut()
+        .with_config()
+        .limit(max as u64)
+        .read_to_vec()
+        .map_err(|error| error.to_string())
+}
+
+/// `text` as a URL query value: everything but unreserved characters as `%XX`.
+pub fn query_value(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
 /// Stops the session's run.
 pub fn abort(server: &str, session: u64) -> Result<(), String> {
     post(
@@ -244,6 +270,12 @@ mod tests {
 
     // Nothing listens on the discard port, so a connection to it is refused at once.
     const DOWN: &str = "http://127.0.0.1:9";
+
+    #[test]
+    fn a_query_value_keeps_unreserved_characters_and_escapes_the_rest_byte_by_byte() {
+        assert_eq!(query_value("a b/ü.png"), "a%20b%2F%C3%BC.png");
+        assert_eq!(query_value("Az09-_.~"), "Az09-_.~");
+    }
 
     #[test]
     fn the_local_server_wins_when_both_answer_and_the_remote_is_the_fallback() {

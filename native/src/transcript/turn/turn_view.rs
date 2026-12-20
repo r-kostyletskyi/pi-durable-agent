@@ -4,13 +4,13 @@ use rune::{El, col};
 
 use super::{answer_header, error_notice, user_message};
 use crate::State;
-use crate::transcript::{activity, compaction, markdown};
+use crate::transcript::{activity, compaction};
 use crate::turns::{Item, Span, turn};
+use crate::ui::markdown;
 
 pub fn view(s: &State, span: Span, newest: bool) -> El {
     let c = &s.conversation;
     let turn = turn(&c.entries, span, newest, &c.live);
-    let t = &s.theme;
     // The answer's own gap, 10 pt, is tighter than the turn's.
     let answer = (!(turn.items.is_empty() && !turn.live)).then(|| {
         col()
@@ -26,7 +26,10 @@ pub fn view(s: &State, span: Span, newest: bool) -> El {
             turn.compacted
                 .map(|compacted| compaction::mark(s, &turn.key, compacted.summary)),
         )
-        .children(turn.user.map(|user| user_message::view(t, user)))
+        .children(
+            turn.user
+                .map(|user| user_message::view(s, &format!("{}/user", turn.key), user)),
+        )
         .children(answer)
 }
 
@@ -38,6 +41,6 @@ fn item_view(s: &State, item: &Item) -> El {
             key,
             text,
             streaming,
-        } => markdown::view(&s.theme, key, text, *streaming),
+        } => markdown::view(s, key, text, *streaming, true),
     }
 }

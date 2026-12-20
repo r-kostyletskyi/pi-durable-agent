@@ -4,15 +4,15 @@
 
 use rune::{El, col, row, text};
 
-use super::{step_row, thought_body};
+use super::{group_images, step_row, thought_body};
 use crate::State;
 use crate::format::duration;
 use crate::step_summary::{skill_of, summarize};
 use crate::theme::text::{self as type_, tabular};
 use crate::transcript::badge::{Tone, badge};
 use crate::transcript::fold::{chevron, fold};
-use crate::transcript::icons::LIGHTBULB;
 use crate::turns::{Group, Step, StepStatus};
+use crate::ui::icons::LIGHTBULB;
 
 pub fn view(s: &State, group: &Group) -> El {
     let t = &s.theme;
@@ -110,7 +110,7 @@ pub fn view(s: &State, group: &Group) -> El {
         }
     });
     // Web's pane: a square 1 pt soft border, and a rule under the header while it is open.
-    col()
+    let card = col()
         .key(group.key.clone())
         .w_full()
         .border(1.0, t.edge_soft)
@@ -119,5 +119,9 @@ pub fn view(s: &State, group: &Group) -> El {
         } else {
             trigger
         })
-        .children(body)
+        .children(body);
+    match group_images::view(s, &group.key, &group.steps) {
+        Some(images) => col().w_full().gap(10.0).child(card).child(images),
+        None => card,
+    }
 }

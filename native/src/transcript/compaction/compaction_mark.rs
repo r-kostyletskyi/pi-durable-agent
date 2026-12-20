@@ -5,8 +5,8 @@ use crate::State;
 use crate::theme::Theme;
 use crate::transcript::badge::{Tone, badge};
 use crate::transcript::fold::{chevron, fold};
-use crate::transcript::icons::LAYERS;
-use crate::transcript::markdown;
+use crate::ui::icons::LAYERS;
+use crate::ui::markdown;
 
 fn line(t: &Theme, summary: bool, open: bool) -> El {
     row()
@@ -48,7 +48,13 @@ pub fn view(s: &State, turn_key: &str, summary: Option<&str>) -> El {
                 .py(10.0)
                 .fill(t.panel)
                 .border(1.0, t.edge_soft)
-                .child(markdown::view(t, &format!("{key}:summary"), summary, false))
+                .child(markdown::view(
+                    s,
+                    &format!("{key}:summary"),
+                    summary,
+                    false,
+                    false,
+                ))
         },
     );
     col().w_full().gap(8.0).child(trigger).children(body)

@@ -5,7 +5,7 @@ use crate::State;
 use crate::theme::text as type_;
 use crate::transcript::badge::{Tone, badge};
 use crate::transcript::fold::{chevron, fold};
-use crate::transcript::icons::CIRCLE_ALERT;
+use crate::ui::icons::CIRCLE_ALERT;
 
 /// A compaction that gave up: what came before is still what the model is sent, and the reason is worth reading.
 pub fn view(s: &State, error: &str) -> El {

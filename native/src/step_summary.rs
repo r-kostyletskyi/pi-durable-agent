@@ -6,6 +6,7 @@
 
 use serde_json::Value;
 
+use crate::diff::diff_counts;
 use crate::turns::{Step, StepStatus, ToolStep};
 
 /// A string or number argument of a call, as JavaScript's `String(value)` says it.
@@ -85,6 +86,49 @@ fn commits(command: &str) -> bool {
                         .is_some_and(|after| !after.starts_with(is_word))
             })
     })
+}
+
+/// A picture a group's calls returned: the entry that holds it, and where inside it.
+#[derive(Debug, PartialEq)]
+pub struct GroupImage {
+    pub entry: u64,
+    pub index: usize,
+    pub name: String,
+}
+
+/// The last segment of a path: what the person calls the file.
+fn file_name_of(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// Every picture a group's calls returned, in the order they came: one call's, then the next call's. Its
+/// name is the file it was read from: "read image 1" says nothing about which screenshot this is.
+pub fn images_of(steps: &[Step]) -> Vec<GroupImage> {
+    steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Tool(tool) => tool
+                .result
+                .filter(|result| result.images > 0)
+                .map(|result| (tool, result)),
+            Step::Thinking { .. } => None,
+        })
+        .flat_map(|(tool, result)| {
+            let file = arg_of(tool.args, "path").map(|path| file_name_of(&path).to_owned());
+            let label = file
+                .clone()
+                .unwrap_or_else(|| format!("{} image", tool.name));
+            (0..result.images).map(move |index| GroupImage {
+                entry: result.entry,
+                index,
+                // One picture is the file itself; several need telling apart.
+                name: match &file {
+                    Some(file) if result.images == 1 => file.clone(),
+                    _ => format!("{label} {}", index + 1),
+                },
+            })
+        })
+        .collect()
 }
 
 /// "Thought, read 2 files and ran 3 commands": each kind of step once, in the order Pi first did it.
@@ -358,8 +402,6 @@ fn edit_counts(args: Option<&Value>) -> Option<(usize, usize)> {
 }
 
 /// What a finished call came to: "89 lines", "+3 −1", "no output".
-// shortcut: an edit's counts come from its arguments; web counts its displayed diff first, which
-// native reads once it draws diffs.
 pub fn outcome_of(step: &ToolStep) -> Option<Outcome> {
     let Some(result) = step.result else {
         return (step.status == StepStatus::Stopped)
@@ -419,11 +461,15 @@ pub fn outcome_of(step: &ToolStep) -> Option<Outcome> {
     // A cut output cannot be counted.
     let counted = (!result.truncated).then(|| line_count(text));
     match step.name {
-        "edit" => edit_counts(step.args).map(|(added, removed)| Outcome {
-            text: format!("+{added} −{removed}"),
-            tone: Some(Tone::Ok),
-            counts: Some((added, removed)),
-        }),
+        "edit" => result
+            .diff
+            .and_then(diff_counts)
+            .or_else(|| edit_counts(step.args))
+            .map(|(added, removed)| Outcome {
+                text: format!("+{added} −{removed}"),
+                tone: Some(Tone::Ok),
+                counts: Some((added, removed)),
+            }),
         "write" => arg_of(step.args, "content").map(|content| Outcome {
             text: format!("+{}", line_count(&content)),
             tone: Some(Tone::Ok),
@@ -491,6 +537,8 @@ mod tests {
                 None => StepStatus::Done,
             },
             result: result.map(|(text, is_error)| ToolResult {
+                entry: 1,
+                diff: None,
                 text,
                 is_error,
                 truncated: false,
@@ -701,5 +749,67 @@ mod tests {
         );
         step.result.as_mut().unwrap().images = 2;
         assert_eq!(said(&step), ("2 images".into(), None));
+    }
+
+    #[test]
+    fn an_edit_counts_the_displayed_diff_and_falls_back_to_its_arguments() {
+        let edit = json(r#"{"edits":[{"oldText":"same\nold\nsame","newText":"same\nnew\nsame"}]}"#);
+        let mut step = tool("edit", Some(&edit), Some(("ok", false)));
+        step.result.as_mut().unwrap().diff = Some(" 1 same\n-2 old\n+2 new\n 3 same");
+        let outcome = outcome_of(&step).unwrap();
+        assert_eq!(
+            (outcome.text.as_str(), outcome.counts),
+            ("+1 −1", Some((1, 1)))
+        );
+
+        step.result.as_mut().unwrap().diff = Some("unrecognized diff");
+        let outcome = outcome_of(&step).unwrap();
+        assert_eq!(
+            (outcome.text.as_str(), outcome.counts),
+            ("+3 −3", Some((3, 3)))
+        );
+    }
+
+    fn with_images<'a>(id: &'a str, entry: u64, count: usize, args: Option<&'a Value>) -> Step<'a> {
+        let mut step = tool("read", args, Some(("[info] Read image file.", false)));
+        step.id = id;
+        let result = step.result.as_mut().unwrap();
+        result.entry = entry;
+        result.images = count;
+        Step::Tool(step)
+    }
+
+    #[test]
+    fn a_groups_pictures_come_in_order_named_by_the_file_they_were_read_from() {
+        let named = json(r#"{"path":"/tmp/aa/d-mixed.png"}"#);
+        let pages = json(r#"{"path":"/tmp/aa/pages.pdf"}"#);
+        let steps = [
+            with_images("a", 7, 2, None),
+            Step::Tool(tool("read", None, Some(("text", false)))),
+            Step::Thinking {
+                key: "t".into(),
+                text: "",
+                streaming: false,
+            },
+            with_images("c", 11, 1, None),
+            with_images("d", 12, 1, Some(&named)),
+            with_images("e", 13, 2, Some(&pages)),
+        ];
+        let said: Vec<_> = images_of(&steps)
+            .into_iter()
+            .map(|image| (image.entry, image.index, image.name))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (7, 0, "read image 1".to_owned()),
+                (7, 1, "read image 2".to_owned()),
+                (11, 0, "read image 1".to_owned()),
+                (12, 0, "d-mixed.png".to_owned()),
+                (13, 0, "pages.pdf 1".to_owned()),
+                (13, 1, "pages.pdf 2".to_owned()),
+            ]
+        );
+        assert_eq!(images_of(&[]), [], "a group without pictures has no strip");
     }
 }

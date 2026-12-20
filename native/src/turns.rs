@@ -7,7 +7,9 @@
 
 use serde_json::Value;
 
-use crate::protocol::{ClientAnswerStats, ClientBlock, ClientEntry, ClientLive, ToolStatus};
+use crate::protocol::{
+    ClientAnswerStats, ClientAttachment, ClientBlock, ClientEntry, ClientLive, ToolStatus,
+};
 
 /// `Stopped`: the call has no result and never will, its answer was stopped or failed.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -22,7 +24,11 @@ pub enum StepStatus {
 /// The result entry of a call, the parts the transcript shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ToolResult<'a> {
+    /// The entry that holds it: where its pictures are fetched from.
+    pub entry: u64,
     pub text: &'a str,
+    /// An edit's diff as the tool wrote it.
+    pub diff: Option<&'a str>,
     pub is_error: bool,
     pub truncated: bool,
     /// How many pictures the call returned.
@@ -103,6 +109,7 @@ pub struct TurnStats<'a> {
 pub struct User<'a> {
     pub text: &'a str,
     pub at: Option<f64>,
+    pub files: &'a [ClientAttachment],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -209,8 +216,14 @@ pub fn turn<'a>(
     for (at, entry) in entries[span.from..span.to].iter().enumerate() {
         let at = span.from + at;
         match entry {
-            ClientEntry::User { text, at, .. } => {
-                build.turn.user = Some(User { text, at: *at });
+            ClientEntry::User {
+                text, at, files, ..
+            } => {
+                build.turn.user = Some(User {
+                    text,
+                    at: *at,
+                    files,
+                });
             }
             ClientEntry::Assistant {
                 blocks,
@@ -302,8 +315,10 @@ impl<'a> Build<'a> {
             .iter()
             .find_map(|entry| match entry {
                 ClientEntry::ToolResult {
+                    id,
                     call_id,
                     text,
+                    diff,
                     is_error,
                     truncated,
                     images,
@@ -311,7 +326,9 @@ impl<'a> Build<'a> {
                     duration_ms,
                     ..
                 } if call_id == call => Some(ToolResult {
+                    entry: *id,
                     text,
+                    diff: diff.as_deref(),
                     is_error: *is_error,
                     truncated: *truncated,
                     images: images.len(),

@@ -18,6 +18,10 @@ cargo run -- --snap target/phone.png --scene drawer --size 390x844   # the phone
 cargo run -- --snap target/latte.png --scene latte     # the light flavour
 cargo run -- --snap target/older.png --scene older     # the room above a transcript with older entries
 cargo run -- --snap target/loading.png --scene loading # a session whose stream has not answered yet
+cargo run -- --snap target/tools.png --scene tools --size 1100x2300   # every kind of tool body, an edit's diff, pictures
+cargo run -- --snap target/split.png --scene split --size 1100x1500   # the same, edits side by side
+echo '{"events":[{"t":0.1,"type":"drag","key":"t1:r0","dx":120,"dur":0.2}]}' > target/quote.json
+cargo run -- --scene quote --script target/quote.json --out target/quote --frames 45 --every 44   # a drag over an answer: the Quote button
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
@@ -79,7 +83,7 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
 - **`src/conversation.rs` is web's `conversation-state.ts` in Rust**, tested on the same cases:
   entries upsert by id, a reconnect's `hello` keeps older entries, and a `live` block's `from` is a
   UTF-16 offset, since the server counts in JavaScript string units.
-- **The transcript is web's core transcript, minus what a tool step opens into.** `src/turns.rs` is
+- **The transcript is web's core transcript.** `src/turns.rs` is
   `turns.ts` (a turn per message or compaction; activity groups that run on across answers until words
   end them; step status `pending | running | done | error | stopped`), `src/step_summary.rs` is
   `step-summary.ts` ("Thought, read 2 files and ran 3 commands", "48 passed · 1 failed"), `src/format.rs`
@@ -96,6 +100,34 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   `rune`): a finished reply is a `memo`, one still arriving parses only its growing tail. The clocks of a
   run that goes on tick from `poll` once a second while the session is busy, as the wall time the
   window started at plus `Tx::clock`, so a headless capture is the same on every run.
+- **A tool step opens into its body** (`transcript/activity/step_body.rs`, web's `step-body.tsx`): a
+  bash command and its output, a file read or written as a highlighted block, an edit as a diff card,
+  any other call as its arguments and result, a cut output's note. Plain text scrolls in a block of
+  its own past 288 pt; code is drawn through a Markdown fence, so a tool's file and an answer's block
+  are coloured by the same `rune-kit` highlighter, each with web's header (language or path, a copy
+  button that shows its check for 1.5 s, then goes: a wake from `poll`).
+- **An edit is `rune-kit`'s `DiffView`** (`src/ui/diff.rs`). `src/diff.rs` is `lib/diff.ts`'s
+  `editPatch` (Pi's numbered display diff to a unified patch, on web's cases), and `rune-kit`'s `parse`
+  reads the patch. The card's state is made, keyed by the result entry, when its step is open and its
+  result is there, whichever comes later (`fold_with`, then `diff::arrived` from `poll`), not for every
+  step that might open, and the view draws it `whole`, stacked in the transcript's own scroll. The prefs key
+  `diff_layout` (`unified`, the default, or `split`; the Settings picker is a later step) picks the
+  layout, and split needs a card 560 pt wide as web's `useRoom` measures it (here the column less what is
+  around the card); a card follows the column's width. Colours are `DiffLook`'s slots set from the roles, as web's `diffOptions` sets pierre's.
+- **Pictures** (`src/images.rs`): `GET /api/entry-image` for a tool's, `GET /api/uploads` for a
+  message's files, fetched and decoded by Rune's `ImageCache` on workers of its own (`fetch_keyed`,
+  thumbnails decoded at card size with `fetch_keyed_scaled`). The cache holds its images weakly, so
+  `Images` holds the ones on screen and a bounded number of the last ones (48 images and 96 MB decoded,
+  least recently drawn first, checked again as each lands, since only then is a picture's weight
+  known). A picture opens in `rune-kit`'s `Preview` (zoom, pan, the bar, Escape, a click on the
+  backdrop), with previous and next in its bar, over the app's own scrim.
+- **Quotes** (`src/quote.rs`, `transcript/selection_quote.rs`): an answer's Markdown is selectable
+  and says so through `on_selection_change`; the Quote button is placed by `Cx::selection_rects`, at
+  the right end of the words and above them (below when the top of the window has no room). A press
+  keeps the selection (`keeps_text_selection`), takes the words to the session's list, and puts the
+  caret in the composer. They wait above its field as cards, each to take back, and go out as
+  blockquotes in front of the message, which the transcript reads back as cards in the message; a
+  quote that was sent is dropped, one added while it was on its way stays.
 - **Older entries are one state machine** (`src/paging.rs`, `rune::machine`): `Idle`, `Loading(attempt)`,
   `Failed`, `Exhausted`. The transcript asks when it stands within two screens of its top, from
   `on_scroll_offset_state`, which also fires when a page or a resize changes the range, so a page that is
@@ -175,10 +207,10 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 Each of these is a step toward the web client's screen, and each proves one thing before the next
 depends on it:
 
-- the transcript's tool steps: opening one into its arguments, output, diff and images, the pictures a
-  group returned, copy and quote, an agent's message, `/skill:` and `@file` badges in a message, the
-  hover timestamp;
-- the composer: send modes, the queue, attachments, completion, the model picker;
+- the transcript: an agent's message (`author`), extensions' tool views and icons, the user message's
+  hover timestamp, find in an answer, a message's `@path` as a badge with its icon in the flow of the
+  words (here it is tinted text);
+- the composer: send modes, the queue, attaching and dropping files, completion, the model picker;
 - the shell and the session list: folders, search, archive, rename, new session;
 - settings;
 - platforms: iPad, a macOS `.app`, a Windows cross-build.

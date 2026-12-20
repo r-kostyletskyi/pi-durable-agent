@@ -4,10 +4,10 @@ use rune::{El, Icon, el, icon};
 use rune_kit::Spinner;
 
 use crate::theme::Theme;
-use crate::transcript::icons::{
+use crate::turns::StepStatus;
+use crate::ui::icons::{
     FILE_PLUS, FILE_TEXT, FOLDER, LIGHTBULB, MINUS, PENCIL, SEARCH, SPARKLE, TERMINAL, WRENCH, X,
 };
-use crate::turns::StepStatus;
 
 /// The square's side: 19 pt puts its centre on the rule, 13 pt in at 22.5.
 pub const SIZE: f32 = 19.0;

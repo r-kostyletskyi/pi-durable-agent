@@ -7,6 +7,8 @@ mod sidebar;
 use rune::{Cx, El, Transition, col, el, row};
 
 use crate::State;
+use crate::transcript::selection_quote;
+use crate::ui::lightbox;
 
 /// Web's `lg` breakpoint: from this width on the sidebar stays beside the conversation.
 const WIDE: f32 = 1024.0;
@@ -54,4 +56,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(t.sunken)
         .child(frame)
         .children(drawer)
+        .children(selection_quote::bar(s, cx))
+        .children(lightbox::layer(s, cx))
 }

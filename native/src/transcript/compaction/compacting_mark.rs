@@ -4,7 +4,7 @@ use rune_kit::Spinner;
 use super::rule;
 use crate::theme::Theme;
 use crate::transcript::badge::{Tone, badge};
-use crate::transcript::icons::LAYERS;
+use crate::ui::icons::LAYERS;
 
 /// A compaction that is running now, at the end of the transcript: where its marker lands once it is done.
 pub fn view(t: &Theme, retrying: bool) -> El {

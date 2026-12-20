@@ -1,12 +1,18 @@
-//! The person's own message: a panel with the accent stripe down its left edge, and the time it was sent.
+//! The person's own message: a panel with the accent stripe down its left edge, the time it was sent,
+//! and in it the files it was sent with, the words quoted from an answer, then what they wrote.
 
 use rune::time::LocalTime;
-use rune::{El, el, row, text};
+use rune::{El, col, el, row, text};
 
-use crate::theme::{STRIPE, Theme, text as type_};
+use super::message_body;
+use crate::State;
+use crate::quote::split_quote;
+use crate::theme::{STRIPE, text as type_};
 use crate::turns::User;
+use crate::ui::{attachments, quote};
 
-pub fn view(t: &Theme, user: User) -> El {
+pub fn view(s: &State, key: &str, user: User) -> El {
+    let t = &s.theme;
     // Web's `Intl.DateTimeFormat` with `hourCycle: "h23"`, in the OS's time zone.
     let sent = user.at.map(|at| {
         let local = LocalTime::at(at as i64);
@@ -15,6 +21,11 @@ pub fn view(t: &Theme, user: User) -> El {
             .color(t.faint)
             .self_end()
     });
+    let (quotes, rest) = match split_quote(user.text) {
+        Some((quotes, rest)) => (quotes, rest),
+        None => (Vec::new(), user.text.to_owned()),
+    };
+    let words = message_body::view(t, &rest);
     row()
         .w_full()
         .fill(t.panel)
@@ -29,13 +40,19 @@ pub fn view(t: &Theme, user: User) -> El {
                 .pr(12.0)
                 .py(8.0)
                 .child(
-                    text(user.text)
-                        .font(type_::INTERFACE)
-                        .color(t.ink)
+                    col()
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .wrap(),
+                        .gap(6.0)
+                        .children(
+                            (!user.files.is_empty())
+                                .then(|| attachments::files(s, &format!("{key}/file"), user.files)),
+                        )
+                        .children(quotes.iter().enumerate().map(|(at, words)| {
+                            quote::view(t, &format!("{key}/quote-{at}"), words, None)
+                        }))
+                        .children(words),
                 )
                 .children(sent),
         )
