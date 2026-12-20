@@ -3,7 +3,7 @@
 A second client of the server's HTTP API, beside `web/`, written in Rust on
 [Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
 an iPhone. It is a prototype: today it lays out the web shell's frame (the session list beside the
-conversation, or over it as a drawer on a phone), fills the list from the server once at start,
+conversation, or over it as a drawer on a phone), keeps the session list live from the server,
 follows the open session's transcript live, and sends to it from a composer.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 
@@ -64,11 +64,15 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   the 264 pt sidebar sits beside the conversation; below it the conversation fills the window and
   its header's Sessions button opens the list as a modal drawer, which a tap outside or a picked
   session closes. The open session is kept by id, never by row index.
-- **The transcript follows `GET /api/events`** on a thread per open session (`api::follow`): it
-  reads the SSE with `src/sse.rs`, sends each frame through a channel and wakes `poll` with Rune's
-  `Waker`; `poll` applies only frames of the session still open. A dropped stream opens again after
-  1, 2, 4, then every 5 s, as web's `stream.ts` does, which also covers iOS closing it in the
-  background. A headless test has no waker and opens no stream, so tests never reach a server.
+- **Both lists are event streams on `api::follow`**: `/api/sessions/events` for as long as the app
+  runs, `/api/events?session=<id>` for the open session. Each runs on a thread of its own: it reads
+  the SSE with `src/sse.rs`, sends each frame through one channel and wakes `poll` with Rune's
+  `Waker`; `poll` applies a session's frames only while that session is open. A dropped stream
+  opens again after 1, 2, 4, then every 5 s, as web's `stream.ts` does, which also covers iOS
+  closing it in the background; both streams send their whole state on connect. The list applies
+  frames as web's `session-list.ts` does (`protocol::with_sessions_event`), keeps its rows while
+  reconnecting, and shows the error only while it has none. A headless test has no waker and
+  opens no stream, so tests never reach a server.
 - **`src/conversation.rs` is web's `conversation-state.ts` in Rust**, tested on the same cases:
   entries upsert by id, a reconnect's `hello` keeps older entries, and a `live` block's `from` is a
   UTF-16 offset, since the server counts in JavaScript string units.
@@ -116,12 +120,11 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 
 Agreed order, each step proving one thing before the next depends on it:
 
-1. The live list: the SSE stream `/api/sessions/events`, reusing `src/sse.rs` and `api::follow`'s
-   reconnects.
-2. The transcript's start: `GET /api/history` pages older than the stream's window (`hello`'s
+1. The transcript's start: `GET /api/history` pages older than the stream's window (`hello`'s
    `more`), and web's tool timeline with folded results.
-3. The rest of web's composer: the send-mode menu (follow-up, interrupt), queued messages,
+2. The rest of web's composer: the send-mode menu (follow-up, interrupt), queued messages,
    attachments, slash commands, the model chip, a draft per session.
+3. The rest of web's sidebar: folders, search, archive and rename, new session.
 
 Left for later, on purpose:
 

@@ -1,4 +1,5 @@
-//! The native client: the server's session list beside the conversation, as the web shell lays them out.
+//! The native client: the server's live session list beside the conversation, as the web shell lays
+//! them out.
 //! `cargo run` opens it; `cargo run -- --snap target/window.png --scene sample` renders it headless
 //! (`--size 390x844` for a phone's width, `--scene drawer` for its open session list).
 
@@ -17,8 +18,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use conversation::Conversation;
-use protocol::{ServerEvent, SessionSummary};
+use protocol::{ServerEvent, SessionSummary, SessionsEvent};
 use rune::{App, AppSpec, Latest, TextEdit, Tx, Waker};
+
+/// What the stream threads hand the UI thread, each frame tagged by the stream it came from.
+enum Frame {
+    List(Result<SessionsEvent, String>),
+    Session(u64, ServerEvent),
+}
 
 enum Status {
     Loading,
@@ -30,7 +37,6 @@ struct State {
     server: String,
     rows: Vec<SessionSummary>,
     status: Status,
-    latest: Latest<Result<Vec<SessionSummary>, String>>,
     /// The open session, by id: rows come and go under it.
     current: Option<u64>,
     /// Whether the session list is open over the conversation, on a narrow window.
@@ -39,9 +45,9 @@ struct State {
     conversation: Conversation,
     /// Set to stop the open session's stream.
     stream: Option<Arc<AtomicBool>>,
-    /// Frames from the streams, by session: a frame from a stream already stopped is dropped.
-    inbox: Receiver<(u64, ServerEvent)>,
-    outbox: Sender<(u64, ServerEvent)>,
+    /// Frames from the streams: a session's frame from a stream already stopped is dropped.
+    inbox: Receiver<Frame>,
+    outbox: Sender<Frame>,
     /// Wakes `poll` from another thread; absent in a headless test, which then opens no stream.
     waker: Option<Waker>,
     /// What is being typed to the open session.
@@ -59,7 +65,6 @@ impl State {
             server: api::server(),
             rows: Vec::new(),
             status: Status::Loading,
-            latest: Latest::default(),
             current: None,
             drawer: false,
             conversation: Conversation::default(),
@@ -89,18 +94,35 @@ fn open(s: &mut State, id: u64) {
     let stop = Arc::new(AtomicBool::new(false));
     s.stream = Some(stop.clone());
     let outbox = s.outbox.clone();
-    api::follow(s.server.clone(), id, stop, move |event| {
-        if outbox.send((id, event)).is_ok() {
-            waker();
-        }
-    });
+    api::follow(
+        s.server.clone(),
+        format!("/api/events?session={id}"),
+        stop,
+        move |event: Result<ServerEvent, String>| {
+            // A drop needs nothing here: the reconnect's `hello` brings the whole state back.
+            if let Ok(event) = event
+                && outbox.send(Frame::Session(id, event)).is_ok()
+            {
+                waker();
+            }
+        },
+    );
 }
 
-fn load(s: &mut State) {
-    s.status = Status::Loading;
-    s.latest.request(s.server.clone(), |server| {
-        api::sessions(&server).map(protocol::shown)
-    });
+/// Follows the session list for as long as the app runs.
+fn follow_list(s: &mut State) {
+    let Some(waker) = s.waker.clone() else { return };
+    let outbox = s.outbox.clone();
+    api::follow(
+        s.server.clone(),
+        "/api/sessions/events".to_owned(),
+        Arc::new(AtomicBool::new(false)),
+        move |event| {
+            if outbox.send(Frame::List(event)).is_ok() {
+                waker();
+            }
+        },
+    );
 }
 
 fn sample(s: &mut State) {
@@ -134,14 +156,24 @@ fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
     answers(s)
 }
 
-/// Takes what the background work answered: stream frames, the list, and sends.
+/// Takes what the background work answered: stream frames and sends.
 fn answers(s: &mut State) -> bool {
     let mut changed = false;
-    while let Ok((session, event)) = s.inbox.try_recv() {
-        if s.current == Some(session) {
-            s.conversation.apply(event);
-            changed = true;
+    while let Ok(frame) = s.inbox.try_recv() {
+        match frame {
+            Frame::Session(session, event) if s.current == Some(session) => {
+                s.conversation.apply(event)
+            }
+            Frame::Session(..) => continue,
+            Frame::List(Ok(event)) => {
+                s.rows = protocol::with_sessions_event(std::mem::take(&mut s.rows), event);
+                s.status = Status::Ready;
+            }
+            // Rows already shown stay while the stream reconnects; only an empty list says why.
+            Frame::List(Err(error)) if s.rows.is_empty() => s.status = Status::Failed(error),
+            Frame::List(Err(_)) => continue,
         }
+        changed = true;
     }
     if let Some(answer) = s.sent.take() {
         match answer {
@@ -151,28 +183,21 @@ fn answers(s: &mut State) -> bool {
         }
         changed = true;
     }
-    let Some(answer) = s.latest.take() else {
-        return changed;
-    };
-    match answer {
-        Ok(rows) => (s.rows, s.status) = (rows, Status::Ready),
-        Err(error) => s.status = Status::Failed(error),
-    }
-    true
+    changed
 }
 
 fn main() {
     let mut spec = AppSpec::new("pi-durable-agent", (1100.0, 720.0), State::new, shell::view);
     spec.scenes = &[("sample", sample), ("drawer", sample_drawer)];
     spec.setup = Some(|s: &mut State, waker| {
-        s.latest.set_waker(waker.clone());
         s.sent.set_waker(waker.clone());
         s.waker = Some(waker);
     });
     spec.poll = Some(poll);
     let app = App::new(spec);
     let handle = app.handle();
-    app.on_ready(move |_| handle.update(|s, _| load(s))).run();
+    app.on_ready(move |_| handle.update(|s, _| follow_list(s)))
+        .run();
 }
 
 #[cfg(test)]

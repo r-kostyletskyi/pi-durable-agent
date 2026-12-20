@@ -6,9 +6,9 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-use crate::protocol::{ServerEvent, SessionList, SessionSummary};
 use crate::sse;
 
 /// Where the server is: `PI_DURABLE_URL` when the app starts, else the one it was built with (an
@@ -40,17 +40,6 @@ fn agent(global: Option<Duration>) -> ureq::Agent {
         .into()
 }
 
-/// Every row of the session list.
-pub fn sessions(server: &str) -> Result<Vec<SessionSummary>, String> {
-    let body = AGENT
-        .get(format!("{server}/api/sessions"))
-        .call()
-        .and_then(|mut response| response.body_mut().read_to_string())
-        .map_err(|error| error.to_string())?;
-    let list: SessionList = serde_json::from_str(&body).map_err(|error| error.to_string())?;
-    Ok(list.sessions)
-}
-
 /// Sends a message to a session; `mode` is how it joins a run already going (`SendMode`).
 pub fn send(server: &str, session: u64, text: &str, mode: Option<&str>) -> Result<(), String> {
     let mut body = serde_json::json!({ "session": session, "text": text, "files": [] });
@@ -78,39 +67,48 @@ fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String
         .map_err(|error| error.to_string())
 }
 
-/// Follows one session's `GET /api/events` on a thread of its own until `stop` is set, opening it
-/// again after it drops (a server restart, or iOS closing it in the background) one second later,
-/// then two, four, and every five, as `web/src/lib/stream.ts` does. Every reconnect starts with a
-/// fresh `hello`. A frame this client cannot read is skipped.
+/// Follows one event stream (`path`, such as `/api/events?session=7`) on a thread of its own until
+/// `stop` is set, opening it again after it drops (a server restart, or iOS closing it in the
+/// background) one second later, then two, four, and every five, as `web/src/lib/stream.ts` does.
+/// Each frame reaches `send` as `Ok`; a connection that fails or drops reaches it as `Err`. A frame
+/// this client cannot read is skipped. Both streams start with the whole state on every connect.
 // shortcut: a stop waits for the stream's next frame or heartbeat (45 s at most) to close the
 // socket; close it from here when switching sessions often makes that matter.
-pub fn follow(
+pub fn follow<T: DeserializeOwned>(
     server: String,
-    session: u64,
+    path: String,
     stop: Arc<AtomicBool>,
-    send: impl Fn(ServerEvent) + Send + 'static,
+    send: impl Fn(Result<T, String>) + Send + 'static,
 ) {
     std::thread::spawn(move || {
-        let url = format!("{server}/api/events?session={session}");
+        let url = format!("{server}{path}");
         let mut failures = 0;
         while !stop.load(Ordering::Relaxed) {
-            if let Ok(response) = STREAMS
+            let dropped = match STREAMS
                 .get(&url)
                 .header("accept", "text/event-stream")
                 .call()
             {
-                failures = 0;
-                let reader = BufReader::new(response.into_body().into_reader());
-                let _ = sse::read(reader, |data| {
-                    if let Ok(event) = serde_json::from_str(data) {
-                        send(event);
-                    }
-                    !stop.load(Ordering::Relaxed)
-                });
-            }
+                Ok(response) => {
+                    failures = 0;
+                    let reader = BufReader::new(response.into_body().into_reader());
+                    let read = sse::read(reader, |data| {
+                        if let Ok(event) = serde_json::from_str(data) {
+                            send(Ok(event));
+                        }
+                        !stop.load(Ordering::Relaxed)
+                    });
+                    read.err().map_or_else(
+                        || "the server closed the stream".to_owned(),
+                        |error| error.to_string(),
+                    )
+                }
+                Err(error) => error.to_string(),
+            };
             if stop.load(Ordering::Relaxed) {
                 return;
             }
+            send(Err(dropped));
             std::thread::sleep(Duration::from_millis((1000 << failures.min(3)).min(5000)));
             failures += 1;
         }

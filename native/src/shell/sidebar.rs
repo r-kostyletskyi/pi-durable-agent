@@ -4,7 +4,7 @@ use rune::tok::{self, type_};
 use rune::{El, GrowthSpec, ScrollSpec, col, row, text};
 
 use super::BAR;
-use crate::{State, Status, load, open};
+use crate::{State, Status, open};
 
 /// Web's sidebar width, `--sidebar-w`'s default.
 pub const WIDTH: f32 = 264.0;
@@ -25,12 +25,11 @@ pub fn view(s: &State, lights: f32, width: f32) -> El {
             .font(type_::BODY)
             .color(t.text_secondary)
             .px(16.0),
-        Status::Failed(error) => text(format!("{}: {error}. Tap to try again.", s.server))
+        Status::Failed(error) => text(format!("{}: {error}. Trying again…", s.server))
             .font(type_::BODY)
             .color(t.text_secondary)
             .px(16.0)
-            .key("retry")
-            .on_press(load),
+            .wrap(),
         Status::Ready => col()
             .key("sessions")
             .w_full()
