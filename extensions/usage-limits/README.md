@@ -35,8 +35,10 @@ all providers.
   with the organization from `/api/oauth/profile`. A spend cannot be undone.
 - Pi's OpenAI token is refused by the ChatGPT usage endpoint (HTTP 401), so Codex reads the Codex
   CLI's own sign-in from `$CODEX_HOME/auth.json` (`~/.codex/auth.json`). Without it Codex is absent.
-- Kiro's plan credits are not on the ACP wire, so `readKiro` parses
-  `kiro-cli chat --no-interactive /usage`. Without `kiro-cli` the provider is absent. It does not import `extensions/kiro-acp`.
+- Kiro's plan credits are not on a chat's ACP wire, so `readKiro` picks a source by
+  `kiro-cli --version`. From 3.0 it starts `kiro-cli acp --agent-engine=v3` and calls
+  `_kiro/account/getUsage`, as kiro-cli's own `/usage` panel does; v3 sends a headless `/usage` to
+  the model. Before 3.0 it parses `kiro-cli chat --no-interactive /usage`. Without `kiro-cli` the provider is absent. It does not import `extensions/kiro-acp`.
 - **Refresh.** The browser reads every five minutes and when the popover opens (the refresh button
   does the same). A session switch only picks another row of the data already loaded. The server
   caches for four minutes and skips a forced read when the last one is under 30 s old. A provider
@@ -44,5 +46,5 @@ all providers.
 
 ## Limits
 
-The usage endpoints are undocumented; the Kiro reader depends on a CLI output format, so a change
-there shows as an error row.
+The usage endpoints are undocumented; the Kiro reader depends on an undocumented kiro-cli ACP method, so
+a change there shows as an error row.
