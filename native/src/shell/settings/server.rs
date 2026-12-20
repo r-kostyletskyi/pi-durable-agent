@@ -6,12 +6,13 @@ use rune::{Color, El, TextEdit, col, row, text};
 use rune_kit::TextInput;
 
 use super::{content, extensions};
+use crate::State;
 use crate::api::{self, Servers};
 use crate::composer::notice::{self, Tone};
 use crate::stream::{self, background};
 use crate::theme::{Theme, text as type_};
 use crate::ui::text_button::primary;
-use crate::{State, ui::alert};
+use pi_durable_agent_native_sdk::alert;
 
 /// Web's words for a restart that went and for one that could not.
 const RESTARTING: &str = "Restarting. Running work continues after the restart.";

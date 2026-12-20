@@ -39,3 +39,9 @@ Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and
 
 Not supported: OAuth (`mcp-auth.json`), a project's own `.pi/mcp.json`, automatic reconfiguration of
 live connections, `exposure`, resources and prompts.
+
+## Native client
+
+`native/` draws the MCP chip in the status bar, read again every five seconds, and its popover with a
+switch per server, as `web.tsx` does. The Extensions dialog's details page is not there: the native client
+has no extension details pages yet.

@@ -3,6 +3,7 @@
 //! what it returns only while the server says its folder is on. A half's views and handlers are generic over
 //! `S`, so Rune's and `rune-kit`'s typed handlers (`Fn(&mut S, &mut Tx)`) work as they do in the app.
 
+pub mod alert;
 pub mod session_switch;
 pub mod switch;
 pub mod theme;

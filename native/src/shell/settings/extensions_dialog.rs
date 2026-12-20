@@ -12,7 +12,8 @@ use crate::protocol::ExtensionInfo;
 use crate::theme::text as type_;
 use crate::ui::dialog::{self, Spec};
 use crate::ui::icons::SEARCH;
-use crate::ui::{alert, match_text};
+use crate::ui::match_text;
+use pi_durable_agent_native_sdk::alert;
 
 /// Web's `sm:max-w-2xl` and `sm:h-[min(44rem,88dvh)]`.
 const WIDTH: f32 = 672.0;
