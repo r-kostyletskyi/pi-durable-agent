@@ -61,6 +61,10 @@ impl Host for State {
         self.rows.iter().map(row_of).collect()
     }
 
+    fn settings_open(&self) -> bool {
+        self.shell.settings
+    }
+
     fn details_open(&self) -> Option<&str> {
         self.settings.finder.as_ref()?;
         self.settings.extensions.selected.as_deref()
@@ -204,6 +208,21 @@ pub fn details(s: &State, folder: &str) -> Option<fn(&State, &DetailsCx) -> El> 
         .iter()
         .find(|(name, _)| *name == folder)
         .and_then(|(_, half)| half.details)
+}
+
+/// The Settings sheet's sections from the folders that are on, each under its title.
+pub fn settings_sections(s: &State) -> Vec<(&'static str, El)> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.settings.iter().map(move |section| (folder, section)))
+        .filter_map(|(folder, section)| {
+            (section.view)(s).map(|drawn| {
+                (
+                    section.title,
+                    drawn.key(format!("settings/{folder}:{}", section.id)),
+                )
+            })
+        })
+        .collect()
 }
 
 /// The halves' layers over the whole window.

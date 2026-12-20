@@ -185,6 +185,9 @@ mod tests {
         }
         fn alert_session(&mut self, _: &mut Tx, _: u64, _: String, _: String) {}
         fn append_draft(&mut self, _: u64, _: &str) {}
+        fn settings_open(&self) -> bool {
+            false
+        }
         fn details_open(&self) -> Option<&str> {
             None
         }

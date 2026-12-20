@@ -28,6 +28,7 @@ serde_json = "1.0.157"
 # The OS's own TLS and trust store: mkcert's CA, trusted on the phone, is how the LAN server is reached.
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
 # The extensions' native halves, one line each: `build.rs` names the line a folder is missing. Keep them last.
+pi-durable-agent-agent-profiles = { path = "../extensions/agent-profiles/native" }
 pi-durable-agent-anthropic-subscription = { path = "../extensions/anthropic-subscription/native" }
 pi-durable-agent-auto-session-name = { path = "../extensions/auto-session-name/native" }
 pi-durable-agent-bash-timeout = { path = "../extensions/bash-timeout/native" }

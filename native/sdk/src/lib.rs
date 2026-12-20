@@ -46,6 +46,8 @@ pub trait Host: 'static {
     fn now(&self) -> f64;
     /// Every session, unfiltered: the sidebar leaves out those started from another session.
     fn sessions(&self) -> Vec<SessionRow<'_>>;
+    /// Whether the Settings sheet is open: a section reads what it shows each time it opens, as web's does.
+    fn settings_open(&self) -> bool;
     /// The folder whose details page is on screen.
     fn details_open(&self) -> Option<&str>;
     /// Adds `text` to `session`'s draft, a blank line after what is there (web's `appendComposerDraft`).
@@ -121,6 +123,7 @@ pub struct Half<S> {
     pub status: Vec<StatusItem<S>>,
     pub composer: Vec<ComposerItem<S>>,
     pub session_menu: Vec<SessionMenuItem<S>>,
+    pub settings: Vec<SettingsSection<S>>,
     pub tool_views: Vec<ToolView>,
     pub tool_icons: Vec<ToolIcon>,
     /// Its page in the Extensions dialog (web's `details.tsx`), also shown while the folder is off.
@@ -139,6 +142,7 @@ impl<S> Default for Half<S> {
             status: Vec::new(),
             composer: Vec::new(),
             session_menu: Vec::new(),
+            settings: Vec::new(),
             tool_views: Vec::new(),
             tool_icons: Vec::new(),
             details: None,
@@ -158,6 +162,14 @@ pub struct StatusItem<S> {
     /// The item, and its overlays (a popover) pushed to the layer; `None` draws nothing, as a web item that
     /// returns `null`.
     pub view: fn(&S, &mut Vec<El>) -> Option<El>,
+}
+
+/// A section of the Settings sheet, under the extensions' switches (web's `settings`).
+pub struct SettingsSection<S> {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// `None` draws no section, as a web section that returns `null`.
+    pub view: fn(&S) -> Option<El>,
 }
 
 /// What a details page is drawn for (web's `ExtensionDetailsProps`).

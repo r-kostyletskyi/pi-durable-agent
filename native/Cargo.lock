@@ -291,6 +291,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "pi-durable-agent-agent-profiles"
+version = "0.0.1"
+dependencies = [
+ "pi-durable-agent-native-sdk",
+ "serde",
+]
+
+[[package]]
 name = "pi-durable-agent-anthropic-subscription"
 version = "0.0.1"
 dependencies = [
@@ -370,6 +378,7 @@ dependencies = [
 name = "pi-durable-agent-native"
 version = "0.0.1"
 dependencies = [
+ "pi-durable-agent-agent-profiles",
  "pi-durable-agent-anthropic-subscription",
  "pi-durable-agent-auto-session-name",
  "pi-durable-agent-bash-timeout",

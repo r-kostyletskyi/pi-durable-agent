@@ -50,3 +50,8 @@ paths.
 
 Write `server/<format>.ts` exporting a `ProfileSource` (`server/sources.ts`) and add it to `SOURCES`
 there. The picker, the settings switch and the section need nothing else.
+
+## Native client
+
+`native/` draws the agent profile picker beside Send and the Settings section with one switch per format,
+as `web.tsx` does.

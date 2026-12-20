@@ -66,6 +66,11 @@ pub fn view(s: &State) -> El {
         ],
     )];
     sections.extend(extensions::toggles(s));
+    sections.extend(
+        crate::extensions::settings_sections(s)
+            .into_iter()
+            .map(|(title, drawn)| section(t, title, vec![drawn])),
+    );
     sections.push(server::addresses(s));
     // A hairline between sections, as web's `Separator`.
     let mut body = col().w_full();
