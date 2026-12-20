@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use rune::tok::TextStyle;
 use rune::{Color, ColorScheme, El, Shadow};
+use rune_kit::syntax::{Syntax, SyntaxTheme};
 use rune_kit::{
     DialogMetrics, Kit, MenuMetrics, PaletteFocus, PaletteSeed, PopoverMetrics, PopupBackdrop,
     Radius, SegmentedLook,
@@ -355,6 +356,34 @@ impl Theme {
             self.panel,
             hue,
             if self.flavour.dark() { dark } else { light },
+        )
+    }
+
+    /// The code kinds' colours, mapped as `web/src/lib/highlight.ts` maps them.
+    pub fn syntax(&self) -> SyntaxTheme {
+        [
+            (Syntax::Keyword, self.code_keyword),
+            (Syntax::String, self.code_string),
+            (Syntax::Comment, self.code_comment),
+            (Syntax::Number, self.code_constant),
+            (Syntax::Type, self.code_constant),
+            (Syntax::Function, self.code_function),
+            (Syntax::Parameter, self.code_parameter),
+            (Syntax::Attribute, self.code_parameter),
+            (Syntax::Punctuation, self.code_punctuation),
+            (Syntax::Operator, self.code_punctuation),
+            (Syntax::Property, self.ink),
+            (Syntax::Variable, self.ink),
+            (Syntax::Regex, self.ink),
+            (Syntax::Heading, self.ink),
+            (Syntax::Link, self.info),
+            (Syntax::Inserted, self.ok),
+            (Syntax::Deleted, self.danger),
+        ]
+        .into_iter()
+        .fold(
+            SyntaxTheme::neutral(self.flavour.dark()),
+            |theme, (kind, color)| theme.with(kind, color),
         )
     }
 

@@ -77,13 +77,17 @@ pub fn view(s: &State, tool: &ToolStep) -> El {
     // A native half's view of the arguments, else their JSON.
     let args_key = format!("{}/args", tool.key);
     let code_block = |code: &str, lang: &str| code_block::view(s, &args_key, lang, code, lang);
+    let framed =
+        |title: &str, code: &str, body: El| code_block::framed(s, &args_key, title, code, body);
     let drawn = extensions::tool_view(s, tool.name)
         .zip(tool.args)
         .and_then(|(view, args)| {
             (view.args)(
                 s,
                 &ToolCx {
+                    key: &tool.key,
                     code_block: &code_block,
+                    framed: &framed,
                 },
                 args,
             )

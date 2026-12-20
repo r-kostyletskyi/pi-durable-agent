@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use pi_durable_agent_native_sdk::code::{self, Embedded, byte_of_utf16};
 use pi_durable_agent_native_sdk::rune::{Color, El, Icon, Tx, col, icon, row, text};
 use pi_durable_agent_native_sdk::rune_kit::SegmentedControl;
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
@@ -151,6 +152,31 @@ struct Join {
     depth: usize,
 }
 
+/// Interpreter code in a text, in UTF-16 code units, as the server's JavaScript counts them.
+#[derive(Clone, Debug, Deserialize)]
+struct Inner {
+    pos: usize,
+    end: usize,
+    lang: String,
+}
+
+/// `inner` in `text`'s bytes, for the highlighter.
+fn bytes(text: &str, inner: &[Inner]) -> Vec<Embedded> {
+    inner
+        .iter()
+        .map(|each| Embedded {
+            range: byte_of_utf16(text, each.pos)..byte_of_utf16(text, each.end),
+            lang: each.lang.clone(),
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Embeds {
+    raw: Vec<Inner>,
+    formatted: Vec<Inner>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Row {
@@ -159,9 +185,11 @@ enum Row {
     },
     Code {
         text: String,
+        embedded: Vec<Inner>,
     },
     Command {
         text: String,
+        embedded: Vec<Inner>,
         depth: usize,
         look: Look,
         redirects: Vec<String>,
@@ -172,6 +200,7 @@ enum Row {
 #[derive(Clone, Debug, Deserialize)]
 struct CommandView {
     formatted: String,
+    embedded: Embeds,
     panels: Option<Vec<Row>>,
 }
 
@@ -285,13 +314,18 @@ fn look(t: &Theme, look: &Look) -> (&'static Icon, Color) {
 
 /// A laid-out command in one frame, a row per command: the kind of program it runs as an icon, its redirects as
 /// badges, and between two rows what joins them.
-fn panels(t: &Theme, rows: &[Row]) -> El {
-    let code = |words: &str| {
-        text(words.to_owned())
-            .font(type_::CODE)
-            .color(t.ink)
-            .wrap_anywhere()
-            .min_w(0.0)
+fn panels(t: &Theme, key: &str, rows: &[Row]) -> El {
+    let code = |at: usize, words: &str, inner: &[Inner]| {
+        code::view(
+            t,
+            &format!("{key}/panel/{at}"),
+            words,
+            "bash",
+            &bytes(words, inner),
+            true,
+        )
+        .min_w(0.0)
+        .shrink()
     };
     let indent = |depth: usize| INDENT * depth.min(3) as f32;
     col()
@@ -301,11 +335,15 @@ fn panels(t: &Theme, rows: &[Row]) -> El {
         .py(10.0)
         .fill(t.sunken)
         .border(1.0, t.edge_soft)
-        .children(rows.iter().map(|each| match each {
+        .children(rows.iter().enumerate().map(|(at, each)| match each {
             Row::Comment { text: words } => text(words.clone()).font(type_::CODE).color(t.faint),
-            Row::Code { text: words } => code(words),
+            Row::Code {
+                text: words,
+                embedded,
+            } => code(at, words, embedded),
             Row::Command {
                 text: words,
+                embedded,
                 depth,
                 look: kind,
                 redirects,
@@ -329,7 +367,7 @@ fn panels(t: &Theme, rows: &[Row]) -> El {
                                     .flex_wrap()
                                     .gap(8.0)
                                     .center_y()
-                                    .child(code(words))
+                                    .child(code(at, words, embedded))
                                     .children(redirects.iter().map(|label| {
                                         row().h(20.0).px(8.0).center_y().border(1.0, t.edge).child(
                                             text(label.clone())
@@ -354,19 +392,35 @@ fn panels(t: &Theme, rows: &[Row]) -> El {
 
 fn args<S: Host>(s: &S, cx: &ToolCx<'_>, args: &Value) -> Option<El> {
     let command = args.get("command")?.as_str()?;
-    let mode = mode_of(s);
-    if mode == Mode::Raw {
-        return Some((cx.code_block)(command, "bash"));
-    }
+    let t = s.theme();
     let held = s.store().get::<Views>()?;
-    let Some(view) = held.views.get(command) else {
-        // Until the answer comes, and when it cannot, the command shows as written.
+    let view = held.views.get(command);
+    if view.is_none() {
         held.wanted.borrow_mut().push(command.to_owned());
-        return Some((cx.code_block)(command, "bash"));
+    }
+    // The block web's `CommandCode` draws: what Copy copies is what it shows.
+    let block = |words: &str, inner: &[Inner]| {
+        let body = code::view(
+            t,
+            &format!("{}/bash", cx.key),
+            words,
+            "bash",
+            &bytes(words, inner),
+            false,
+        );
+        (cx.framed)("bash", words, body)
     };
-    Some(match (&view.panels, mode) {
-        (Some(rows), Mode::Panels) => panels(s.theme(), rows),
-        _ => (cx.code_block)(&view.formatted, "bash"),
+    // Until the answer comes, and when it cannot, the command shows as written.
+    Some(match (mode_of(s), view) {
+        (_, None) => block(command, &[]),
+        (Mode::Raw, Some(view)) => block(command, &view.embedded.raw),
+        (
+            Mode::Panels,
+            Some(CommandView {
+                panels: Some(rows), ..
+            }),
+        ) => panels(t, cx.key, rows),
+        (_, Some(view)) => block(&view.formatted, &view.embedded.formatted),
     })
 }
 

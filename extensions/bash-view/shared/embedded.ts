@@ -1,6 +1,7 @@
 import { forEachChild, parse, type Command, type SyntaxNode, type WordPart } from "unbash";
 
-type Embedded = { pos: number; end: number; lang: "python" | "javascript" };
+/** Interpreter code inside a command: `pos`..`end` in UTF-16 code units, as JavaScript counts them. */
+export type Embedded = { pos: number; end: number; lang: "python" | "javascript" };
 
 function literal(part: WordPart): boolean {
     return (

@@ -1,7 +1,7 @@
 //! Pi's words as markdown, restyled from the theme's roles.
 
 use rune::{El, SelectionChange, Tx, col, memo};
-use rune_kit::syntax::{Syntax, SyntaxTheme};
+use rune_kit::syntax::SyntaxTheme;
 use rune_kit::{Markdown, MarkdownStyle};
 
 use super::code_block;
@@ -9,33 +9,9 @@ use crate::State;
 use crate::theme::{Theme, text as type_, text::semibold};
 use crate::transcript::selection_quote;
 
-/// Pi's words as web styles them: the roles for colour, `text-interface` for the body, and
-/// code kinds mapped as `web/src/lib/highlight.ts` maps them.
+/// The code kinds' colours, as `web/src/lib/highlight.ts` maps them (the theme's own, shared with the halves).
 pub fn syntax_theme(t: &Theme) -> SyntaxTheme {
-    [
-        (Syntax::Keyword, t.code_keyword),
-        (Syntax::String, t.code_string),
-        (Syntax::Comment, t.code_comment),
-        (Syntax::Number, t.code_constant),
-        (Syntax::Type, t.code_constant),
-        (Syntax::Function, t.code_function),
-        (Syntax::Parameter, t.code_parameter),
-        (Syntax::Attribute, t.code_parameter),
-        (Syntax::Punctuation, t.code_punctuation),
-        (Syntax::Operator, t.code_punctuation),
-        (Syntax::Property, t.ink),
-        (Syntax::Variable, t.ink),
-        (Syntax::Regex, t.ink),
-        (Syntax::Heading, t.ink),
-        (Syntax::Link, t.info),
-        (Syntax::Inserted, t.ok),
-        (Syntax::Deleted, t.danger),
-    ]
-    .into_iter()
-    .fold(
-        SyntaxTheme::neutral(t.flavour.dark()),
-        |theme, (kind, color)| theme.with(kind, color),
-    )
+    t.syntax()
 }
 
 /// The width of the transcript's text column less `inset`, what the block keeps around its text, or

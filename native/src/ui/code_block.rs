@@ -65,6 +65,22 @@ pub fn header(t: &Theme, id: &str, title: &str, code: &str, copied: bool) -> El 
         .child(button)
 }
 
+/// A body drawn elsewhere (`sdk::code::view`) in a code block's frame: web's `CodeBlock` around its own lines.
+pub fn framed(s: &State, id: &str, title: &str, code: &str, body: El) -> El {
+    let t = &s.theme;
+    col()
+        .w_full()
+        .child(header(t, id, title, code, is_copied(s, id)))
+        .child(
+            col()
+                .w_full()
+                .fill(t.sunken)
+                .border(1.0, t.edge_soft)
+                .scroll_x()
+                .child(col().px(12.0).py(10.0).child(body)),
+        )
+}
+
 /// Code with its header: a tool's file or output. `title` is its path, else its language.
 pub fn view(s: &State, id: &str, title: &str, code: &str, lang: &str) -> El {
     let t = &s.theme;

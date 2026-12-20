@@ -29,7 +29,9 @@ mod tests {
     #[test]
     fn only_a_string_script_is_drawn() {
         let cx = ToolCx {
+            key: "step",
             code_block: &|code, lang| text(format!("{lang}:{code}")),
+            framed: &|_, _, body| body,
         };
         assert!(args(&(), &cx, &json!({ "code": "1 + 1" })).is_some());
         assert!(args(&(), &cx, &json!({ "code": 1 })).is_none());

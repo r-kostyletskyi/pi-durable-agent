@@ -4,6 +4,7 @@
  * colours.
  */
 import { bare, JOINS, program, redirectLabel } from "./describe.ts";
+import { embedded, type Embedded } from "./embedded.ts";
 import { layout, split, type Part } from "./layout.ts";
 
 /** A theme role, `command-<tone>` or `danger` or `faint`, and a Lucide icon's name. */
@@ -61,11 +62,12 @@ const ASSIGNMENT: Look = { icon: "equal", tone: "faint" };
 /** One row of the panels; a blank line between statements draws nothing, so it is not a row. */
 export type PanelRow =
     | { kind: "comment"; text: string }
-    | { kind: "code"; text: string }
+    | { kind: "code"; text: string; embedded: Embedded[] }
     | {
           kind: "command";
           /** The command without its redirects, which are `redirects`. */
           text: string;
+          embedded: Embedded[];
           depth: number;
           look: Look;
           redirects: string[];
@@ -76,6 +78,8 @@ export type PanelRow =
 export type CommandView = {
     /** One statement per line, and every long chain one part per line; the source when it does not parse. */
     formatted: string;
+    /** The interpreter code in the command as written and as laid out, which a client highlights in its language. */
+    embedded: { raw: Embedded[]; formatted: Embedded[] };
     /** Null when the command does not parse: a client shows it as written. */
     panels: PanelRow[] | null;
 };
@@ -87,8 +91,12 @@ export function panelRows(source: string, parts: readonly Part[]): PanelRow[] {
             return [];
         }
 
-        if (part.kind !== "command") {
+        if (part.kind === "comment") {
             return [part];
+        }
+
+        if (part.kind === "code") {
+            return [{ kind: "code", text: part.text, embedded: embedded(part.text) }];
         }
 
         const name = part.head === undefined ? undefined : program(part.head);
@@ -97,11 +105,13 @@ export function panelRows(source: string, parts: readonly Part[]): PanelRow[] {
             ? ASSIGNMENT
             : ((name === undefined ? undefined : LOOKS[name]) ?? PLAIN);
         const next = parts[index + 1];
+        const text = bare(source, part.pos, part.end, part.command);
 
         return [
             {
                 kind: "command",
-                text: bare(source, part.pos, part.end, part.command),
+                text,
+                embedded: embedded(text),
                 depth: part.depth,
                 look,
                 redirects: (part.command?.redirects ?? []).map((redirect) =>
@@ -121,9 +131,11 @@ export function panelRows(source: string, parts: readonly Part[]): PanelRow[] {
 
 export function commandView(command: string): CommandView {
     const parts = split(command);
+    const formatted = layout(command);
 
     return {
-        formatted: layout(command),
+        formatted,
+        embedded: { raw: embedded(command), formatted: embedded(formatted) },
         panels: parts === undefined ? null : panelRows(command, parts),
     };
 }

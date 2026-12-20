@@ -4,6 +4,7 @@
 //! `S`, so Rune's and `rune-kit`'s typed handlers (`Fn(&mut S, &mut Tx)`) work as they do in the app.
 
 pub mod alert;
+pub mod code;
 pub mod format;
 pub mod icon_button;
 pub mod progress;
@@ -213,8 +214,12 @@ pub struct SessionMenuItem<S> {
 
 /// The app's parts a tool view draws with.
 pub struct ToolCx<'a> {
+    /// The step's key: what a half's memo and keys inside it are scoped by.
+    pub key: &'a str,
     /// Web's `CodeBlock`: `(code, lang)`, highlighted, under a header with the language and a copy button.
     pub code_block: &'a dyn Fn(&str, &str) -> El,
+    /// The same frame around a body the half drew (`code::view`): `(title, what Copy copies, body)`.
+    pub framed: &'a dyn Fn(&str, &str, El) -> El,
 }
 
 /// How one tool's call is drawn (web's `toolViews`).

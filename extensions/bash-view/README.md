@@ -85,7 +85,9 @@ flag-only options `-u`, `-B`, `-I`, `-S`, `-E`, `-s`, `-O` and `-OO`; Node accep
 
 ## Native client
 
-`native/` draws the same three views and the Extensions dialog's page that picks one, saved on the device.
-The layout and the panels come from the server half's `view` action, which answers from `shared/view.ts`, the
-code web draws from too; the command shows as written until the answer comes. Embedded Python and
-JavaScript keep the Bash colours there, and a panel's command is not highlighted.
+`native/` draws the same three views and the Extensions dialog's page that picks one, saved on the
+device. The layout, the panels and where interpreter code sits come from the server half's `view`
+action, which answers from `shared/view.ts`, the code web draws from too; the command shows as written,
+in Bash colours, until the answer comes. Embedded Python and JavaScript take their own colours and their
+lines the same rule and fill, drawn by the SDK's `code::view` with the app's highlighter, so a token may
+be coloured a little differently from web's.
