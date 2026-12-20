@@ -8,7 +8,9 @@ use std::sync::OnceLock;
 
 use rune::tok::TextStyle;
 use rune::{Color, El, Shadow};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed};
+use rune_kit::{
+    DialogMetrics, Kit, PaletteFocus, PaletteSeed, Radius, SegmentedLook, SegmentedMetrics,
+};
 
 // The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
 #[allow(dead_code)]
@@ -268,14 +270,60 @@ impl Theme {
     pub fn kit(&self) -> &'static Kit {
         static KITS: [OnceLock<Kit>; 4] = [const { OnceLock::new() }; 4];
         KITS[self.flavour as usize].get_or_init(|| {
-            Kit::from_palette_focus(
+            let mut kit = Kit::from_palette_focus(
                 PaletteSeed {
                     bg: self.canvas,
                     fg: self.ink,
                     accent: self.accent,
                 },
                 PaletteFocus::Accent,
-            )
+            );
+            // Web draws square corners everywhere, and its dialog is the panel role under a `sunken/70` scrim,
+            // with a soft edge.
+            kit.radius = Radius::square();
+            kit.c.scrim = self.sunken.alpha(0.7);
+            kit.metrics.dialog = Some(DialogMetrics {
+                fill: Some(self.panel),
+                border_width: 1.0,
+                border_color: Some(self.edge_soft),
+                ..DialogMetrics::kit(&kit)
+            });
+            // Web's `TabsList`: a sunken groove with 2 points around and between its triggers, the
+            // selected one raised and in ink, the others muted.
+            kit.metrics.segmented = Some(SegmentedMetrics {
+                height: 33.0,
+                padding_x: 8.0,
+                inset: 2.0,
+                gap: 2.0,
+                ..SegmentedMetrics::kit(&kit)
+            });
+            kit.metrics.segmented_look = Some(SegmentedLook {
+                track_fill: self.sunken,
+                indicator_fill: self.raised,
+                active_ink: self.ink,
+                inactive_ink: self.muted,
+                ..SegmentedLook::flat(&kit)
+            });
+            kit
+        })
+    }
+
+    /// Web's `thinkingText`: one colour per thinking level, so the chip and the picker agree; a level the
+    /// theme has no colour for is faint.
+    pub fn thinking(&self, level: &str) -> Color {
+        self.thinking_color(level).unwrap_or(self.faint)
+    }
+
+    /// The level's own colour, if the theme has one: `off` and a level a newer server adds have none.
+    pub fn thinking_color(&self, level: &str) -> Option<Color> {
+        Some(match level {
+            "minimal" => self.think_minimal,
+            "low" => self.think_low,
+            "medium" => self.think_medium,
+            "high" => self.think_high,
+            "xhigh" => self.think_xhigh,
+            "max" => self.think_max,
+            _ => return None,
         })
     }
 

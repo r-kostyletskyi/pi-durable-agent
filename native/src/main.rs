@@ -10,8 +10,10 @@ mod composer;
 mod conversation;
 mod diff;
 mod format;
+mod fuzzy;
 mod images;
 mod paging;
+mod persist;
 mod prefs;
 mod protocol;
 mod quote;
@@ -34,6 +36,8 @@ use std::time::Duration;
 
 use api::Servers;
 use composer::attachments::Files;
+use composer::completion::Completion;
+use composer::model_menu::Picker;
 use composer::notice::Notice;
 use composer::send_modes::{self, SendMode};
 use composer::{Drafts, Walk};
@@ -41,7 +45,9 @@ use conversation::Conversation;
 use diff::DiffLayout;
 use images::Images;
 use prefs::Prefs;
-use protocol::{ClientHistory, ServerEvent, SessionSummary, SessionsEvent};
+use protocol::{
+    ClientHistory, CommandStatus, Models, ServerEvent, SessionSummary, SessionsEvent, SkillInfo,
+};
 use quote::Quotes;
 use rune::machine::Attempt;
 use rune::{App, AppSpec, ColorScheme, Latest, TextEdit, Tx, WakeKey, Waker};
@@ -157,6 +163,17 @@ struct State {
     sent: Latest<Result<Sent, String>>,
     /// The answer to the last Stop, apart from `sent` so neither takes the other's.
     stopped: Latest<Result<(), String>>,
+    /// What `/` and `@` offer in the open session, and where the mark is; its lists come from the server.
+    completion: Completion,
+    skills: Latest<(u64, Result<Vec<SkillInfo>, String>)>,
+    project_files: Latest<(u64, Result<Vec<String>, String>)>,
+    /// The model picker, and the answers it waits for: the models, and the rows after a change of model.
+    picker: Picker,
+    models: Latest<Result<Models, String>>,
+    agent: Latest<Result<Vec<SessionSummary>, String>>,
+    /// The answers to `/compact` and to `/new`.
+    commanded: Latest<Result<CommandStatus, String>>,
+    created: Latest<Result<u64, String>>,
     /// What was sent to each session, for ArrowUp: its own file, `history.json`.
     history: composer::History,
     /// Why the last send or stop failed; cleared by the next send.
@@ -211,6 +228,14 @@ impl State {
             dropping: false,
             sent: Latest::default(),
             stopped: Latest::default(),
+            completion: Completion::default(),
+            skills: Latest::default(),
+            project_files: Latest::default(),
+            picker: Picker::default(),
+            models: Latest::default(),
+            agent: Latest::default(),
+            commanded: Latest::default(),
+            created: Latest::default(),
             history,
             composer_error: None,
         }
@@ -229,6 +254,9 @@ fn open(s: &mut State, id: u64) {
     s.modes_menu.close();
     s.walk = None;
     s.queue_open = None;
+    // The composer of web is mounted anew by a session: its lists are fetched again, its list is shut.
+    s.completion = Completion::default();
+    composer::model_menu::close(s);
     s.current = Some(id);
     s.prefs.set_last_session(id);
     s.conversation = Conversation::default();
@@ -243,6 +271,7 @@ fn open(s: &mut State, id: u64) {
         stop.store(true, Ordering::Relaxed);
     }
     let Some(waker) = s.waker.clone() else { return };
+    composer::completion::fetch(s, id);
     let stop = Arc::new(AtomicBool::new(false));
     s.stream = Some(stop.clone());
     let outbox = s.outbox.clone();
@@ -392,6 +421,40 @@ fn answers(s: &mut State, tx: &mut Tx) -> bool {
         s.composer_error = Some(error);
         changed = true;
     }
+    // The lists answer for the session they were asked for: another session's are not this one's.
+    if let Some((session, Ok(skills))) = s.skills.take()
+        && s.current == Some(session)
+    {
+        s.completion.set_skills(skills);
+        changed = true;
+    }
+    if let Some((session, Ok(files))) = s.project_files.take()
+        && s.current == Some(session)
+    {
+        s.completion.set_files(files);
+        changed = true;
+    }
+    if let Some(answer) = s.models.take() {
+        changed |= composer::model_menu::loaded(s, tx, answer);
+    }
+    if let Some(answer) = s.agent.take() {
+        changed |= composer::model_menu::applied(s, tx, answer);
+    }
+    if let Some(answer) = s.commanded.take() {
+        changed |= composer::commands::said(s, tx, answer);
+    }
+    if let Some(answer) = s.created.take() {
+        match answer {
+            Ok(id) => open(s, id),
+            Err(_) => composer::notice::say(
+                s,
+                tx,
+                composer::notice::Tone::Error,
+                "Could not start a new session",
+            ),
+        }
+        changed = true;
+    }
     changed
 }
 
@@ -412,6 +475,10 @@ fn main() {
         ("attach", scenes::attach),
         ("drop", scenes::drop),
         ("notice", scenes::notice),
+        ("slash", scenes::slash),
+        ("mention", scenes::mention),
+        ("picker", scenes::picker),
+        ("picker-all", scenes::picker_all),
         ("older", scenes::sample_older),
         ("loading", scenes::sample_loading),
         ("drawer", scenes::sample_drawer),
@@ -420,6 +487,12 @@ fn main() {
     spec.setup = Some(|s: &mut State, waker| {
         s.sent.set_waker(waker.clone());
         s.stopped.set_waker(waker.clone());
+        s.skills.set_waker(waker.clone());
+        s.project_files.set_waker(waker.clone());
+        s.models.set_waker(waker.clone());
+        s.agent.set_waker(waker.clone());
+        s.commanded.set_waker(waker.clone());
+        s.created.set_waker(waker.clone());
         s.older.set_waker(waker.clone());
         s.images.set_waker(waker.clone());
         s.waker = Some(waker);
@@ -437,6 +510,11 @@ fn main() {
             });
             follow_list(s);
         })
+    })
+    // Quitting must not lose the last write the writers have queued: this waits for them, once.
+    .on_close(|s: &mut State, _| {
+        s.prefs.flush();
+        s.history.flush();
     })
     .run();
 }

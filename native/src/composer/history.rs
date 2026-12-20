@@ -4,6 +4,8 @@
 
 use rune::prefs::Prefs;
 
+use crate::persist::Writer;
+
 /// Messages kept per session, and sessions kept, the least recently used going first: `history.json` stays
 /// at most 50 x 100 messages however long the app is used.
 const MAX: usize = 100;
@@ -12,15 +14,24 @@ const KEY: &str = "sessions";
 
 /// What was sent to each session, the most recently used session first, oldest message first within it.
 pub struct History {
-    store: Prefs,
+    writer: Writer,
     sessions: Vec<(u64, Vec<String>)>,
 }
 
 impl History {
-    /// Reads `store` once; from then on it is only written, and only when a message is sent.
+    /// Reads `store` once; from then on it belongs to a writer thread, and is written only when a message is
+    /// sent, never on the thread that draws.
     pub fn new(store: Prefs) -> Self {
         let sessions = store.get(KEY).unwrap_or_default();
-        Self { store, sessions }
+        Self {
+            writer: Writer::new(store),
+            sessions,
+        }
+    }
+
+    /// Waits until what was remembered is written: for the app's quit.
+    pub fn flush(&self) {
+        self.writer.flush();
     }
 
     pub fn of(&self, session: u64) -> &[String] {
@@ -41,8 +52,7 @@ impl History {
         messages.drain(..messages.len().saturating_sub(MAX));
         self.sessions.insert(0, (session, messages));
         self.sessions.truncate(SESSIONS);
-        // A failed save is dropped: a convenience is not worth stopping a send for.
-        let _ = self.store.set(KEY, &self.sessions);
+        self.writer.set(KEY, self.sessions.clone());
     }
 }
 
@@ -249,6 +259,7 @@ mod tests {
             "the least recently used of the rest was dropped"
         );
 
+        history.flush();
         let again = History::new(Prefs::at(&file));
         assert_eq!(again.of(3), ["hello", "again"]);
         assert_eq!(again.sessions.len(), SESSIONS);

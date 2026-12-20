@@ -34,7 +34,7 @@ fn gradient(width: u32, height: u32, from: Color, to: Color) -> Vec<u8> {
 /// The session list, with the first session open.
 pub fn sample_list(s: &mut State) {
     let rows = r#"[
-        {"id":1,"title":"Fix the composer on the phone","busy":true,"archived":false,"activeAt":3,"unseen":false},
+        {"id":1,"title":"Fix the composer on the phone","busy":true,"archived":false,"activeAt":3,"unseen":false,"cwd":"/home/me/pi","model":"anthropic/claude-sonnet-4-5","thinkingLevel":"high"},
         {"id":2,"title":"A session whose title is far too long to fit on one line of the session list, so it is cut","busy":false,"archived":false,"activeAt":2,"unseen":true},
         {"id":3,"title":null,"busy":false,"archived":false,"activeAt":null,"unseen":false}
     ]"#;
@@ -322,4 +322,105 @@ pub fn notice(s: &mut State) {
         Tone::Error,
         "The agent is already reading that message",
     );
+}
+
+/// The skills and files a session offers, as the server answers them.
+fn offers(s: &mut State) {
+    s.completion.set_skills(serde_json::from_str(
+        r#"[{"name":"tdd","description":"Test-driven development: red, green, refactor"},
+            {"name":"rune","description":"How to write the native client on Rune without fighting the framework"},
+            {"name":"commit-message","description":"Write a conventional commit message"}]"#,
+    )
+    .unwrap_or_default());
+    s.completion.set_files(
+        [
+            "web/src/composer/composer.tsx",
+            "web/src/composer/completion/use-completion.ts",
+            "web/src/composer/completion/candidate.ts",
+            "native/src/composer/mod.rs",
+            "native/src/composer/completion.rs",
+            "README.md",
+            "docs/conventions.md",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    );
+}
+
+/// A `/` typed at the start: the commands and the skills, the mark on the second.
+pub fn slash(s: &mut State) {
+    quote(s);
+    s.quotes = crate::quote::Quotes::default();
+    offers(s);
+    s.draft = TextEdit::new("/");
+    s.completion.marked = 1;
+}
+
+/// An `@` mention in the middle of a message: the files that fit it.
+pub fn mention(s: &mut State) {
+    quote(s);
+    s.quotes = crate::quote::Quotes::default();
+    offers(s);
+    s.draft = TextEdit::new("Look at @comp");
+}
+
+fn catalogue() -> crate::protocol::Models {
+    let model = |provider: &str, id: &str, name: &str, window: u32, levels: &[&str]| {
+        serde_json::json!({"provider": provider, "id": id, "name": name, "contextWindow": window,
+            "reasoning": !levels.is_empty(), "levels": levels})
+    };
+    let sonnet = model(
+        "anthropic",
+        "claude-sonnet-4-5",
+        "Claude Sonnet 4.5",
+        200_000,
+        &["off", "minimal", "low", "medium", "high"],
+    );
+    let opus = model(
+        "anthropic",
+        "claude-opus-4-1",
+        "Claude Opus 4.1",
+        200_000,
+        &["off", "low", "medium", "high", "xhigh"],
+    );
+    let gpt = model(
+        "openai",
+        "gpt-5",
+        "GPT-5",
+        400_000,
+        &["minimal", "low", "medium", "high"],
+    );
+    let flash = model(
+        "google",
+        "gemini-2.5-flash",
+        "Gemini 2.5 Flash",
+        1_048_576,
+        &["off"],
+    );
+    let models = serde_json::json!({
+        "scoped": [sonnet, opus],
+        "all": [sonnet, opus, gpt, flash],
+        "default": {"provider": "anthropic", "modelId": "claude-opus-4-1", "thinkingLevel": "high"},
+    });
+    serde_json::from_value(models).unwrap_or_default()
+}
+
+/// The model picker over a session that answers with Sonnet at `high`, on its scoped tab.
+pub fn picker(s: &mut State) {
+    quote(s);
+    s.quotes = crate::quote::Quotes::default();
+    s.picker = crate::composer::model_menu::Picker::opened(
+        catalogue(),
+        Some("anthropic/claude-sonnet-4-5".into()),
+    );
+}
+
+/// The same on its `all` tab, with another model marked at a level it has.
+pub fn picker_all(s: &mut State) {
+    picker(s);
+    if let Some(menu) = s.picker.menu_mut() {
+        menu.tab = crate::composer::model_menu::Tab::All;
+        menu.chosen = Some("openai/gpt-5".into());
+        menu.thinking = Some("medium".into());
+    }
 }

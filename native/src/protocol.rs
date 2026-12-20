@@ -12,6 +12,14 @@ pub struct SessionSummary {
     pub busy: bool,
     pub active_at: Option<f64>,
     pub unseen: bool,
+    /// The folder the session works in.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    /// `provider/id` of the model it answers with.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub thinking_level: Option<String>,
 }
 
 /// One frame of `GET /api/sessions/events` (`SessionsEvent`): the whole list on connect, then the
@@ -223,6 +231,58 @@ pub struct ClientStatus {
     pub meter: Option<StatusMeter>,
     #[serde(default)]
     pub title: Option<String>,
+}
+
+/// One skill a session can run with `/skill:<name>` (`GET /api/skills`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SkillInfo {
+    pub name: String,
+    pub description: String,
+}
+
+/// One model the picker offers (`ModelChoice`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChoice {
+    pub provider: String,
+    pub id: String,
+    pub name: String,
+    pub context_window: f64,
+    #[serde(default)]
+    pub levels: Vec<String>,
+}
+
+impl ModelChoice {
+    /// `provider/id`: how a session names its model, and what the picker keys its rows by.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.provider, self.id)
+    }
+}
+
+/// The model and thinking level a new session starts with (`DefaultModel`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultModel {
+    pub provider: String,
+    pub model_id: String,
+    pub thinking_level: String,
+}
+
+/// What `GET /api/models` answers: the scoped models, the whole catalogue and the default.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Models {
+    pub scoped: Vec<ModelChoice>,
+    pub all: Vec<ModelChoice>,
+    #[serde(default)]
+    pub default: Option<DefaultModel>,
+}
+
+/// What a slash command did (`CommandResult`): `empty` means there was nothing for it to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandStatus {
+    Started,
+    Empty,
 }
 
 /// A call the run is making now (`ClientTool`).

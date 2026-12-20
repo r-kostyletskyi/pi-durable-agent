@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 
 use super::attachments::Source;
+use super::model_menu;
 use super::notice::Tone;
 use super::send_modes::SendMode;
 use super::*;
@@ -566,4 +567,423 @@ fn an_answer_that_changes_nothing_on_screen_is_not_a_change() {
     assert!(!answers(&mut s, &mut tx));
     s.outbox.send(withdrawn(Ok("settled".into()))).unwrap();
     assert!(answers(&mut s, &mut tx), "a toast is a change");
+}
+
+fn skills() -> Vec<protocol::SkillInfo> {
+    vec![protocol::SkillInfo {
+        name: "tdd".into(),
+        description: "Test-driven development".into(),
+    }]
+}
+
+fn project_files() -> Vec<String> {
+    vec!["web/src/composer/composer.tsx".into(), "README.md".into()]
+}
+
+/// The sample session with what `/` and `@` offer, its draft `text`, and the field focused.
+fn typing(url: &str, text: &str) -> Runtime<State> {
+    let mut s = state(url);
+    s.completion.set_skills(skills());
+    s.completion.set_files(project_files());
+    s.draft = rune::TextEdit::new(text);
+    let mut rt = runtime(s, 1100.0);
+    rt.click("draft");
+    rt.frame(1.0 / 60.0);
+    rt
+}
+
+const MODELS: &str = r#"{"scoped":[{"provider":"anthropic","id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","contextWindow":200000,"reasoning":true,"levels":["off","low","high"]}],
+ "all":[{"provider":"anthropic","id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","contextWindow":200000,"reasoning":true,"levels":["off","low","high"]},
+        {"provider":"openai","id":"gpt-5","name":"GPT-5","contextWindow":400000,"reasoning":true,"levels":["minimal","medium"]}],
+ "default":{"provider":"anthropic","modelId":"claude-sonnet-4-5","thinkingLevel":"high"}}"#;
+
+#[test]
+fn the_arrows_tab_enter_and_escape_are_the_lists_while_it_is_open() {
+    let mut rt = typing("http://127.0.0.1:9", "/");
+    assert_eq!(rt.state.completion.rows(&rt.state.draft).len(), 4);
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.state.completion.marked, 1);
+    press(&mut rt, Key::Up);
+    press(&mut rt, Key::Up);
+    assert_eq!(
+        rt.state.completion.marked, 3,
+        "up from the first goes round to the last"
+    );
+    assert_eq!(
+        rt.state.draft.text, "/",
+        "the arrows did not walk the history"
+    );
+
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.completion.rows(&rt.state.draft).is_empty());
+    assert_eq!(rt.state.completion.dismissed.as_deref(), Some("/"));
+    rt.state.draft = rune::TextEdit::new("/c");
+    assert!(
+        !rt.state.completion.rows(&rt.state.draft).is_empty(),
+        "it opens again as the text changes"
+    );
+}
+
+#[test]
+fn enter_picks_a_row_instead_of_sending_and_tab_takes_a_mention() {
+    let mut rt = typing("http://127.0.0.1:9", "/comp");
+    press(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.draft.text, "/compact ",
+        "a command with arguments leaves room for them"
+    );
+    assert!(!rt.state.sent.is_busy() && rt.state.commanded.take().is_none());
+
+    let mut rt = typing("http://127.0.0.1:9", "see @comp");
+    press(&mut rt, Key::Tab);
+    assert_eq!(rt.state.draft.text, "see @web/src/composer/composer.tsx ");
+    assert_eq!(
+        rt.state.draft.range(),
+        (35, 35),
+        "the caret is after the mention"
+    );
+    assert!(rt.state.completion.rows(&rt.state.draft).is_empty());
+}
+
+#[test]
+fn an_instant_command_picked_clears_the_draft_and_runs_unless_something_is_attached() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/sessions", 201, r#"{"session":9}"#),
+    ]);
+    let mut rt = typing(&url, "/n");
+    press(&mut rt, Key::Tab);
+    assert_eq!(rt.state.draft.text, "");
+    let request = stub::next(&requests);
+    assert_eq!(request.line, "POST /api/sessions HTTP/1.1");
+    // The folder of the session it was typed in.
+    assert_eq!(request.json(), serde_json::json!({"cwd": "/home/me/pi"}));
+    until(&mut rt.state, &mut Tx::default(), |s| s.current == Some(9));
+
+    // With a file waiting `/new` would be words in a message: it is only filled in.
+    let mut rt = typing("http://127.0.0.1:9", "/n");
+    rt.state
+        .files
+        .add_sent(1, &[attachment("a.txt", "/u/a.txt", false)]);
+    press(&mut rt, Key::Tab);
+    assert_eq!(rt.state.draft.text, "/new");
+    assert!(!rt.state.created.is_busy());
+}
+
+#[test]
+fn compact_goes_to_the_server_with_its_arguments_and_what_it_answers_is_said_as_web_says_it() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/commands", 200, r#"{"status":"empty"}"#),
+    ]);
+    let mut rt = typing(&url, "/compact keep the decisions");
+    press(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.draft.text, "",
+        "a command is not a message: the draft goes"
+    );
+    assert!(!rt.state.sent.is_busy());
+    assert_eq!(
+        stub::next(&requests).json(),
+        serde_json::json!({"session": 1, "name": "compact", "args": "keep the decisions"})
+    );
+    until(&mut rt.state, &mut Tx::default(), |s| s.notice.is_some());
+    assert_eq!(
+        rt.state.notice.as_ref().unwrap().said(),
+        (
+            Tone::Warn,
+            "Nothing to compact: the conversation is too short"
+        )
+    );
+    assert!(
+        rt.state.history.of(1).is_empty(),
+        "a command is not remembered as a message"
+    );
+
+    // A refusal is the server's own sentence.
+    let (url, _) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        (
+            "POST /api/commands",
+            400,
+            r#"{"error":"the conversation is being compacted"}"#,
+        ),
+    ]);
+    // With the space typed the list is shut, so Enter sends.
+    let mut rt = typing(&url, "/compact ");
+    press(&mut rt, Key::Enter);
+    until(&mut rt.state, &mut Tx::default(), |s| s.notice.is_some());
+    assert_eq!(
+        rt.state.notice.as_ref().unwrap().said(),
+        (Tone::Error, "the conversation is being compacted")
+    );
+}
+
+#[test]
+fn model_opens_the_picker_once_the_models_have_come_and_ok_sets_the_session_and_reads_the_rows() {
+    let rows = r#"{"sessions":[{"id":1,"title":"t","busy":false,"archived":false,"activeAt":3,"unseen":false,"model":"openai/gpt-5","thinkingLevel":"medium"}]}"#;
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("GET /api/models", 200, MODELS),
+        ("POST /api/agent", 202, r#"{"ok":true}"#),
+        ("GET /api/sessions", 200, rows),
+    ]);
+    let mut rt = typing(&url, "/model");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.draft.text, "");
+    assert!(matches!(rt.state.picker, model_menu::Picker::Loading));
+    assert_eq!(stub::next(&requests).line, "GET /api/models HTTP/1.1");
+    until(&mut rt.state, &mut Tx::default(), |s| s.picker.is_open());
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.picker.menu().unwrap().chosen.as_deref(),
+        Some("anthropic/claude-sonnet-4-5"),
+        "the session's own model is marked"
+    );
+
+    // Another model, at a level it has: OK is offered and applies both.
+    {
+        let menu = rt.state.picker.menu_mut().unwrap();
+        menu.tab = model_menu::Tab::All;
+        menu.chosen = Some("openai/gpt-5".into());
+    }
+    rt.frame(1.0 / 60.0);
+    rt.click("thinking");
+    rt.click("model-ok");
+    rt.frame(1.0 / 60.0);
+    let request = stub::next(&requests);
+    assert_eq!(request.line, "POST /api/agent HTTP/1.1");
+    // The session's `high` is not a level GPT-5 has: it takes its first.
+    assert_eq!(
+        request.json(),
+        serde_json::json!({"session": 1, "model": {"provider": "openai", "modelId": "gpt-5"}, "thinkingLevel": "minimal"})
+    );
+    assert!(!rt.state.picker.is_open(), "OK shuts the dialog");
+    assert_eq!(stub::next(&requests).line, "GET /api/sessions HTTP/1.1");
+    until(&mut rt.state, &mut Tx::default(), |s| {
+        s.rows.first().and_then(|row| row.model.as_deref()) == Some("openai/gpt-5")
+    });
+}
+
+#[test]
+fn the_chip_names_the_model_and_its_level_and_opens_and_shuts_the_picker() {
+    let (url, requests) =
+        stub::routed(&[("/api/health", 200, "{}"), ("GET /api/models", 200, MODELS)]);
+    let mut rt = typing(&url, "");
+    assert!(rt.find("model-chip").is_some());
+    rt.click("model-chip");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(stub::next(&requests).line, "GET /api/models HTTP/1.1");
+    // The answer is taken inside an update, as `poll` does, so the window draws what it changed.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !rt.state.picker.is_open() && Instant::now() < deadline {
+        rt.update(|s, tx| {
+            answers(s, tx);
+        });
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(rt.find("model-search").is_some(), "the dialog is on screen");
+    // Escape shuts it, as the dialog's own close does.
+    press(&mut rt, Key::Escape);
+    rt.settle_all();
+    assert!(!rt.state.picker.is_open());
+}
+
+#[test]
+fn a_failed_load_says_so_and_the_picker_stays_shut() {
+    let mut s = state("http://127.0.0.1:9");
+    let mut tx = Tx::default();
+    model_menu::toggle(&mut s);
+    until(&mut s, &mut tx, |s| s.notice.is_some());
+    assert!(matches!(s.picker, model_menu::Picker::Closed));
+    assert_eq!(
+        s.notice.as_ref().unwrap().said(),
+        (Tone::Error, "Could not load the models")
+    );
+}
+
+#[test]
+fn a_change_of_scoped_models_asks_the_server_and_reads_the_lists_again() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/scoped", 200, r#"{}"#),
+        ("DELETE /api/scoped", 200, r#"{}"#),
+        ("POST /api/default", 200, r#"{}"#),
+        ("GET /api/models", 200, MODELS),
+    ]);
+    let mut s = state(&url);
+    let gpt = serde_json::from_str::<protocol::Models>(MODELS)
+        .unwrap()
+        .all[1]
+        .clone();
+    model_menu::set_scoped(&mut s, &gpt, true);
+    assert_eq!(
+        stub::next(&requests).json(),
+        serde_json::json!({"provider": "openai", "modelId": "gpt-5"})
+    );
+    assert_eq!(stub::next(&requests).line, "GET /api/models HTTP/1.1");
+    model_menu::set_scoped(&mut s, &gpt, false);
+    assert_eq!(stub::next(&requests).line, "DELETE /api/scoped HTTP/1.1");
+    model_menu::make_default(&mut s, &gpt, "medium");
+    // The list read after the removal may arrive first.
+    let request = std::iter::from_fn(|| Some(stub::next(&requests)))
+        .find(|request| request.line.starts_with("POST /api/default"))
+        .unwrap();
+    assert_eq!(request.line, "POST /api/default HTTP/1.1");
+    assert_eq!(
+        request.json(),
+        serde_json::json!({"model": {"provider": "openai", "modelId": "gpt-5"}, "thinkingLevel": "medium"})
+    );
+}
+
+#[test]
+fn a_refresh_that_fails_says_so_even_after_the_picker_was_shut_and_a_late_answer_changes_nothing() {
+    let mut s = state("http://127.0.0.1:9");
+    let mut tx = Tx::default();
+    // The picker was open, a change was asked for, and it was shut before the answer.
+    assert!(model_menu::loaded(&mut s, &mut tx, Err("down".into())));
+    assert_eq!(
+        s.notice.as_ref().unwrap().said(),
+        (Tone::Error, "Could not change the models")
+    );
+    assert!(matches!(s.picker, model_menu::Picker::Closed));
+
+    s.notice = None;
+    let models = serde_json::from_str::<protocol::Models>(MODELS).unwrap();
+    assert!(
+        !model_menu::loaded(&mut s, &mut tx, Ok(models.clone())),
+        "lists for a shut picker are nothing to draw"
+    );
+    s.picker = model_menu::Picker::opened(models.clone(), None);
+    assert!(
+        model_menu::loaded(&mut s, &mut tx, Ok(models)),
+        "an open one shows them"
+    );
+}
+
+/// An open picker over the sample session (Sonnet at `high`), its models from `MODELS`.
+fn picking(url: &str, width: f32) -> Runtime<State> {
+    let mut s = state(url);
+    let models = serde_json::from_str::<protocol::Models>(MODELS).unwrap();
+    s.picker = model_menu::Picker::opened(models, Some("anthropic/claude-sonnet-4-5".into()));
+    let mut rt = runtime(s, width);
+    rt.settle_all();
+    rt
+}
+
+#[test]
+fn enter_on_make_default_is_that_buttons_and_enter_in_the_search_or_on_a_level_applies_the_model() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/default", 200, "{}"),
+        ("GET /api/models", 200, MODELS),
+        ("POST /api/agent", 202, "{}"),
+        ("GET /api/sessions", 200, r#"{"sessions":[]}"#),
+    ]);
+    let mut rt = picking(&url, 1100.0);
+    // A level other than the default's, so Make default is offered; the marked model is not the session's.
+    {
+        let menu = rt.state.picker.menu_mut().unwrap();
+        menu.thinking = Some("low".into());
+        menu.tab = model_menu::Tab::All;
+        menu.chosen = Some("openai/gpt-5".into());
+    }
+    rt.frame(1.0 / 60.0);
+    // Tab from the search reaches Make default, which is next in the dialog.
+    press(&mut rt, Key::Tab);
+    rt.settle_all();
+    assert_eq!(rt.presented_focus_key(), Some("model-default"));
+    press(&mut rt, Key::Enter);
+    let request = stub::next(&requests);
+    assert_eq!(
+        request.line, "POST /api/default HTTP/1.1",
+        "Enter pressed the button it is on"
+    );
+    assert_eq!(
+        request.json(),
+        serde_json::json!({"model": {"provider": "openai", "modelId": "gpt-5"}, "thinkingLevel": "minimal"})
+    );
+    assert!(
+        rt.state.picker.is_open(),
+        "the dialog stays open, and the session is untouched"
+    );
+    assert!(
+        requests
+            .recv_timeout(Duration::from_millis(300))
+            .iter()
+            .all(|r| !r.line.contains("/api/agent")),
+        "no model was applied"
+    );
+
+    // In the search the same key applies the marked model.
+    rt.update(|_, tx| tx.focus("model-search", true));
+    rt.settle_all();
+    press(&mut rt, Key::Enter);
+    let applied = std::iter::from_fn(|| requests.recv_timeout(Duration::from_secs(5)).ok())
+        .find(|request| request.line.contains("/api/agent"))
+        .expect("Enter in the search applies");
+    assert_eq!(applied.json()["model"]["modelId"], "gpt-5");
+    assert!(!rt.state.picker.is_open());
+}
+
+#[test]
+fn enter_on_a_thinking_level_applies_the_model_as_web_does() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/agent", 202, "{}"),
+        ("GET /api/sessions", 200, r#"{"sessions":[]}"#),
+    ]);
+    let mut rt = picking(&url, 1100.0);
+    rt.state.picker.menu_mut().unwrap().chosen = Some("openai/gpt-5".into());
+    rt.frame(1.0 / 60.0);
+    // Tab from the search: Make default, then the levels.
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Tab);
+    rt.settle_all();
+    assert!(
+        rt.presented_focus_key()
+            .is_some_and(|key| key.starts_with("segment")),
+        "a level has the focus, not the search: {:?}",
+        rt.presented_focus_key()
+    );
+    press(&mut rt, Key::Enter);
+    let applied = std::iter::from_fn(|| requests.recv_timeout(Duration::from_secs(5)).ok())
+        .find(|request| request.line.contains("/api/agent"))
+        .expect("Enter on a level applies");
+    assert_eq!(applied.json()["model"]["modelId"], "gpt-5");
+}
+
+#[test]
+fn the_phone_picker_keeps_clear_of_the_notch_the_home_indicator_and_the_keyboard() {
+    let mut rt = picking("http://127.0.0.1:9", 390.0);
+    rt.set_safe_area([47.0, 0.0, 34.0, 0.0]);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let at = |rt: &Runtime<State>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap()
+            .rect
+    };
+    let (header, footer_ok) = (at(&rt, "model-tabs"), at(&rt, "model-ok"));
+    assert!(
+        header[1] >= 47.0,
+        "the title row starts below the notch: {header:?}"
+    );
+    assert!(
+        footer_ok[1] + footer_ok[3] <= 844.0 - 34.0,
+        "OK ends above the home indicator: {footer_ok:?}"
+    );
+
+    rt.set_keyboard_inset(300.0);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let footer_ok = at(&rt, "model-ok");
+    assert!(
+        footer_ok[1] + footer_ok[3] <= 844.0 - 300.0,
+        "OK ends above the keyboard: {footer_ok:?}"
+    );
 }

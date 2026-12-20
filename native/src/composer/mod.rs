@@ -1,12 +1,18 @@
 //! The composer, as web's: Return sends (on a phone it breaks the line, as web's does with a coarse
 //! pointer) and Shift+Return breaks it. While the agent works a message steers the run, queues behind it or
 //! interrupts it, as the menu beside Send says, and Stop ends it. Files attach from the picker, the
-//! clipboard and a drop. Web's commands, completion and model chip are later steps.
+//! clipboard and a drop. `/` and `@` offer commands, skills and files; `/new`, `/model` and `/compact` are run
+//! rather than sent; the chip names the model and opens the picker.
 
 pub mod attachments;
+pub mod commands;
+pub mod completion;
 mod drafts;
 mod history;
 mod meta;
+mod model_chip;
+mod model_dialog;
+pub mod model_menu;
 pub mod notice;
 mod queued;
 pub mod queued_actions;
@@ -25,6 +31,7 @@ use crate::ui::icons::{PAPERCLIP, SQUARE};
 use crate::ui::quote as quote_card;
 use crate::{Sent, State, api};
 use attachments::Source;
+use completion::{KeyStep, Pick};
 use history::{Arrow, Step};
 use send_button::SQUARE as BUTTON;
 
@@ -67,8 +74,9 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         // A phone's Return breaks the line, as web's does with a coarse pointer; ⌘Return still sends.
         .return_inserts_newline(cx.touch_controls())
         .on_edit(|s: &mut State| &mut s.draft)
+        .on_input_change(|s: &mut State, _: &mut Tx| s.completion.marked = 0)
         .on_submit(|s: &mut State, _| send(s))
-        .on_key_preview(arrows)
+        .on_key_preview(keys)
         .on_input_paste(paste);
     let field = auto_grow(field, 1, 8).w_full();
 
@@ -111,6 +119,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .gap(6.0)
         .center_y()
         .child(attach)
+        .child(model_chip::view(s))
         .child(el().grow(1.0))
         .children(stop)
         .child(send_button::view(s, busy, empty || uploading, &mut layer));
@@ -133,6 +142,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
     });
     // Web's field box: a rule around the field and, under it, the buttons.
     let compose = col()
+        .key("compose")
         .w_full()
         .padding(8.0)
         .gap(6.0)
@@ -143,6 +153,9 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .children(quotes)
         .child(field)
         .child(toolbar);
+
+    // The list floats over the box.
+    completion::view(s, cx, &mut layer);
 
     let meta = meta::view(s);
     let error = s
@@ -170,13 +183,29 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .children(layer)
 }
 
+/// The model picker, over the whole window: the shell draws it beside its other layers.
+pub fn model_dialog(s: &State, cx: &Cx<State>) -> Option<El> {
+    let mut layer = Vec::new();
+    model_dialog::view(s, cx, &mut layer);
+    // On a phone the layer ends where the keyboard begins, so the full-screen dialog does too.
+    let (width, height) = cx.window_size();
+    let keyboard = if width < model_dialog::SM {
+        cx.keyboard_inset()
+    } else {
+        0.0
+    };
+    (!layer.is_empty()).then(|| {
+        el().key("model-layer")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h((height - keyboard).max(0.0))
+            .children(layer)
+    })
+}
+
 /// Sends the draft, the quotes and the files to the open session; the draft clears once the server took
 /// them, unless it was edited meanwhile.
 pub fn send(s: &mut State) {
-    // One message at a time: a second press while the first is on its way would send it twice.
-    if s.sent.is_busy() {
-        return;
-    }
     let Some(session) = s.current else { return };
     // The server needs the paths: a send waits for the files still going up.
     if s.files.uploading(session) {
@@ -186,6 +215,18 @@ pub fn send(s: &mut State) {
     let quotes = s.quotes.of(session).to_vec();
     let paths = s.files.paths(session);
     if written.is_empty() && paths.is_empty() && quotes.is_empty() {
+        return;
+    }
+    // A command is not a message: it never enters the transcript or the history, and its arguments are not files.
+    if let Some(command) = commands::parse(&written, !quotes.is_empty(), !paths.is_empty()) {
+        set_draft(s, session, "");
+        s.walk = None;
+        s.completion.marked = 0;
+        commands::run(s, session, command);
+        return;
+    }
+    // One message at a time: a second press while the first is on its way would send it twice.
+    if s.sent.is_busy() {
         return;
     }
     let files = s.files.of(session).iter().map(|file| file.key).collect();
@@ -225,6 +266,50 @@ fn stop(s: &mut State) {
     s.stopped.request(s.servers.clone(), move |servers| {
         api::abort(&servers.current(), session)
     });
+}
+
+/// The keys the field does not take: the completion list's, then the history's, as web's `onKeyDown` asks them.
+fn keys(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    completion_key(s, event) || arrows(s, event, tx)
+}
+
+/// While the list is open: the arrows move its mark, Tab or Enter pick, Escape closes it.
+fn completion_key(s: &mut State, event: &KeyEvent) -> bool {
+    if s.draft.is_composing() {
+        return false;
+    }
+    let rows = s.completion.rows(&s.draft);
+    let marked = s.completion.marked.min(rows.len().saturating_sub(1));
+    match completion::key_step(rows.len(), marked, &event.key, event.mods.shift) {
+        KeyStep::Mark(at) => s.completion.marked = at,
+        KeyStep::Pick => pick_candidate(s, &rows[marked]),
+        KeyStep::Dismiss => s.completion.dismissed = Some(s.draft.text.clone()),
+        KeyStep::Pass => return false,
+    }
+    true
+}
+
+/// A row picked, by key or by press.
+pub fn pick_candidate(s: &mut State, candidate: &completion::Candidate) {
+    let Some(session) = s.current else { return };
+    // With something attached or quoted a command is words, not a command.
+    let instant_ok = s.files.of(session).is_empty() && s.quotes.of(session).is_empty();
+    match completion::pick(candidate, &s.draft.text, instant_ok) {
+        Pick::Text { text, caret, close } => {
+            s.completion.dismissed = close.then(|| text.clone());
+            // Recorded, so undo takes the pick back.
+            s.draft.replace_text_recorded(text);
+            s.draft.set_caret(caret);
+        }
+        Pick::Run(instant) => {
+            set_draft(s, session, "");
+            match instant {
+                completion::Instant::New => commands::run(s, session, commands::Command::New),
+                completion::Instant::Model => model_menu::toggle(s),
+            }
+        }
+    }
+    s.completion.marked = 0;
 }
 
 /// ArrowUp and ArrowDown at the edges of the field walk through what was sent, as web's `use-history.ts`.

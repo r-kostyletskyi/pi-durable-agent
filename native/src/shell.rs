@@ -60,6 +60,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(frame)
         .children(drawer)
         .children(selection_quote::bar(s, cx))
+        .children(composer::model_dialog(s, cx))
         .children(composer::drop_overlay(s))
         .children(composer::notice::view(s, cx.window_size().0, bottom))
         .children(lightbox::layer(s, cx))

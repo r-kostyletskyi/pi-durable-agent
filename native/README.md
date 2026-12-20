@@ -27,6 +27,10 @@ cargo run -- --snap target/queue.png --scene queue     # messages waiting, and t
 cargo run -- --snap target/attach.png --scene attach   # files uploading, up, and failed
 cargo run -- --snap target/drop.png --scene drop       # files dragged over the window
 cargo run -- --snap target/notice.png --scene notice   # a toast over the composer
+cargo run -- --snap target/slash.png --scene slash     # a `/` typed: the commands and the skills
+cargo run -- --snap target/mention.png --scene mention # an `@` mention: the files that fit it
+cargo run -- --snap target/picker.png --scene picker   # the model picker, its scoped tab
+cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, another model marked
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
@@ -164,8 +168,8 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
     the open session's, and `open` swaps the text of the session left for the one entered. A draft's
     undo history does not survive a switch.
   - **Input history** (`history.rs`): the newest 100 messages sent per session, never the same twice in a row,
-    in the prefs under `composer_history_<session>` and written when a message is sent, as web writes
-    `localStorage`. ArrowUp and ArrowDown walk them from the first and last logical line of a collapsed caret
+    for the 50 sessions used last, in `history.json` beside the prefs; it is queued to the writer thread when a
+    message is sent, as web writes `localStorage` then. ArrowUp and ArrowDown walk them from the first and last logical line of a collapsed caret
     (`on_key_preview`, since the field would take the keys), with web's rules: the draft comes back at the end,
     typing ends a walk, Up with nothing to show still holds the caret.
   - **Files** (`attachments.rs`, `ui/attachments.rs`): the attach button is the platform's picker
@@ -177,6 +181,33 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
     asked, open or not. A card is uploading (a spinner), done (a thumbnail through `images.rs` for a picture, its
     size otherwise, a press opens the viewer), or failed (the error's border and words); each has a button to
     take it out. Send waits for uploads, and the paths of the ones that are up go in `files`.
+  - **Completion** (`completion.rs`, `fuzzy.rs`): a draft that is only `/name` offers the commands (`/new`,
+    `/model`, `/compact`) and the session's skills (`GET /api/skills`), the closest name first; an `@` that
+    starts a word before the caret offers the folder's files (`GET /api/project-files`, shortest first with
+    nothing typed, else by `fuzzy_score` and then length, 30 at most). `fuzzy.rs` is `lib/fuzzy.ts` and its
+    scores are read off it; offsets are in characters where web's are UTF-16 units. The list is `rune-kit`'s
+    `PopupList` anchored above the box (web hand-builds a `cmdk` popup): the arrows move the mark round, Tab or
+    Enter pick, Escape closes it until the text changes, all from the field's `on_key_preview`, so the field
+    does not eat them. A pick of `/new` or `/model` runs it (unless a file or a quote waits, when it is only
+    filled in as text); a pick replaces the mention and is one undo step. The lists are fetched off the UI
+    thread when a session opens, as web does when its composer mounts, and an answer for another session is
+    dropped.
+  - **Commands** (`commands.rs`): a message that is only `/new`, `/model` or `/compact [instructions]`, with no
+    quotes or files, is run instead of sent, and is not remembered in the history. `/new` starts a session in
+    the open one's folder (`POST /api/sessions`) and opens it; `/model` opens the picker; `/compact` is
+    `POST /api/commands`, answered with a warning toast when there was nothing to do (`empty`) or the server's
+    own sentence when it refused (a 400's `error`).
+  - **Model chip and picker** (`model_chip.rs`, `model_menu.rs`, `model_dialog.rs`): the chip shows the model's
+    short name and its thinking level in the level's colour (`Theme::thinking`); it and `/model` open the
+    picker once `GET /api/models` has answered, as web's does. The picker is `rune-kit`'s `Dialog` (full
+    screen on a phone, a 576 pt card from `sm` up) with `SegmentedControl` tabs for scoped and all (web's
+    `Tabs`), a search, the models in a `virtual_rows` list (a name, its provider, its window and a
+    default/current mark; `+` and `−` move a model in or out of the scoped list on the all tab), the model's
+    thinking levels, Make default and OK. The mark moves with the arrows, Home and End, Enter or a double
+    press applies, and OK applies the marked model at the level shown (the first it has when it lacks the
+    session's). Applying is `POST /api/agent`, then `GET /api/sessions`, as web's `reload`; scoped and default
+    changes read the lists again. What the dialog is doing is one enum, `Picker` (`Closed`, `Loading`,
+    `Open`), advanced by `step`.
   - **Status line** (`meta.rs`): the `composer` slot's fields under the box, drawn as data (label, a meter that
     turns warn or danger, text, the title as help) without knowing which extension sent them.
   - A send that was refused keeps the draft, the quotes and the files, and says why; one the server took
@@ -198,9 +229,15 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   `Library/Application Support` on iOS and `%APPDATA%\pi-durable-agent` on Windows, writes it
   atomically, and starts empty (keeping `prefs.json.bad`) when the file is corrupt. `RUNE_PREFS_DIR`
   moves the folder. The keys are `flavour`, `last_session` (reopened once the first list shows it
-  still exists, as web's `localStorage` `session`), `composer_history_<session>` (what was sent to it),
-  `local_url` and `remote_url`. Tests use
-  `Prefs::memory()`, never the real file.
+  still exists, as web's `localStorage` `session`), `local_url` and `remote_url`. What was sent to each session
+  is not here but in `history.json` beside it (`composer/history.rs`: the 50 sessions used last, 100 messages
+  each), so a send does not rewrite `prefs.json`. **Nothing writes on the UI thread**: Rune's `Prefs::set`
+  reloads, parses and `fsync`s the file (5 ms warm, 16 ms cold), which Rune's own warning caught in `poll`
+  when the last session was reopened (`poll blocked 16 ms (CPU 1 ms)`). `persist::Writer` owns the store on a
+  thread, `set` only queues, writes to a key are applied in order and a burst of them is written once as its
+  last value; reads are of the copy made as the app started. `App::on_close` flushes, so a quit does not lose
+  the last write; on iOS that hook runs only when the app terminates (`WillTerminate`), so when it is put in
+  the background a write is only as safe as its having started at once, which queuing it does. Tests use `Prefs::memory()`, never the real file.
 - **The theme is Catppuccin, copied by hand** into `src/theme.rs` from `web/src/styles/`: the four
   flavours' palettes, the `--role-*` names mapped to the same palette entries, and the type sizes and
   spacing (`stripe`, `header`). Views name a role (`s.theme.panel`), never a colour: no colour literal
@@ -210,7 +247,16 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   `woff2` files from `web/src/fonts`, which Rune decodes once its `woff2` feature is on (it adds only
   `rune-brotli`, from the same checkout). Rune's own `tok::Theme` is not used: views paint with the roles
   directly, and `rune-kit`'s Markdown is restyled through `MarkdownStyle`'s builders and its code
-  colours through `SyntaxTheme`, mapped as `web/src/lib/highlight.ts` maps them.
+  colours through `SyntaxTheme`, mapped as `web/src/lib/highlight.ts` maps them. The components of
+  `rune-kit` that take a `Kit` get one per flavour from `Theme::kit`: derived from the canvas, ink and accent,
+  then made square (web has no rounded corners), with web's dialog (the panel role, a soft edge, a `sunken/70`
+  scrim) and its tabs (a sunken groove, the selected one raised) set on it. Toasts stay rounded: `rune-kit`
+  hard-codes the radius of its toast surface.
+- **Cargo features** are each there for one thing: `rune`'s `native-file-dialog` is the desktop's open and save
+  dialogs, which the attach button's `Tx::open_files` needs (without it a Mac says "file dialogs need Rune's
+  native-file-dialog feature"; iOS has its own document picker); `woff2` decodes web's mono font;
+  `rune-kit`'s `menu` is the send modes' `Menu`, `extra-widgets` the picker's `SegmentedControl`, and
+  `markdown` and `syntax` the transcript's.
 - **Web builds some components by hand only because a browser lacks them**: the route and history
   stack, visual-viewport pinning, the service worker, the shell rebuild (`/api/build`), hand-made
   dialogs, menus, sheets and toasts, and the clipboard and drop plumbing. Native does not port those;
@@ -251,9 +297,10 @@ depends on it:
 - the transcript: an agent's message (`author`), extensions' tool views and icons, the user message's
   hover timestamp, find in an answer, a message's `@path` as a badge with its icon in the flow of the
   words (here it is tinted text);
-- the composer: completion (`/` commands and `@` files, so `/new`, `/model` and `/compact` go as plain text), the
-  model picker and chip, the usage figures of web's status line, a file's own picture while it uploads (a picture
-  shows once the server has it), the "Attaching…" card after a drop, and a hit area around Send for a fingertip;
+- the composer: the usage figures of web's status line, a file's own picture while it uploads (a picture
+  shows once the server has it), the "Attaching…" card after a drop, a hit area around Send for a fingertip,
+  the thinking levels coloured when they are not the selected one, and extensions' own items in the composer's
+  row (they wait for the extensions' native halves);
 - the shell and the session list: folders, search, archive, rename, new session;
 - settings;
 - platforms: iPad, a macOS `.app`, a Windows cross-build.

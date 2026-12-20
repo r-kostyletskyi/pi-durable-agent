@@ -5,7 +5,7 @@ use rune::{El, Tx, WakeKey, icon};
 use rune_kit::{Toast, ToastRegion};
 
 use crate::State;
-use crate::ui::icons::{CIRCLE_ALERT, INFO};
+use crate::ui::icons::{CIRCLE_ALERT, INFO, TRIANGLE_ALERT};
 
 /// Wakes `poll` when the notice is due to go.
 const NOTICE: WakeKey = WakeKey::new(3);
@@ -19,12 +19,14 @@ const OFFSET: f32 = 24.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Error,
+    /// Something to know, not a failure: web's `toast.warning`.
+    Warn,
     Info,
 }
 
 pub struct Notice {
     tone: Tone,
-    text: &'static str,
+    text: String,
     /// On `Tx::clock`.
     until: f64,
 }
@@ -32,14 +34,18 @@ pub struct Notice {
 impl Notice {
     #[cfg(test)]
     pub fn said(&self) -> (Tone, &str) {
-        (self.tone, self.text)
+        (self.tone, &self.text)
     }
 }
 
 /// Says `text`, in place of what was said before.
-pub fn say(s: &mut State, tx: &mut Tx, tone: Tone, text: &'static str) {
+pub fn say(s: &mut State, tx: &mut Tx, tone: Tone, text: impl Into<String>) {
     let until = tx.clock() + STAYS;
-    s.notice = Some(Notice { tone, text, until });
+    s.notice = Some(Notice {
+        tone,
+        text: text.into(),
+        until,
+    });
     tx.wake_at_key(NOTICE, until);
 }
 
@@ -65,13 +71,14 @@ pub fn view(s: &State, window_width: f32, inset: f32) -> Option<El> {
     let t = &s.theme;
     let (mark, tone) = match notice.tone {
         Tone::Error => (&CIRCLE_ALERT, t.danger),
+        Tone::Warn => (&TRIANGLE_ALERT, t.warn),
         Tone::Info => (&INFO, t.info),
     };
-    let toast = Toast::new("notice", notice.text)
+    let toast = Toast::new("notice", notice.text.clone())
         .lead(icon(mark, 16.0).color(tone))
         .role(match notice.tone {
             Tone::Error => "alert",
-            Tone::Info => "status",
+            Tone::Warn | Tone::Info => "status",
         })
         .wrap_title(true)
         .on_close(|s: &mut State| s.notice = None)

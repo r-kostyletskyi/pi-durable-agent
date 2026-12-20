@@ -9,7 +9,9 @@ use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::prefs::Prefs;
-use crate::protocol::{ClientHistory, UploadedFile};
+use crate::protocol::{
+    ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo, UploadedFile,
+};
 use crate::sse;
 
 /// The two servers this client can talk to, and the one in use. The same server, as the
@@ -98,10 +100,17 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from
 static UPLOADS: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(600))));
 // A server that does not answer in this long is not the one to use.
 static PROBE: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(2))));
+// `/compact` answers when the compaction ends, which takes as long as it takes (`waitForTask` in
+// `server/commands.ts`): no deadline but the one for connecting.
+static COMMANDS: LazyLock<ureq::Agent> = LazyLock::new(|| build(None, None));
 // An event stream stays open for as long as it is watched: only connecting has a deadline.
 static STREAMS: LazyLock<ureq::Agent> = LazyLock::new(|| agent(None));
 
 fn agent(global: Option<Duration>) -> ureq::Agent {
+    build(global, Some(Duration::from_secs(15)))
+}
+
+fn build(global: Option<Duration>, recv_response: Option<Duration>) -> ureq::Agent {
     // The OS's own TLS and trust store, so a certificate the device trusts (mkcert's on the LAN) is trusted here.
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
@@ -111,7 +120,7 @@ fn agent(global: Option<Duration>) -> ureq::Agent {
         .tls_config(tls)
         .timeout_global(global)
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_response(Some(Duration::from_secs(15)))
+        .timeout_recv_response(recv_response)
         .build()
         .into()
 }
@@ -234,6 +243,190 @@ pub fn abort(server: &str, session: u64) -> Result<(), String> {
         server,
         "/api/abort",
         &serde_json::json!({ "session": session }),
+    )
+}
+
+/// The skills a session can run with `/skill:name` (`GET /api/skills`).
+pub fn skills(server: &str, session: u64) -> Result<Vec<SkillInfo>, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        skills: Vec<SkillInfo>,
+    }
+    let mut response = AGENT
+        .get(format!("{server}/api/skills?session={session}"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    Ok(json_of::<Answer>(&mut response)?.skills)
+}
+
+/// The files of the session's folder, as paths relative to it (`GET /api/project-files`).
+pub fn project_files(server: &str, session: u64) -> Result<Vec<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        files: Vec<String>,
+    }
+    let mut response = AGENT
+        .get(format!("{server}/api/project-files?session={session}"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    // A big project's list is more than the default 10 MB limit of a body read as a string would allow for.
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(64 << 20)
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str::<Answer>(&body)
+        .map(|answer| answer.files)
+        .map_err(|error| error.to_string())
+}
+
+/// What `POST /api/commands` takes.
+pub fn command_body(session: u64, name: &str, args: &str) -> serde_json::Value {
+    serde_json::json!({ "session": session, "name": name, "args": args })
+}
+
+/// Runs a slash command. `Empty` says it had nothing to do; a refusal is the server's own message
+/// (`{"error"}` of a 400), as web's `runCommand` throws it.
+pub fn run_command(
+    server: &str,
+    session: u64,
+    name: &str,
+    args: &str,
+) -> Result<CommandStatus, String> {
+    let mut response = COMMANDS
+        .post(format!("{server}/api/commands"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .header("content-type", "application/json")
+        .send(command_body(session, name, args).to_string())
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            status: CommandStatus,
+        }
+        return Ok(json_of::<Answer>(&mut response)?.status);
+    }
+    #[derive(serde::Deserialize)]
+    struct Refusal {
+        error: Option<String>,
+    }
+    Err(json_of::<Refusal>(&mut response)
+        .ok()
+        .and_then(|refusal| refusal.error)
+        .unwrap_or_else(|| format!("/api/commands: {}", status.as_u16())))
+}
+
+/// Starts a session in `cwd`, or in the server's own folder when there is none to name.
+pub fn create_session(server: &str, cwd: Option<&str>) -> Result<u64, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        session: u64,
+    }
+    let body = cwd.map_or_else(
+        || serde_json::json!({}),
+        |cwd| serde_json::json!({ "cwd": cwd }),
+    );
+    let mut response = AGENT
+        .post(format!("{server}/api/sessions"))
+        .header("content-type", "application/json")
+        .send(body.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(json_of::<Answer>(&mut response)?.session)
+}
+
+/// Every session's row (`GET /api/sessions`): what web's `reload` asks for after a change the stream may not carry.
+pub fn sessions(server: &str) -> Result<Vec<SessionSummary>, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        sessions: Vec<SessionSummary>,
+    }
+    let mut response = AGENT
+        .get(format!("{server}/api/sessions"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(64 << 20)
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str::<Answer>(&body)
+        .map(|answer| answer.sessions)
+        .map_err(|error| error.to_string())
+}
+
+/// The models the picker offers and the default (`GET /api/models`).
+pub fn models(server: &str) -> Result<Models, String> {
+    let mut response = AGENT
+        .get(format!("{server}/api/models"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(16 << 20)
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
+/// `POST /api/scoped` and `DELETE /api/scoped` take a model by its provider and id.
+pub fn scoped_body(provider: &str, id: &str) -> serde_json::Value {
+    serde_json::json!({ "provider": provider, "modelId": id })
+}
+
+/// Adds a model to the scoped list, or takes it out.
+pub fn set_scoped(server: &str, provider: &str, id: &str, add: bool) -> Result<(), String> {
+    let url = format!("{server}/api/scoped");
+    let body = scoped_body(provider, id).to_string();
+    let response = if add {
+        AGENT
+            .post(url)
+            .header("content-type", "application/json")
+            .send(body)
+    } else {
+        AGENT
+            .delete(url)
+            .force_send_body()
+            .header("content-type", "application/json")
+            .send(body)
+    };
+    response.map(drop).map_err(|error| error.to_string())
+}
+
+/// What `POST /api/default` takes: the model and thinking level a new session starts with.
+pub fn default_body(provider: &str, id: &str, level: &str) -> serde_json::Value {
+    serde_json::json!({ "model": { "provider": provider, "modelId": id }, "thinkingLevel": level })
+}
+
+pub fn set_default(server: &str, provider: &str, id: &str, level: &str) -> Result<(), String> {
+    post(server, "/api/default", &default_body(provider, id, level))
+}
+
+/// What `POST /api/agent` takes: the session's model and thinking level, both set together as the picker does.
+pub fn agent_body(session: u64, provider: &str, id: &str, level: &str) -> serde_json::Value {
+    serde_json::json!({
+        "session": session,
+        "model": { "provider": provider, "modelId": id },
+        "thinkingLevel": level,
+    })
+}
+
+pub fn set_agent(
+    server: &str,
+    session: u64,
+    provider: &str,
+    id: &str,
+    level: &str,
+) -> Result<(), String> {
+    post(
+        server,
+        "/api/agent",
+        &agent_body(session, provider, id, level),
     )
 }
 
@@ -362,6 +555,26 @@ mod tests {
     fn a_query_value_keeps_unreserved_characters_and_escapes_the_rest_byte_by_byte() {
         assert_eq!(query_value("a b/ü.png"), "a%20b%2F%C3%BC.png");
         assert_eq!(query_value("Az09-_.~"), "Az09-_.~");
+    }
+
+    #[test]
+    fn a_command_waits_as_long_as_the_server_takes_and_the_other_calls_give_up_after_15_seconds() {
+        let wait = |agent: &ureq::Agent| {
+            let timeouts = agent.config().timeouts();
+            (timeouts.global, timeouts.recv_response, timeouts.connect)
+        };
+        let (global, recv, connect) = wait(&COMMANDS);
+        assert_eq!((global, recv), (None, None));
+        assert_eq!(
+            connect,
+            Some(Duration::from_secs(10)),
+            "a server that is not there is still found out"
+        );
+        let (global, recv, _) = wait(&AGENT);
+        assert_eq!(
+            (global, recv),
+            (Some(Duration::from_secs(15)), Some(Duration::from_secs(15)))
+        );
     }
 
     #[test]

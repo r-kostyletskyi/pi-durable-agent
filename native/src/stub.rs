@@ -29,6 +29,13 @@ impl Request {
 
 /// A server on a free port that answers `status` with `reply` as a JSON body; the address, and the requests.
 pub fn answering(status: u16, reply: &'static str) -> (String, Receiver<Request>) {
+    routed(&[("", status, reply)])
+}
+
+/// Like `answering`, with a reply per route: the first whose text the request line (`POST /api/files HTTP/1.1`)
+/// contains answers it, and a request none fits gets `404`.
+pub fn routed(routes: &[(&'static str, u16, &'static str)]) -> (String, Receiver<Request>) {
+    let routes = routes.to_vec();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (told, requests) = channel();
@@ -52,11 +59,16 @@ pub fn answering(status: u16, reply: &'static str) -> (String, Receiver<Request>
             }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
+            let request_line = line.trim_end().to_owned();
             let _ = told.send(Request {
-                line: line.trim_end().to_owned(),
+                line: request_line.clone(),
                 headers,
                 body,
             });
+            let (status, reply) = routes
+                .iter()
+                .find(|(route, ..)| request_line.contains(route))
+                .map_or((404, "{}"), |&(_, status, reply)| (status, reply));
             let _ = write!(
                 stream,
                 "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",

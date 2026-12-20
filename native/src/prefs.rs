@@ -7,25 +7,56 @@
 //! `history.json` beside it (`composer::history`), so a send does not rewrite these.
 
 use crate::diff::DiffLayout;
+use crate::persist::Writer;
 use crate::theme::Flavour;
 
 const APP_ID: &str = "pi-durable-agent";
 
-pub struct Prefs(rune::prefs::Prefs);
+/// What was read when the app started, and the writer that keeps the file after. Reads are of the first and
+/// only copy in memory, so nothing here waits on the disk but `open`, before the first frame.
+pub struct Prefs {
+    read: rune::prefs::Prefs,
+    writer: Writer,
+}
 
 impl Prefs {
     pub fn open() -> Self {
-        Self(rune::prefs::Prefs::open(APP_ID))
+        Self::of(rune::prefs::Prefs::open(APP_ID))
+    }
+
+    fn of(read: rune::prefs::Prefs) -> Self {
+        let writer = Writer::new(Self::store_beside(&read, None));
+        Self { read, writer }
+    }
+
+    /// Settings kept in this file: what a test of a file's survival uses.
+    #[cfg(test)]
+    pub fn at(file: &std::path::Path) -> Self {
+        Self::of(rune::prefs::Prefs::at(file))
     }
 
     /// Keeps nothing on disk: what a test that must not touch the real file uses.
     #[cfg(test)]
     pub fn memory() -> Self {
-        Self(rune::prefs::Prefs::memory())
+        Self::of(rune::prefs::Prefs::memory())
+    }
+
+    /// A store of its own on the same file, or on `file` in the same folder; in memory when these prefs are.
+    fn store_beside(read: &rune::prefs::Prefs, file: Option<&str>) -> rune::prefs::Prefs {
+        read.path().map_or_else(rune::prefs::Prefs::memory, |path| {
+            rune::prefs::Prefs::at(
+                file.map_or_else(|| path.to_path_buf(), |file| path.with_file_name(file)),
+            )
+        })
+    }
+
+    /// Waits until what was set has been written: for the app's quit.
+    pub fn flush(&self) {
+        self.writer.flush();
     }
 
     pub fn flavour(&self) -> Flavour {
-        self.0
+        self.read
             .get::<String>("flavour")
             .and_then(|name| Flavour::from_name(&name))
             .unwrap_or_default()
@@ -33,7 +64,7 @@ impl Prefs {
 
     /// How an edit's diff is laid out: unified unless `diff_layout` says `split`, as web's `diff-layout`.
     pub fn diff_layout(&self) -> DiffLayout {
-        self.0
+        self.read
             .get::<String>("diff_layout")
             .and_then(|name| DiffLayout::from_name(&name))
             .unwrap_or_default()
@@ -41,31 +72,28 @@ impl Prefs {
 
     /// The session open when the app last ran, as web's `localStorage` `session`.
     pub fn last_session(&self) -> Option<u64> {
-        self.0.get("last_session")
+        self.read.get("last_session")
     }
 
+    /// Queued for the writer thread: `Prefs::set` fsyncs, which a frame must not wait for.
     pub fn set_last_session(&mut self, id: u64) {
-        let _ = self.0.set("last_session", &id);
+        self.writer.set("last_session", id);
     }
 
     /// Another store in the same folder, for what grows (`history.json`): rewriting `prefs.json` on every
     /// send would carry it along. In memory when these prefs are.
     pub fn sibling(&self, file: &str) -> rune::prefs::Prefs {
-        self.0
-            .path()
-            .map_or_else(rune::prefs::Prefs::memory, |path| {
-                rune::prefs::Prefs::at(path.with_file_name(file))
-            })
+        Self::store_beside(&self.read, Some(file))
     }
 
     /// Replaces the built-in address of the server on this machine.
     pub fn local_url(&self) -> Option<String> {
-        self.0.get("local_url")
+        self.read.get("local_url")
     }
 
     /// Replaces the built-in address of the server reached from elsewhere.
     pub fn remote_url(&self) -> Option<String> {
-        self.0.get("remote_url")
+        self.read.get("remote_url")
     }
 }
 
@@ -80,14 +108,16 @@ mod tests {
         let file = dir.join("prefs.json");
         std::fs::write(&file, "{ not json").unwrap();
 
-        let mut prefs = Prefs(rune::prefs::Prefs::at(&file));
+        let mut prefs = Prefs::at(&file);
         assert_eq!(prefs.flavour(), Flavour::Mocha);
         assert_eq!(prefs.last_session(), None);
 
         assert_eq!(prefs.diff_layout(), DiffLayout::Unified);
-        prefs.0.set("diff_layout", &"split".to_owned()).unwrap();
+        // A setting another process wrote: the writer's `set` reloads the file, so it keeps it.
+        prefs.read.set("diff_layout", &"split".to_owned()).unwrap();
         prefs.set_last_session(7);
-        let again = Prefs(rune::prefs::Prefs::at(&file));
+        prefs.flush();
+        let again = Prefs::at(&file);
         assert_eq!(again.last_session(), Some(7));
         assert_eq!(again.diff_layout(), DiffLayout::Split);
         std::fs::remove_dir_all(dir).unwrap();
