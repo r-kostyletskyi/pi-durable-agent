@@ -49,6 +49,6 @@ there shows as an error row.
 
 ## Native client
 
-`native/` draws the open session's limit in the status bar, every provider's limits in its popover and the
-limit resets dialog, as `web.tsx` does. The Extensions dialog's settings (which providers are asked) are not
-there: the native client has no extension details pages yet.
+`native/` draws the open session's limit in the status bar, every provider's limits in its popover, the
+limit resets dialog, and the Extensions dialog's page that picks the providers asked, as `web.tsx` and
+`details.tsx` do.

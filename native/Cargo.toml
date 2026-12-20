@@ -29,6 +29,7 @@ serde_json = "1.0.157"
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
 # The extensions' native halves, one line each: `build.rs` names the line a folder is missing. Keep them last.
 pi-durable-agent-anthropic-subscription = { path = "../extensions/anthropic-subscription/native" }
+pi-durable-agent-bash-timeout = { path = "../extensions/bash-timeout/native" }
 pi-durable-agent-caveman = { path = "../extensions/caveman/native" }
 pi-durable-agent-mcp = { path = "../extensions/mcp/native" }
 pi-durable-agent-pause = { path = "../extensions/pause/native" }

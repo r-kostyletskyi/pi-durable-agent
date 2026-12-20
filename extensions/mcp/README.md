@@ -42,6 +42,6 @@ live connections, `exposure`, resources and prompts.
 
 ## Native client
 
-`native/` draws the MCP chip in the status bar, read again every five seconds, and its popover with a
-switch per server, as `web.tsx` does. The Extensions dialog's details page is not there: the native client
-has no extension details pages yet.
+`native/` draws the MCP chip in the status bar, read again every five seconds, its popover with a switch
+per server, and the Extensions dialog's page with the same servers and switches, as `web.tsx` and
+`details.tsx` do.

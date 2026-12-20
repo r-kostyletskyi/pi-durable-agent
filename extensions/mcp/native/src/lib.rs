@@ -7,7 +7,9 @@ use pi_durable_agent_native_sdk::rune::{
 use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover, Spinner};
 use pi_durable_agent_native_sdk::serde_json::{Value, json};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
-use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, alert, serde_json, switch};
+use pi_durable_agent_native_sdk::{
+    Actions, DetailsCx, Half, Host, StatusItem, alert, serde_json, switch,
+};
 use serde::Deserialize;
 
 /// Lucide's `plug`, as `lucide-react` 1.88.0 ships it (ISC, `LICENSE.lucide`).
@@ -286,6 +288,89 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
     )
 }
 
+/// `details.tsx`: the servers from mcp.json, each with a switch.
+fn details<S: Host>(s: &S, cx: &DetailsCx) -> El {
+    let t = s.theme();
+    if !(cx.enabled && cx.installed) {
+        return text("Turn the extension on to see its servers.")
+            .font(type_::META)
+            .color(t.muted);
+    }
+    let Some(held) = s.store().get::<Mcp>() else {
+        return Spinner::new().size(14.0).color(t.faint).build(t.kit());
+    };
+    let Some(current) = &held.current else {
+        return match &held.error {
+            Some(error) => alert::view(t, error),
+            None => Spinner::new().size(14.0).color(t.faint).build(t.kit()),
+        };
+    };
+    let busy = held.busy.as_deref();
+    col()
+        .w_full()
+        .gap(12.0)
+        .children(
+            current
+                .problem
+                .as_deref()
+                .map(|problem| alert::view(t, problem)),
+        )
+        .children(
+            (current.servers.is_empty() && current.problem.is_none()).then(|| {
+                text("No servers in mcp.json.")
+                    .font(type_::META)
+                    .color(t.muted)
+            }),
+        )
+        .children(current.servers.iter().map(|server| {
+            let name = server.name.clone();
+            let on = server.status != Status::Off;
+            row()
+                .key(format!("mcp-details/{}", server.name))
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(
+                            text(server.name.clone())
+                                .font(type_::INTERFACE)
+                                .color(t.ink),
+                        )
+                        .child(
+                            text(server.target.clone())
+                                .font(type_::CODE)
+                                .color(t.faint)
+                                .max_lines(1),
+                        )
+                        .child(text(detail(server)).font(type_::META).color(
+                            if server.status == Status::Error {
+                                t.danger
+                            } else {
+                                t.muted
+                            },
+                        )),
+                )
+                .children(
+                    (busy == Some(server.name.as_str()))
+                        .then(|| Spinner::new().size(12.0).color(t.faint).build(t.kit())),
+                )
+                .child(switch::view(
+                    t,
+                    format!("mcp-details/{}/switch", server.name),
+                    server.name.clone(),
+                    on,
+                    move |s: &mut S| change(s, name.clone(), !on),
+                ))
+        }))
+        .children(
+            // A failure after the first read, a refused switch included, says so under the list.
+            held.error.as_deref().map(|error| alert::view(t, error)),
+        )
+}
+
 pub fn half<S: Host>() -> Half<S> {
     Half {
         status: vec![StatusItem {
@@ -294,6 +379,7 @@ pub fn half<S: Host>() -> Half<S> {
             order: 0,
             view: view::<S>,
         }],
+        details: Some(details::<S>),
         poll: Some(poll::<S>),
         ..Half::default()
     }

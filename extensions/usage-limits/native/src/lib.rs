@@ -9,7 +9,9 @@ use pi_durable_agent_native_sdk::rune_kit::{ButtonVariant, Dialog, Placement, Po
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::text_button::{answer, plain, primary};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::medium};
-use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, alert, icon_button, progress};
+use pi_durable_agent_native_sdk::{
+    Actions, DetailsCx, Half, Host, StatusItem, alert, icon_button, progress, switch,
+};
 use serde::Deserialize;
 
 /// Lucide's `gauge` and `refresh-cw`, as `lucide-react` 1.88.0 ships them (ISC, `LICENSE.lucide`).
@@ -88,6 +90,32 @@ struct Usage {
     spending: bool,
     spend_failure: Option<String>,
     spends: Latest<Result<(), String>>,
+    /// The details page's: the providers hidden, read each time the page opens.
+    hidden: Option<Vec<String>>,
+    settings_asked: bool,
+    settings_error: Option<String>,
+    saving: bool,
+    settings: Latest<(bool, Result<Vec<String>, String>)>,
+}
+
+/// `refs.ts`'s `PROVIDERS`: what the details page offers to show or hide.
+const PROVIDERS: [(&str, &str); 4] = [
+    ("anthropic", "Anthropic"),
+    ("opencode-go", "OpenCode Go"),
+    ("codex", "OpenAI Codex"),
+    ("kiro", "Kiro"),
+];
+
+#[derive(Deserialize)]
+struct Settings {
+    hidden: Vec<String>,
+}
+
+fn settings(actions: &Actions, name: &str, args: &Value) -> Result<Vec<String>, String> {
+    let answer = actions.call("usage-limits", name, None, args)?;
+    serde_json::from_value::<Settings>(answer)
+        .map(|found| found.hidden)
+        .map_err(|_| "Invalid usage settings".to_owned())
 }
 
 /// Pi's provider id, from the session's `provider/id` model, to the reader that serves it.
@@ -163,10 +191,22 @@ fn refresh<S: Host>(s: &mut S) {
 fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let now = tx.clock();
     let (actions, waker) = (s.actions(), s.waker());
+    let showing = s.details_open() == Some("usage-limits");
     let held = s.store_mut().get_mut::<Usage>();
     if let Some(waker) = waker {
         held.reads.set_waker(waker.clone());
+        held.settings.set_waker(waker.clone());
         held.spends.set_waker(waker);
+    }
+    if showing && !held.settings_asked {
+        held.settings_asked = true;
+        held.settings.request(actions.clone(), |actions| {
+            (false, settings(&actions, "settings", &Value::Null))
+        });
+    } else if !showing && held.settings_asked {
+        held.settings_asked = false;
+        held.hidden = None;
+        held.settings_error = None;
     }
     if now >= held.next_read {
         read(actions.clone(), held, false);
@@ -182,6 +222,23 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         }
         held.loading = false;
         held.next_read = now + REFRESH_S;
+        changed = true;
+    }
+    if let Some((saved, answer)) = held.settings.take()
+        && held.settings_asked
+    {
+        held.saving = false;
+        match answer {
+            Ok(hidden) => {
+                held.hidden = Some(hidden);
+                held.settings_error = None;
+                // What the server asks changed: read the limits again at once.
+                if saved {
+                    read(actions.clone(), held, true);
+                }
+            }
+            Err(error) => held.settings_error = Some(error),
+        }
         changed = true;
     }
     if let Some(answer) = held.spends.take() {
@@ -581,6 +638,59 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
     )
 }
 
+/// `details.tsx`: which providers the status bar item and its popover show.
+fn details<S: Host>(s: &S, cx: &DetailsCx) -> El {
+    let t = s.theme();
+    if !(cx.enabled && cx.installed) {
+        return text("Turn the extension on to choose providers.")
+            .font(type_::META)
+            .color(t.muted);
+    }
+    let held = s.store().get::<Usage>();
+    let hidden = held.and_then(|held| held.hidden.as_ref());
+    col()
+        .w_full()
+        .gap(12.0)
+        .children(
+            held.and_then(|held| held.settings_error.as_deref())
+                .map(|error| alert::view(t, error)),
+        )
+        .child(
+            text("Providers to show. A hidden provider is not asked for its limits.")
+                .font(type_::META)
+                .color(t.faint)
+                .wrap(),
+        )
+        .children(PROVIDERS.iter().map(|&(id, name)| {
+            let shown = hidden.is_some_and(|hidden| !hidden.iter().any(|each| each == id));
+            row()
+                .key(format!("usage-details/{id}"))
+                .pl(12.0)
+                .gap(12.0)
+                .center_y()
+                .child(text(name).font(type_::META).color(t.ink).w(112.0))
+                .child(switch::view(
+                    t,
+                    format!("usage-details/{id}/switch"),
+                    name.to_owned(),
+                    shown,
+                    move |s: &mut S| {
+                        let actions = s.actions();
+                        let held = s.store_mut().get_mut::<Usage>();
+                        // Nothing to change before the page has read what is hidden, or while a save runs.
+                        if held.hidden.is_none() || held.saving {
+                            return;
+                        }
+                        held.saving = true;
+                        held.settings.request(actions, move |actions| {
+                            let args = json!({ "id": id, "shown": !shown });
+                            (true, settings(&actions, "setShown", &args))
+                        });
+                    },
+                ))
+        }))
+}
+
 pub fn half<S: Host>() -> Half<S> {
     Half {
         status: vec![StatusItem {
@@ -589,6 +699,7 @@ pub fn half<S: Host>() -> Half<S> {
             order: 0,
             view: view::<S>,
         }],
+        details: Some(details::<S>),
         overlay: Some(resets::<S>),
         poll: Some(poll::<S>),
         ..Half::default()
