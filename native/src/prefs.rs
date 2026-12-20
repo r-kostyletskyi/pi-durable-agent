@@ -18,6 +18,8 @@ const APP_ID: &str = "pi-durable-agent";
 pub struct Prefs {
     read: rune::prefs::Prefs,
     writer: Writer,
+    /// What `set` wrote since start: `read` is the file as it was then.
+    set_since: std::cell::RefCell<std::collections::HashMap<String, String>>,
 }
 
 impl Prefs {
@@ -27,7 +29,11 @@ impl Prefs {
 
     fn of(read: rune::prefs::Prefs) -> Self {
         let writer = Writer::new(Self::store_beside(&read, None));
-        Self { read, writer }
+        Self {
+            read,
+            writer,
+            set_since: Default::default(),
+        }
     }
 
     /// Settings kept in this file: what a test of a file's survival uses.
@@ -54,6 +60,22 @@ impl Prefs {
     /// Waits until what was set has been written: for the app's quit.
     pub fn flush(&self) {
         self.writer.flush();
+    }
+
+    /// An extension's setting: as the file held it at start, or as set since.
+    pub fn get(&self, key: &str) -> Option<String> {
+        self.set_since
+            .borrow()
+            .get(key)
+            .cloned()
+            .or_else(|| self.read.get::<String>(key))
+    }
+
+    pub fn set(&self, key: &str, value: String) {
+        self.set_since
+            .borrow_mut()
+            .insert(key.to_owned(), value.clone());
+        self.writer.set(key, value);
     }
 
     pub fn flavour(&self) -> Flavour {

@@ -1,7 +1,8 @@
 import { useMemo, useSyncExternalStore } from "react";
 
+import { layout, split } from "../shared/layout.ts";
+import { panelRows } from "../shared/view.ts";
 import { CommandCode } from "./command-code.tsx";
-import { layout, split } from "./layout.ts";
 import { currentMode, watchMode } from "./mode.ts";
 import { Panels } from "./panels.tsx";
 
@@ -11,7 +12,7 @@ export function BashView({ command }: { command: string }) {
     const parts = useMemo(() => (mode === "panels" ? split(command) : undefined), [command, mode]);
 
     return parts !== undefined ? (
-        <Panels source={command} parts={parts} />
+        <Panels rows={panelRows(command, parts)} />
     ) : (
         <CommandCode command={mode === "raw" ? command : layout(command)} framed />
     );

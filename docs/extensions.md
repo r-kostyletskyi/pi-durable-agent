@@ -52,6 +52,8 @@ extensions/<name>/
   server/          server-only code server.ts imports; Node APIs allowed; tests beside the file
   web/             browser-only code web.tsx and details.tsx import: one exported component per
                    file, hooks in use-*.ts, browser helpers; tests beside the file
+  shared/          code both halves import, once refs.ts outgrows ~300 lines or holds logic
+                   both run; browser-safe, no Node imports
   native/          the native client's half: a Rust crate `pi-durable-agent-<name>` on
                    `native/sdk/`, linked into the app at build time
   assets/          fonts, icons, scripts and other files read by path (`sw.js` is one)
@@ -72,14 +74,16 @@ Rules:
   `server/`; `web.tsx` and `details.tsx` register components from `web/`. Logic lives in the folders.
 - **Optional parts stay absent.** A server-only extension has no `web.tsx` and no `web/`; an empty
   folder is never created.
-- **Shared code is `refs.ts`.** If it outgrows ~300 lines it becomes a `shared/` folder, imported by
-  both halves; not before.
+- **Shared code is `refs.ts`.** If it outgrows ~300 lines, or the server half must run logic the browser
+  runs too (an action that answers a client which cannot run it), it becomes a `shared/` folder,
+  imported by both halves; not before. `shared/` reloads with the server half.
 - **A native half is a crate the app links.** `native/Cargo.toml` names the package
   `pi-durable-agent-<name>`, sets `package.workspace = "../../../native"` and depends on
   `pi-durable-agent-native-sdk` only. Its `pub fn half<S: Host>() -> Half<S>` returns what it adds
   (status items in any place, composer controls, session menu items, tool views and icons, a details
   page, a window overlay, a poll), generic over the app's state so Rune's typed handlers work; it reaches
-  the theme, the sessions, the server's actions, toasts, the draft and its own state through `Host`.
+  the theme, the sessions, the server's actions, toasts, the draft, settings kept on the device and its
+  own state through `Host`.
   `native/build.rs` stops the app's build with the line `native/Cargo.toml` is missing, and the app
   draws a half and runs its poll only while `GET /api/extensions` lists its folder as on. It goes live by
   a rebuild, never by a reload.

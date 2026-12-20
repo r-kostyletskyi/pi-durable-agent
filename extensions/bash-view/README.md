@@ -82,3 +82,10 @@ flag-only options `-u`, `-B`, `-I`, `-S`, `-E`, `-s`, `-O` and `-OO`; Node accep
   `root` as the program.
 - Panels have no copy button; Raw and Formatted do.
 - It shows the command, not its run: which part ran or failed is not marked.
+
+## Native client
+
+`native/` draws the same three views and the Extensions dialog's page that picks one, saved on the device.
+The layout and the panels come from the server half's `view` action, which answers from `shared/view.ts`, the
+code web draws from too; the command shows as written until the answer comes. Embedded Python and
+JavaScript keep the Bash colours there, and a panel's command is not highlighted.

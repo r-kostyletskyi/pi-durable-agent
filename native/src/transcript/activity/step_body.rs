@@ -81,6 +81,7 @@ pub fn view(s: &State, tool: &ToolStep) -> El {
         .zip(tool.args)
         .and_then(|(view, args)| {
             (view.args)(
+                s,
                 &ToolCx {
                     code_block: &code_block,
                 },

@@ -31,6 +31,7 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no
 pi-durable-agent-agent-profiles = { path = "../extensions/agent-profiles/native" }
 pi-durable-agent-anthropic-subscription = { path = "../extensions/anthropic-subscription/native" }
 pi-durable-agent-auto-session-name = { path = "../extensions/auto-session-name/native" }
+pi-durable-agent-bash-view = { path = "../extensions/bash-view/native" }
 pi-durable-agent-bash-timeout = { path = "../extensions/bash-timeout/native" }
 pi-durable-agent-caveman = { path = "../extensions/caveman/native" }
 pi-durable-agent-mcp = { path = "../extensions/mcp/native" }

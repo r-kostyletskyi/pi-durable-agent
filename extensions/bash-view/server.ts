@@ -1,8 +1,12 @@
-/** The layout is drawn by the browser, so this half only installs the extension and lists it. */
+/**
+ * The layout is worked out in `shared/`: web draws it there, and the `view` action hands the same answer to a client
+ * that cannot run it, the native one.
+ */
 
 import { defineExtension } from "@earendil-works/pi-durable";
 
-import type { Host } from "../../server/sdk.ts";
+import { type Action, ActionError, type Host } from "../../server/sdk.ts";
+import { commandView } from "./shared/view.ts";
 
 export const meta = {
     title: "Bash view",
@@ -13,3 +17,16 @@ export const meta = {
 export default function bashView(host: Host) {
     return defineExtension({ name: host.name });
 }
+
+export const actions: Record<string, Action> = {
+    view: ({ args }) => {
+        const command: unknown =
+            typeof args === "object" && args !== null ? Reflect.get(args, "command") : undefined;
+
+        if (typeof command !== "string") {
+            throw new ActionError("args must be { command: string }");
+        }
+
+        return commandView(command);
+    },
+};

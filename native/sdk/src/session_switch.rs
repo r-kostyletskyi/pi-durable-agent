@@ -180,6 +180,10 @@ mod tests {
         fn now(&self) -> f64 {
             0.0
         }
+        fn pref(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn set_pref(&self, _: &str, _: String) {}
         fn sessions(&self) -> Vec<crate::SessionRow<'_>> {
             Vec::new()
         }

@@ -104,6 +104,7 @@ extensions/<name>/
   details.tsx    what the Extensions dialog shows about it
   server/        server-only code server.ts imports; Node allowed
   web/           browser-only code web.tsx imports: components, use-*.ts hooks
+  shared/        code both halves import; browser-safe, no Node imports
   native/        the native client's half: a Rust crate on native/sdk/, linked at build time
   assets/  fixtures/  LICENSE.*
 ```

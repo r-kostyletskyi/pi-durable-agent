@@ -57,6 +57,14 @@ impl Host for State {
         self.now
     }
 
+    fn pref(&self, key: &str) -> Option<String> {
+        self.prefs.get(key)
+    }
+
+    fn set_pref(&self, key: &str, value: String) {
+        self.prefs.set(key, value);
+    }
+
     fn sessions(&self) -> Vec<SessionRow<'_>> {
         self.rows.iter().map(row_of).collect()
     }
@@ -187,7 +195,7 @@ pub fn session_menu(s: &State) -> impl Iterator<Item = (&'static str, &SessionMe
 }
 
 /// How a folder that is on draws `tool`'s calls; the first folder wins.
-pub fn tool_view(s: &State, tool: &str) -> Option<ToolView> {
+pub fn tool_view(s: &State, tool: &str) -> Option<ToolView<State>> {
     halves_on(s)
         .flat_map(|(_, half)| half.tool_views.iter())
         .find(|view| view.tool == tool)

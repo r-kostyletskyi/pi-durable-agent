@@ -42,6 +42,10 @@ pub trait Host: 'static {
     }
     /// Opens `session`, as a press on its row does.
     fn open_session(&mut self, session: u64);
+    /// A setting kept on this device, as web keeps one in `localStorage`. A half names its keys
+    /// `extension.<folder>.<name>`.
+    fn pref(&self, key: &str) -> Option<String>;
+    fn set_pref(&self, key: &str, value: String);
     /// The wall clock, Unix milliseconds, as of the app's last poll.
     fn now(&self) -> f64;
     /// Every session, unfiltered: the sidebar leaves out those started from another session.
@@ -124,7 +128,7 @@ pub struct Half<S> {
     pub composer: Vec<ComposerItem<S>>,
     pub session_menu: Vec<SessionMenuItem<S>>,
     pub settings: Vec<SettingsSection<S>>,
-    pub tool_views: Vec<ToolView>,
+    pub tool_views: Vec<ToolView<S>>,
     pub tool_icons: Vec<ToolIcon>,
     /// Its page in the Extensions dialog (web's `details.tsx`), also shown while the folder is off.
     pub details: Option<fn(&S, &DetailsCx) -> El>,
@@ -214,12 +218,19 @@ pub struct ToolCx<'a> {
 }
 
 /// How one tool's call is drawn (web's `toolViews`).
-#[derive(Clone, Copy)]
-pub struct ToolView {
+pub struct ToolView<S> {
     pub tool: &'static str,
     /// The call's arguments, drawn in place of their JSON; `None` keeps the JSON.
-    pub args: fn(&ToolCx<'_>, &Value) -> Option<El>,
+    pub args: fn(&S, &ToolCx<'_>, &Value) -> Option<El>,
 }
+
+impl<S> Clone for ToolView<S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for ToolView<S> {}
 
 /// The icon of one tool's mark on the timeline, once its call is done (web's `tools`). A core tool keeps its own.
 #[derive(Clone, Copy)]
