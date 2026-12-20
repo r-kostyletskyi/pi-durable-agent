@@ -19,6 +19,8 @@ mod scenes;
 mod shell;
 mod sse;
 mod step_summary;
+#[cfg(test)]
+mod stub;
 mod theme;
 mod transcript;
 mod turns;
@@ -31,6 +33,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use api::Servers;
+use composer::attachments::Files;
+use composer::notice::Notice;
+use composer::send_modes::{self, SendMode};
+use composer::{Drafts, Walk};
 use conversation::Conversation;
 use diff::DiffLayout;
 use images::Images;
@@ -39,24 +45,38 @@ use protocol::{ClientHistory, ServerEvent, SessionSummary, SessionsEvent};
 use quote::Quotes;
 use rune::machine::Attempt;
 use rune::{App, AppSpec, ColorScheme, Latest, TextEdit, Tx, WakeKey, Waker};
-use rune_kit::ImageZoom;
 use rune_kit::diff::DiffState;
+use rune_kit::{ImageZoom, MenuState};
 use theme::Theme;
 use transcript::selection_quote::Picked;
 use ui::code_block::Copied;
 use ui::lightbox::{self, Lightbox};
 
-/// What the stream threads hand the UI thread, each frame tagged by the stream it came from.
+/// What the threads hand the UI thread: each stream frame tagged by the stream it came from, and the answers
+/// of uploads and withdrawals, which name their session and are applied whichever session is open.
 enum Frame {
     List(Result<SessionsEvent, String>),
     Session(u64, ServerEvent),
+    Uploaded {
+        session: u64,
+        key: u64,
+        result: Result<protocol::UploadedFile, composer::attachments::Failure>,
+    },
+    Withdrawn {
+        session: u64,
+        item: protocol::ClientQueued,
+        edit: bool,
+        answer: Result<String, String>,
+    },
 }
 
-/// What a send that went through carried: the draft it was written as, and the quotes in front of it.
-struct Sent {
+/// What a send that went through carried: the draft it was written as, the quotes in front of it, and the
+/// files it went with (by their keys in the composer).
+pub struct Sent {
     session: u64,
     written: String,
     quotes: Vec<String>,
+    files: Vec<u64>,
 }
 
 enum Status {
@@ -116,10 +136,29 @@ struct State {
     outbox: Sender<Frame>,
     /// Wakes `poll` from another thread; absent in a headless test, which then opens no stream.
     waker: Option<Waker>,
-    /// What is being typed to the open session.
+    /// What is being typed to the open session; the sessions left keep theirs in `drafts`.
     draft: TextEdit,
-    /// The answer to the last send or stop: the text it sent, or none for a stop.
-    sent: Latest<Result<Option<Sent>, String>>,
+    drafts: Drafts,
+    /// How the next message joins a run that is going; it matters only while one is.
+    mode: SendMode,
+    /// Whether the menu of modes is open.
+    modes_menu: MenuState,
+    /// Files waiting to go with each session's next message.
+    files: Files,
+    /// Where ArrowUp has walked in the open session's sent messages.
+    walk: Option<Walk>,
+    /// The queued message opened to read in full, by id: one at a time.
+    queue_open: Option<u64>,
+    /// What the composer says outside the transcript, for a few seconds.
+    notice: Option<Notice>,
+    /// Files are being dragged over the window.
+    dropping: bool,
+    /// The answer to the last send: what it carried.
+    sent: Latest<Result<Sent, String>>,
+    /// The answer to the last Stop, apart from `sent` so neither takes the other's.
+    stopped: Latest<Result<(), String>>,
+    /// What was sent to each session, for ArrowUp: its own file, `history.json`.
+    history: composer::History,
     /// Why the last send or stop failed; cleared by the next send.
     composer_error: Option<String>,
 }
@@ -132,6 +171,7 @@ impl State {
     /// A headless test passes `Prefs::memory()`, so it never reads or writes the real file.
     fn with(prefs: Prefs) -> Self {
         let (outbox, inbox) = channel();
+        let history = composer::History::new(prefs.sibling("history.json"));
         Self {
             theme: Theme::new(prefs.flavour()),
             servers: Servers::from_prefs(&prefs),
@@ -161,7 +201,17 @@ impl State {
             outbox,
             waker: None,
             draft: TextEdit::default(),
+            drafts: Drafts::default(),
+            mode: SendMode::default(),
+            modes_menu: MenuState::default(),
+            files: Files::default(),
+            walk: None,
+            queue_open: None,
+            notice: None,
+            dropping: false,
             sent: Latest::default(),
+            stopped: Latest::default(),
+            history,
             composer_error: None,
         }
     }
@@ -173,6 +223,12 @@ fn open(s: &mut State, id: u64) {
     if s.current == Some(id) {
         return;
     }
+    composer::switch(&mut s.drafts, &mut s.draft, s.current, id);
+    // Mode, menu, walk and opened message belong to the composer of a session, which web mounts anew.
+    s.mode = SendMode::default();
+    s.modes_menu.close();
+    s.walk = None;
+    s.queue_open = None;
     s.current = Some(id);
     s.prefs.set_last_session(id);
     s.conversation = Conversation::default();
@@ -235,6 +291,7 @@ fn unix_ms() -> f64 {
 
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = answers(s, tx);
+    changed |= composer::notice::expire(s, tx);
     // A picture that arrived is held under the bound, and the viewer can size the one it shows.
     s.images.trim();
     changed |= lightbox::sized(s);
@@ -276,11 +333,31 @@ fn land(s: &mut State, tx: &mut Tx, attempt: Attempt, page: Result<ClientHistory
 fn answers(s: &mut State, tx: &mut Tx) -> bool {
     let mut changed = false;
     while let Ok(frame) = s.inbox.try_recv() {
-        match frame {
+        // Each frame says whether it changed what is on screen: an answer about a session that is not open,
+        // or a chip taken out meanwhile, changes nothing.
+        changed |= match frame {
             Frame::Session(session, event) if s.current == Some(session) => {
-                s.conversation.apply(event)
+                s.conversation.apply(event);
+                let busy = s.conversation.live.busy;
+                s.mode = send_modes::settled(s.mode, busy);
+                // The menu belongs to a run: it would pop open again on the next one.
+                if !busy {
+                    s.modes_menu.close();
+                }
+                true
             }
-            Frame::Session(..) => continue,
+            Frame::Session(..) => false,
+            Frame::Uploaded {
+                session,
+                key,
+                result,
+            } => s.files.settle(session, key, result) && s.current == Some(session),
+            Frame::Withdrawn {
+                session,
+                item,
+                edit,
+                answer,
+            } => composer::queued_actions::withdrawn(s, tx, session, &item, edit, &answer),
             Frame::List(Ok(event)) => {
                 s.rows = protocol::with_sessions_event(std::mem::take(&mut s.rows), event);
                 s.status = Status::Ready;
@@ -290,12 +367,15 @@ fn answers(s: &mut State, tx: &mut Tx) -> bool {
                 {
                     open(s, id);
                 }
+                true
             }
             // Rows already shown stay while the stream reconnects; only an empty list says why.
-            Frame::List(Err(error)) if s.rows.is_empty() => s.status = Status::Failed(error),
-            Frame::List(Err(_)) => continue,
-        }
-        changed = true;
+            Frame::List(Err(error)) if s.rows.is_empty() => {
+                s.status = Status::Failed(error);
+                true
+            }
+            Frame::List(Err(_)) => false,
+        };
     }
     changed |= ui::diff::arrived(s);
     if let Some((attempt, page)) = s.older.take() {
@@ -303,17 +383,13 @@ fn answers(s: &mut State, tx: &mut Tx) -> bool {
     }
     if let Some(answer) = s.sent.take() {
         match answer {
-            Ok(Some(sent)) => {
-                // The draft clears unless it was edited while the message was on its way; the quotes that
-                // went out are gone either way, and ones added meanwhile stay.
-                if s.draft.text.trim() == sent.written {
-                    s.draft.clear();
-                }
-                s.quotes.remove(sent.session, &sent.quotes);
-            }
-            Ok(None) => {}
+            Ok(sent) => composer::sent(s, sent),
             Err(error) => s.composer_error = Some(error),
         }
+        changed = true;
+    }
+    if let Some(Err(error)) = s.stopped.take() {
+        s.composer_error = Some(error);
         changed = true;
     }
     changed
@@ -331,6 +407,11 @@ fn main() {
         ("tools", scenes::tools),
         ("split", scenes::split),
         ("quote", scenes::quote),
+        ("modes", scenes::modes),
+        ("queue", scenes::queue),
+        ("attach", scenes::attach),
+        ("drop", scenes::drop),
+        ("notice", scenes::notice),
         ("older", scenes::sample_older),
         ("loading", scenes::sample_loading),
         ("drawer", scenes::sample_drawer),
@@ -338,6 +419,7 @@ fn main() {
     ];
     spec.setup = Some(|s: &mut State, waker| {
         s.sent.set_waker(waker.clone());
+        s.stopped.set_waker(waker.clone());
         s.older.set_waker(waker.clone());
         s.images.set_waker(waker.clone());
         s.waker = Some(waker);

@@ -6,9 +6,9 @@ mod sidebar;
 
 use rune::{Cx, El, Transition, col, el, row};
 
-use crate::State;
 use crate::transcript::selection_quote;
 use crate::ui::lightbox;
+use crate::{State, composer};
 
 /// Web's `lg` breakpoint: from this width on the sidebar stays beside the conversation.
 const WIDE: f32 = 1024.0;
@@ -27,12 +27,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .w_full()
             .h_full()
             .child(sidebar::view(s, lights, sidebar::WIDTH, true))
-            .child(conversation::view(s, false, 0.0))
+            .child(conversation::view(s, cx, false, 0.0))
     } else {
         row()
             .w_full()
             .h_full()
-            .child(conversation::view(s, true, lights))
+            .child(conversation::view(s, cx, true, lights))
     };
     let drawer = (!wide && s.drawer).then(|| {
         el().key("drawer")
@@ -54,8 +54,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pb(bottom)
         .pl(left)
         .fill(t.sunken)
+        // Files dropped anywhere in the window join the open conversation, as web's window-wide drop does.
+        .on_drop_files(|s: &mut State, files, _| composer::dropped(s, files.to_vec()))
+        .on_drop_hover(|s: &mut State, over, _| s.dropping = over)
         .child(frame)
         .children(drawer)
         .children(selection_quote::bar(s, cx))
+        .children(composer::drop_overlay(s))
+        .children(composer::notice::view(s, cx.window_size().0, bottom))
         .children(lightbox::layer(s, cx))
 }

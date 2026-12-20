@@ -9,10 +9,11 @@ publish = false
 # Rune is pre-release: pin one `dev` revision exactly and bump it on purpose. `woff2` decodes the
 # JetBrains Mono files web ships (it adds only `rune-brotli`, from the same checkout).
 rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", features = ["woff2"] }
-# Rune's components, for the transcript: streaming Markdown, `Spinner`, `Skeleton` and the headless `Disclosure`
-# its folds are made of; the same rev as `rune`.
+# Rune's components: streaming Markdown, `Spinner`, `Skeleton` and the headless `Disclosure` the transcript's folds
+# are made of, and `Menu` for the composer's send modes; the same rev as `rune`.
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", default-features = false, features = [
     "markdown",
+    "menu",
     "syntax",
 ] }
 serde = { version = "1.0.230", features = ["derive"] }

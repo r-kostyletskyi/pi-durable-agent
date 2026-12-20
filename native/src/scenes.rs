@@ -1,8 +1,9 @@
 //! Scenes for `--scene`: states of the transcript a capture or a `--script` can reach without a server.
 
-use rune::Color;
+use rune::{Color, TextEdit};
 
 use crate::images::{Size, Source};
+use crate::protocol::ClientAttachment;
 use crate::theme::{Flavour, Theme};
 use crate::ui::diff;
 use crate::{State, Status};
@@ -206,4 +207,119 @@ pub fn quote(s: &mut State) {
     s.quotes.add(1, "read the visual viewport once");
     s.quotes
         .add(1, "do not size it from the window,\nthat is what jumps");
+}
+
+/// A run going, which a message can steer, queue behind or interrupt: the modes menu open on Queue.
+pub fn modes(s: &mut State) {
+    busy_session(s);
+    s.mode = crate::composer::send_modes::SendMode::FollowUp;
+    s.modes_menu.open();
+    s.draft = TextEdit::new("Also rename the field's key");
+}
+
+/// A busy session with two messages waiting, one of them an agent's, one with a quote and a file; and a
+/// field the status line carries.
+pub fn queue(s: &mut State) {
+    busy_session(s);
+    let queued = r###"[
+        {"id":41,"mode":"steer","text":"> read the visual viewport once\n\nAnd keep the **safe area** in mind, whatever the window says about how tall it is: the answer should hold on a phone as well.","files":[{"name":"shot.png","path":"/uploads/shot.png","size":48213,"image":true},{"name":"notes.pdf","path":"/uploads/notes.pdf","size":120400,"image":false}]},
+        {"id":42,"mode":"followUp","text":"Then run the whole suite."},
+        {"id":43,"mode":"followUp","text":"The reviewer found two more places that do the same.","author":{"name":"Reviewer"}}
+    ]"###;
+    let status = r#"[
+        {"source":"context","slot":"composer","text":"61%","label":"ctx","meter":{"fill":0.61},"title":"Context used"},
+        {"source":"budget","slot":"composer","text":"$4.10","meter":{"fill":0.92,"tone":"danger"}},
+        {"source":"model","slot":"composer","text":"claude-sonnet-4-5 · thinking high","label":"model"},
+        {"source":"elsewhere","slot":"start","text":"not here"}
+    ]"#;
+    let live = format!(
+        r#"{{"type":"live","session":1,"live":{{"busy":true,"queued":{queued},"status":{status}}}}}"#
+    );
+    if let Ok(event) = serde_json::from_str(&live) {
+        s.conversation.apply(event);
+    }
+    s.queue_open = Some(42);
+}
+
+/// Files waiting to go: one uploading, a picture and a file that are up, and one that failed.
+pub fn attach(s: &mut State) {
+    use crate::composer::attachments::{Failure, Files, Upload};
+    quote(s);
+    s.quotes = crate::quote::Quotes::default();
+    let t = s.theme;
+    s.images.seed(
+        Source::Upload {
+            path: "/uploads/shot.png".into(),
+        },
+        Size::Thumb,
+        84,
+        84,
+        gradient(84, 84, t.danger, t.spark),
+    );
+    let sent = |name: &str, path: &str, size: f64, image: bool| ClientAttachment {
+        name: name.into(),
+        path: path.into(),
+        size,
+        image,
+    };
+    s.files = Files::default();
+    s.files.add_sent(
+        1,
+        &[
+            sent("shot.png", "/uploads/shot.png", 48213.0, true),
+            sent("notes.pdf", "/uploads/notes.pdf", 120_400.0, false),
+        ],
+    );
+    s.files.add(
+        1,
+        "building-with-a-long-name.log",
+        0,
+        false,
+        Upload::Uploading,
+    );
+    s.files
+        .add(1, "screen.png", 0, true, Upload::Failed(Failure::Failed));
+    s.files.add(
+        1,
+        "recording.mov",
+        0,
+        false,
+        Upload::Failed(Failure::TooLarge),
+    );
+    s.draft = TextEdit::new("Here is what I saw");
+}
+
+/// Files dragged over the window.
+pub fn drop(s: &mut State) {
+    quote(s);
+    s.dropping = true;
+}
+
+/// The conversation of a run going on, with nothing waiting: what the send modes are for.
+fn busy_session(s: &mut State) {
+    sample_list(s);
+    s.epoch = EPOCH;
+    s.now = EPOCH;
+    let hello = format!(
+        r#"{{"type":"hello","session":1,"more":false,"model":"m","live":{{"busy":true,"startedAt":{start},"tools":[{{"callId":"a","name":"bash","status":"running"}}],
+        "blocks":[{{"type":"text","text":"Running the checks now."}}]}},"entries":[
+        {{"id":1,"kind":"user","text":"The composer jumps when the keyboard opens on the phone. Fix it.","at":{start}}},
+        {{"id":2,"kind":"assistant","blocks":[{{"type":"toolCall","id":"a","name":"bash","args":{{"command":"pnpm check"}}}}]}}]}}"#,
+        start = EPOCH - 12_000.0,
+    );
+    if let Ok(event) = serde_json::from_str(&hello) {
+        s.conversation.apply(event);
+    }
+}
+
+/// A queued message the agent had already taken, and the notice that says so.
+pub fn notice(s: &mut State) {
+    use crate::composer::notice::{Tone, say};
+    queue(s);
+    say(
+        s,
+        &mut rune::Tx::default(),
+        Tone::Error,
+        "The agent is already reading that message",
+    );
 }

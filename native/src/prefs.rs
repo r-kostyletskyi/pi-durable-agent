@@ -3,7 +3,8 @@
 //! `%APPDATA%\pi-durable-agent` on Windows. Rune writes it atomically, moves a file it cannot
 //! parse to `prefs.json.bad`, and starts empty, so a bad file is never fatal; a failed save is
 //! dropped, since losing a preference costs less than stopping the app.
-//! `RUNE_PREFS_DIR` moves the folder.
+//! `RUNE_PREFS_DIR` moves the folder. What the composer remembers of messages sent is not here but in
+//! `history.json` beside it (`composer::history`), so a send does not rewrite these.
 
 use crate::diff::DiffLayout;
 use crate::theme::Flavour;
@@ -45,6 +46,16 @@ impl Prefs {
 
     pub fn set_last_session(&mut self, id: u64) {
         let _ = self.0.set("last_session", &id);
+    }
+
+    /// Another store in the same folder, for what grows (`history.json`): rewriting `prefs.json` on every
+    /// send would carry it along. In memory when these prefs are.
+    pub fn sibling(&self, file: &str) -> rune::prefs::Prefs {
+        self.0
+            .path()
+            .map_or_else(rune::prefs::Prefs::memory, |path| {
+                rune::prefs::Prefs::at(path.with_file_name(file))
+            })
     }
 
     /// Replaces the built-in address of the server on this machine.

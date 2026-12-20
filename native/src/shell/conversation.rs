@@ -1,12 +1,12 @@
 //! The conversation's place: its header, its transcript and the composer under it.
 
-use rune::{El, col, row, text};
+use rune::{Cx, El, col, row, text};
 
 use crate::theme::{HEADER, text as type_, text::medium};
 use crate::{State, composer, transcript};
 
 /// `narrow`: the session list is a drawer, opened from this header.
-pub fn view(s: &State, narrow: bool, lights: f32) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
     let t = &s.theme;
     let open = s
         .current
@@ -62,5 +62,5 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         .fill(t.canvas)
         .child(header)
         .child(body)
-        .children(open.map(|_| composer::view(s)))
+        .children(open.map(|session| composer::view(s, cx, session.id)))
 }

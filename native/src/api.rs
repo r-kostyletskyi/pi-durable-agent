@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::prefs::Prefs;
-use crate::protocol::ClientHistory;
+use crate::protocol::{ClientHistory, UploadedFile};
 use crate::sse;
 
 /// The two servers this client can talk to, and the one in use. The same server, as the
@@ -94,6 +94,8 @@ pub fn pick(local: &str, remote: Option<&str>) -> Option<String> {
 }
 
 static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(15))));
+// A file goes up in one request, which the server answers once it has read it all.
+static UPLOADS: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(600))));
 // A server that does not answer in this long is not the one to use.
 static PROBE: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(2))));
 // An event stream stays open for as long as it is watched: only connecting has a deadline.
@@ -114,9 +116,16 @@ fn agent(global: Option<Duration>) -> ureq::Agent {
         .into()
 }
 
-/// Sends a message to a session; `mode` is how it joins a run already going (`SendMode`).
-pub fn send(server: &str, session: u64, text: &str, mode: Option<&str>) -> Result<(), String> {
-    let mut body = serde_json::json!({ "session": session, "text": text, "files": [] });
+/// Sends a message to a session, with the uploaded files at `files`; `mode` is how it joins a run
+/// already going (`SendMode`).
+pub fn send(
+    server: &str,
+    session: u64,
+    text: &str,
+    files: &[String],
+    mode: Option<&str>,
+) -> Result<(), String> {
+    let mut body = serde_json::json!({ "session": session, "text": text, "files": files });
     if let Some(mode) = mode {
         body["mode"] = mode.into();
     }
@@ -157,14 +166,66 @@ pub fn bytes(server: &str, path: &str, max: usize) -> Result<Vec<u8>, String> {
 
 /// `text` as a URL query value: everything but unreserved characters as `%XX`.
 pub fn query_value(text: &str) -> String {
+    escape(text, b"-_.~")
+}
+
+/// `text` as JavaScript's `encodeURIComponent` writes it, which leaves `! ' ( ) *` alone as well: what the
+/// server's `decodeURIComponent` of `x-filename` reads back.
+pub fn uri_component(text: &str) -> String {
+    escape(text, b"-_.~!'()*")
+}
+
+fn escape(text: &str, kept: &[u8]) -> String {
     text.bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || kept.contains(&byte) {
                 char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
             }
-            _ => format!("%{byte:02X}"),
         })
         .collect()
+}
+
+/// Uploads a file as the raw body, as web's `uploadFile` does: the name travels in `x-filename`, URI-encoded,
+/// because a body has no room for it.
+pub fn upload(
+    server: &str,
+    name: &str,
+    body: impl ureq::AsSendBody,
+) -> Result<UploadedFile, String> {
+    let mut response = UPLOADS
+        .post(format!("{server}/api/files"))
+        .header("x-filename", uri_component(name))
+        .send(body)
+        .map_err(|error| error.to_string())?;
+    json_of(&mut response)
+}
+
+/// Reads a JSON answer, which is small, so ureq's default limit is plenty.
+fn json_of<T: DeserializeOwned>(
+    response: &mut ureq::http::Response<ureq::Body>,
+) -> Result<T, String> {
+    let body = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
+/// Takes a waiting message out of `pi.inbox`; the server says where it got to: `aborted`, `already_placed`,
+/// `settled` or `not_found`.
+pub fn withdraw(server: &str, session: u64, id: u64) -> Result<String, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        result: String,
+    }
+    let mut response = AGENT
+        .post(format!("{server}/api/queued/withdraw"))
+        .header("content-type", "application/json")
+        .send(serde_json::json!({ "session": session, "id": id }).to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(json_of::<Answer>(&mut response)?.result)
 }
 
 /// Stops the session's run.
@@ -268,6 +329,32 @@ mod tests {
         url
     }
 
+    #[test]
+    fn a_file_goes_up_as_the_raw_body_with_its_name_uri_encoded_in_a_header() {
+        let (url, requests) = crate::stub::answering(
+            201,
+            r#"{"path":"/data/uploads/1-my shot.png","name":"my shot.png","size":5,"mime":"image/png"}"#,
+        );
+        let saved = upload(&url, "my shot ü/é!'().png", vec![1, 2, 3, 4, 5]).unwrap();
+        let request = crate::stub::next(&requests);
+        assert_eq!(request.line, "POST /api/files HTTP/1.1");
+        // As `encodeURIComponent` writes it: the server's `decodeURIComponent` reads it back.
+        assert_eq!(
+            request.header("x-filename"),
+            Some("my%20shot%20%C3%BC%2F%C3%A9!'().png")
+        );
+        assert_eq!(request.header("content-length"), Some("5"));
+        assert_eq!(request.body, [1, 2, 3, 4, 5]);
+        assert_eq!(
+            (saved.path.as_str(), saved.size),
+            ("/data/uploads/1-my shot.png", 5.0)
+        );
+
+        // A refusal (the server's 413 for a body that is too large) is an error, not a path.
+        let (url, _) = crate::stub::answering(413, r#"{"error":"body is too large"}"#);
+        assert!(upload(&url, "big.bin", vec![0]).is_err());
+    }
+
     // Nothing listens on the discard port, so a connection to it is refused at once.
     const DOWN: &str = "http://127.0.0.1:9";
 
@@ -275,6 +362,16 @@ mod tests {
     fn a_query_value_keeps_unreserved_characters_and_escapes_the_rest_byte_by_byte() {
         assert_eq!(query_value("a b/ü.png"), "a%20b%2F%C3%BC.png");
         assert_eq!(query_value("Az09-_.~"), "Az09-_.~");
+    }
+
+    #[test]
+    fn a_header_name_is_encoded_as_encode_uri_component_is() {
+        // `encodeURIComponent` leaves these eight punctuation marks, a query value escapes the five it adds.
+        assert_eq!(
+            uri_component("a b!'()*~-_.é/?#&=+,;:@$"),
+            "a%20b!'()*~-_.%C3%A9%2F%3F%23%26%3D%2B%2C%3B%3A%40%24"
+        );
+        assert_eq!(query_value("!'()*"), "%21%27%28%29%2A");
     }
 
     #[test]

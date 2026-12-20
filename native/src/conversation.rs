@@ -44,14 +44,27 @@ impl Conversation {
                 self.session = Some(session);
                 paging::step(&mut self.seq, &mut self.older, Event::Hello { same, more });
                 self.merge(entries);
-                self.live = live;
+                // `hello` carries the queue and the status whole, and leaves them out when empty.
+                self.live = ClientLive {
+                    queued: Some(live.queued.unwrap_or_default()),
+                    status: Some(live.status.unwrap_or_default()),
+                    ..live
+                };
             }
             ServerEvent::Entries { entries } => self.merge(entries),
             ServerEvent::Live { live } => {
                 let blocks = live
                     .blocks
                     .map(|incoming| with_blocks(self.live.blocks.as_deref(), incoming));
-                self.live = ClientLive { blocks, ..live };
+                // A queue or status a `live` frame leaves out is unchanged since the last one.
+                let queued = live.queued.or_else(|| self.live.queued.take());
+                let status = live.status.or_else(|| self.live.status.take());
+                self.live = ClientLive {
+                    blocks,
+                    queued,
+                    status,
+                    ..live
+                };
             }
             ServerEvent::Other => {}
         }
@@ -242,6 +255,38 @@ mod tests {
 
         c.apply(event(r#"{"type":"live","session":1,"live":{"busy":false,"usage":{"input":0,"output":0,"cost":0}}}"#));
         assert_eq!(c.live.blocks, None);
+    }
+
+    #[test]
+    fn a_live_frame_without_a_queue_or_status_leaves_them_and_an_empty_list_clears_them() {
+        let queue = r#""queued":[{"id":4,"mode":"followUp","text":"later","files":[{"name":"a.png","path":"/u/a.png","size":3,"image":true}]},{"id":5,"mode":"steer","text":"now","author":{"name":"Scout"}}]"#;
+        let status = r#""status":[{"source":"ctx","slot":"composer","text":"12%","label":"ctx","meter":{"fill":0.12},"title":"Context"}]"#;
+        let mut c = Conversation::default();
+        c.apply(event(&format!(
+            r#"{{"type":"hello","session":1,"more":false,"live":{{"busy":true,{queue},{status}}},"entries":[]}}"#
+        )));
+        assert_eq!(c.live.queued().len(), 2);
+        assert_eq!(c.live.queued()[0].files[0].name, "a.png");
+        assert_eq!(c.live.queued()[1].author.as_ref().unwrap().name, "Scout");
+        assert_eq!(c.live.status()[0].meter.as_ref().unwrap().fill, 0.12);
+
+        c.apply(event(r#"{"type":"live","session":1,"live":{"busy":true}}"#));
+        assert_eq!(c.live.queued().len(), 2, "absent means unchanged");
+        assert_eq!(c.live.status().len(), 1);
+
+        c.apply(event(
+            r#"{"type":"live","session":1,"live":{"busy":true,"queued":[],"status":[]}}"#,
+        ));
+        assert!(c.live.queued().is_empty() && c.live.status().is_empty());
+
+        // `hello` leaves them out when empty: that is empty, not unchanged.
+        c.apply(event(&format!(
+            r#"{{"type":"live","session":1,"live":{{"busy":true,{queue}}}}}"#
+        )));
+        c.apply(event(
+            r#"{"type":"hello","session":1,"more":false,"live":{"busy":false},"entries":[]}"#,
+        ));
+        assert!(c.live.queued().is_empty());
     }
 
     #[test]

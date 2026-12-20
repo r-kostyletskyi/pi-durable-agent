@@ -1,0 +1,342 @@
+//! The composer, as web's: Return sends (on a phone it breaks the line, as web's does with a coarse
+//! pointer) and Shift+Return breaks it. While the agent works a message steers the run, queues behind it or
+//! interrupts it, as the menu beside Send says, and Stop ends it. Files attach from the picker, the
+//! clipboard and a drop. Web's commands, completion and model chip are later steps.
+
+pub mod attachments;
+mod drafts;
+mod history;
+mod meta;
+pub mod notice;
+mod queued;
+pub mod queued_actions;
+mod send_button;
+pub mod send_modes;
+
+use rune::{
+    ClipboardContent, Cx, El, FileDialogOptions, Key, KeyEvent, Tx, auto_grow, col, el, icon, row,
+    text, text_input,
+};
+
+use crate::quote::with_quotes;
+use crate::theme::{CHAT_WIDTH, text as type_, text::medium};
+use crate::ui::attachments as chips;
+use crate::ui::icons::{PAPERCLIP, SQUARE};
+use crate::ui::quote as quote_card;
+use crate::{Sent, State, api};
+use attachments::Source;
+use history::{Arrow, Step};
+use send_button::SQUARE as BUTTON;
+
+pub use drafts::{Drafts, switch};
+pub use history::{History, Walk};
+
+/// The open session's draft: the field's text, or the text a session left behind.
+pub fn draft_of(s: &State, session: u64) -> &str {
+    if s.current == Some(session) {
+        &s.draft.text
+    } else {
+        s.drafts.of(session)
+    }
+}
+
+/// Replaces `session`'s draft, the caret at its end.
+pub fn set_draft(s: &mut State, session: u64, text: &str) {
+    if s.current == Some(session) {
+        s.draft.replace_text(text);
+        s.draft.set_caret(s.draft.text.len());
+    } else {
+        s.drafts.set(session, text);
+    }
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
+    let t = &s.theme;
+    let busy = s.conversation.live.busy;
+    let placeholder = if busy {
+        format!("{}: {}…", s.mode.label(), s.mode.hint())
+    } else {
+        "Ask the agent to change something…".to_owned()
+    };
+    let field = text_input(&s.draft, type_::INTERFACE)
+        .key("draft")
+        .label("Message")
+        .placeholder(&placeholder, t.faint)
+        .color(t.ink)
+        .w_full()
+        // A phone's Return breaks the line, as web's does with a coarse pointer; ⌘Return still sends.
+        .return_inserts_newline(cx.touch_controls())
+        .on_edit(|s: &mut State| &mut s.draft)
+        .on_submit(|s: &mut State, _| send(s))
+        .on_key_preview(arrows)
+        .on_input_paste(paste);
+    let field = auto_grow(field, 1, 8).w_full();
+
+    let files = s.files.of(session);
+    let quotes = s.quotes.of(session);
+    let empty = s.draft.text.trim().is_empty() && files.is_empty() && quotes.is_empty();
+    let uploading = s.files.uploading(session);
+
+    let mut layer = Vec::new();
+    let attach = el()
+        .key("attach")
+        .role("button")
+        .label("Attach a file")
+        .help("Attach a file")
+        .w(BUTTON)
+        .h(BUTTON)
+        .center()
+        .hover_fill(t.raised)
+        .keyboard_focus_only()
+        .press_on_return()
+        .on_press(pick_files)
+        .child(icon(&PAPERCLIP, 16.0).color(t.muted));
+    let stop = busy.then(|| {
+        el().key("stop")
+            .role("button")
+            .label("Stop")
+            .help("Stop")
+            .w(BUTTON)
+            .h(BUTTON)
+            .center()
+            .fill(t.danger.alpha(0.2))
+            .hover_fill(t.danger.alpha(0.3))
+            .keyboard_focus_only()
+            .press_on_return()
+            .on_press(stop)
+            .child(icon(&SQUARE, 12.0).color(t.danger))
+    });
+    let toolbar = row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .child(attach)
+        .child(el().grow(1.0))
+        .children(stop)
+        .child(send_button::view(s, busy, empty || uploading, &mut layer));
+
+    // Words quoted from an answer wait above the field, oldest first, each one to take back.
+    let quotes = (!quotes.is_empty()).then(|| {
+        col().w_full().gap(6.0).children(quotes.iter().map(|words| {
+            let taken = words.clone();
+            quote_card::view(
+                t,
+                &format!("quote-{}", quote_card::id_of(words)),
+                words,
+                Some(Box::new(move |s: &mut State| {
+                    if let Some(session) = s.current {
+                        s.quotes.remove(session, std::slice::from_ref(&taken));
+                    }
+                })),
+            )
+        }))
+    });
+    // Web's field box: a rule around the field and, under it, the buttons.
+    let compose = col()
+        .w_full()
+        .padding(8.0)
+        .gap(6.0)
+        .fill(t.sunken)
+        .border(1.0, t.edge)
+        .focus_within_ring(1.0, -1.0, t.accent)
+        .children(chips::pending(s, session))
+        .children(quotes)
+        .child(field)
+        .child(toolbar);
+
+    let meta = meta::view(s);
+    let error = s
+        .composer_error
+        .as_deref()
+        .map(|error| text(error).wrap().font(type_::META).color(t.danger).pb(6.0));
+    let queued = queued::view(s, session, cx.window_size().0).map(|queue| queue.pb(8.0));
+    col()
+        .key("composer")
+        .w_full()
+        .items_center()
+        .child(
+            col()
+                .w_full()
+                .max_w(CHAT_WIDTH + 32.0)
+                .px(16.0)
+                .pt(8.0)
+                // Web's status line is 24 points under the box; without one the box keeps a margin.
+                .pb(if meta.is_some() { 0.0 } else { 8.0 })
+                .children(error)
+                .children(queued)
+                .child(compose)
+                .children(meta),
+        )
+        .children(layer)
+}
+
+/// Sends the draft, the quotes and the files to the open session; the draft clears once the server took
+/// them, unless it was edited meanwhile.
+pub fn send(s: &mut State) {
+    // One message at a time: a second press while the first is on its way would send it twice.
+    if s.sent.is_busy() {
+        return;
+    }
+    let Some(session) = s.current else { return };
+    // The server needs the paths: a send waits for the files still going up.
+    if s.files.uploading(session) {
+        return;
+    }
+    let written = s.draft.text.trim().to_owned();
+    let quotes = s.quotes.of(session).to_vec();
+    let paths = s.files.paths(session);
+    if written.is_empty() && paths.is_empty() && quotes.is_empty() {
+        return;
+    }
+    let files = s.files.of(session).iter().map(|file| file.key).collect();
+    let body = with_quotes(&quotes, &written);
+    let mode = send_modes::wire(s.mode, s.conversation.live.busy);
+    // Remembered as it is sent, as web does: the one write the composer makes, never one in a frame.
+    s.history.remember(session, &body);
+    s.walk = None;
+    s.composer_error = None;
+    s.sent.request(s.servers.clone(), move |servers| {
+        api::send(&servers.current(), session, &body, &paths, mode).map(|()| Sent {
+            session,
+            written,
+            quotes,
+            files,
+        })
+    });
+}
+
+/// The server took a message: what it carried is no longer waiting in the composer. The draft stays if it
+/// was edited meanwhile, and so do quotes and files added.
+pub fn sent(s: &mut State, sent: Sent) {
+    let session = sent.session;
+    if draft_of(s, session).trim() == sent.written {
+        set_draft(s, session, "");
+    }
+    s.quotes.remove(session, &sent.quotes);
+    s.files.remove(session, &sent.files);
+    if s.current == Some(session) {
+        s.mode = send_modes::after_send(s.mode);
+    }
+}
+
+/// Stop has a request of its own: one pressed while a send is on its way must not take that send's answer.
+fn stop(s: &mut State) {
+    let Some(session) = s.current else { return };
+    s.stopped.request(s.servers.clone(), move |servers| {
+        api::abort(&servers.current(), session)
+    });
+}
+
+/// ArrowUp and ArrowDown at the edges of the field walk through what was sent, as web's `use-history.ts`.
+fn arrows(s: &mut State, event: &KeyEvent, _tx: &mut Tx) -> bool {
+    let arrow = match &event.key {
+        Key::Up => Arrow::Up,
+        Key::Down => Arrow::Down,
+        _ => return false,
+    };
+    let mods = event.mods;
+    let Some(session) = s.current else {
+        return false;
+    };
+    if mods.shift || mods.alt || mods.ctrl || mods.cmd || mods.logo || s.draft.is_composing() {
+        return false;
+    }
+    let caret = s.draft.range();
+    match history::step(
+        s.history.of(session),
+        &mut s.walk,
+        arrow,
+        &s.draft.text,
+        caret,
+    ) {
+        Step::Show(text) => {
+            set_draft(s, session, &text);
+            true
+        }
+        Step::Swallow => true,
+        Step::Pass => false,
+    }
+}
+
+/// Files and pictures on the clipboard attach instead of pasting; text pastes as it does.
+fn paste(s: &mut State, content: &ClipboardContent, _tx: &mut Tx) -> bool {
+    let Some(session) = s.current else {
+        return false;
+    };
+    let sources: Vec<Source> = if !content.files().is_empty() {
+        content.files().iter().cloned().map(Source::Path).collect()
+    } else if let Some(image) = content.image() {
+        vec![Source::Bytes {
+            name: "image.png".to_owned(),
+            data: image.png().to_vec(),
+        }]
+    } else {
+        return false;
+    };
+    attachments::attach(s, session, sources);
+    true
+}
+
+/// The attach button: the platform's own picker.
+fn pick_files(_: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions {
+        title: "Attach files".into(),
+        ..FileDialogOptions::default()
+    };
+    tx.open_files(options, |s: &mut State, picked, _| match picked {
+        Ok(Some(paths)) => dropped(s, paths),
+        Ok(None) => {}
+        Err(error) => s.composer_error = Some(format!("Could not open the file picker: {error}")),
+    });
+}
+
+/// Files picked or dropped: they join the open conversation.
+pub fn dropped(s: &mut State, paths: Vec<std::path::PathBuf>) {
+    if let Some(session) = s.current {
+        attachments::attach(s, session, paths.into_iter().map(Source::Path).collect());
+    }
+}
+
+/// Full-window cue while files are dragged over the window (web's `drop-overlay.tsx`).
+pub fn drop_overlay(s: &State) -> Option<El> {
+    let t = &s.theme;
+    s.dropping.then(|| {
+        el().key("drop-overlay")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(t.canvas.alpha(0.7))
+            .padding(24.0)
+            .center()
+            .child(
+                col()
+                    .w_full()
+                    .max_w(384.0)
+                    .items_center()
+                    .gap(12.0)
+                    .padding(32.0)
+                    .fill(t.panel)
+                    .border(2.0, t.accent)
+                    .child(
+                        el().w(48.0)
+                            .h(48.0)
+                            .center()
+                            .fill(t.raised)
+                            .child(icon(&PAPERCLIP, 20.0).color(t.accent)),
+                    )
+                    .child(
+                        text("Drop to attach")
+                            .font(medium(type_::INTERFACE))
+                            .color(t.ink),
+                    )
+                    .child(
+                        text("The files join this conversation")
+                            .font(type_::META)
+                            .color(t.faint),
+                    ),
+            )
+    })
+}
+
+#[cfg(test)]
+mod tests;

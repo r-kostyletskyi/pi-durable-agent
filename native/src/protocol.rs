@@ -103,6 +103,13 @@ pub struct ClientAttachment {
     pub image: bool,
 }
 
+/// What `POST /api/files` answers: where the server keeps the upload, and how big it is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct UploadedFile {
+    pub path: String,
+    pub size: f64,
+}
+
 /// One committed entry of the transcript (`ClientEntry`): immutable once sent, ordered by `id`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -167,6 +174,57 @@ impl ClientEntry {
     }
 }
 
+/// Who wrote a message that is not the person's (`ClientAuthor`): an agent.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ClientAuthor {
+    pub name: String,
+}
+
+/// When a waiting message is read: after the run's next step, or after its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QueuedMode {
+    Steer,
+    FollowUp,
+}
+
+/// A message waiting in `pi.inbox` until the run reaches the boundary its mode names (`ClientQueued`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ClientQueued {
+    pub id: u64,
+    pub mode: QueuedMode,
+    /// What was typed, not the expansion the agent reads.
+    pub text: String,
+    #[serde(default)]
+    pub files: Vec<ClientAttachment>,
+    #[serde(default)]
+    pub author: Option<ClientAuthor>,
+}
+
+/// A bar between a status field's label and its text: `fill` is 0 to 1, `tone` `warn` or `danger`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct StatusMeter {
+    pub fill: f64,
+    #[serde(default)]
+    pub tone: Option<String>,
+}
+
+/// One field an extension adds to a status place (`ClientStatus`): drawn without knowing who sent it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ClientStatus {
+    /// The folder name of the extension that wrote it: a key, never a name the code branches on.
+    pub source: String,
+    /// `start`, `center`, `end`, `composer` or `title`.
+    pub slot: String,
+    pub text: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub meter: Option<StatusMeter>,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
 /// A call the run is making now (`ClientTool`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +263,23 @@ pub struct ClientLive {
     /// The newest failure since a compaction last succeeded.
     #[serde(default)]
     pub compaction_failed: Option<CompactionFailed>,
+    /// The messages waiting for the run. In a `live` frame absent means unchanged and `[]` means none now;
+    /// `Conversation` resolves that, so what it holds is `Some` once a frame has come.
+    #[serde(default)]
+    pub queued: Option<Vec<ClientQueued>>,
+    /// The fields extensions add to the status places, resolved the same way.
+    #[serde(default)]
+    pub status: Option<Vec<ClientStatus>>,
+}
+
+impl ClientLive {
+    pub fn queued(&self) -> &[ClientQueued] {
+        self.queued.as_deref().unwrap_or_default()
+    }
+
+    pub fn status(&self) -> &[ClientStatus] {
+        self.status.as_deref().unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

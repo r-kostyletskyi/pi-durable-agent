@@ -22,6 +22,11 @@ cargo run -- --snap target/tools.png --scene tools --size 1100x2300   # every ki
 cargo run -- --snap target/split.png --scene split --size 1100x1500   # the same, edits side by side
 echo '{"events":[{"t":0.1,"type":"drag","key":"t1:r0","dx":120,"dur":0.2}]}' > target/quote.json
 cargo run -- --scene quote --script target/quote.json --out target/quote --frames 45 --every 44   # a drag over an answer: the Quote button
+cargo run -- --snap target/modes.png --scene modes     # a run going, the menu of send modes open
+cargo run -- --snap target/queue.png --scene queue     # messages waiting, and the composer's status line
+cargo run -- --snap target/attach.png --scene attach   # files uploading, up, and failed
+cargo run -- --snap target/drop.png --scene drop       # files dragged over the window
+cargo run -- --snap target/notice.png --scene notice   # a toast over the composer
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
@@ -136,12 +141,47 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   only when the reader scrolls and 2 s have passed, never by the layout the failure caused; a reconnect
   starts over. A hello cut inside a turn starts with an answer keyed `t0`, which the page above re-keys
   by its message: the page's landing keeps the next turn's row where it is (`Tx::keep_on_screen`).
-- **The composer is web's at its smallest** (`src/composer.rs`): Return sends, Shift+Return breaks
-  the line, the field grows to 8 lines. While the agent works a message goes with `mode: "steer"`,
-  web's default, and Stop calls `POST /api/abort`. The draft clears once the server took the
-  message, unless it was edited meanwhile; a refused send keeps it and says why. On the phone the
-  composer rides above the keyboard (`cx.keyboard_inset()`). The native client sends no `Origin`,
-  which the server's same-origin gate lets through.
+- **The composer is web's sending side** (`src/composer/`, one file per concern as web's `composer/`):
+  Return sends and Shift+Return breaks the line, except where the last pointer was a finger
+  (`Cx::touch_controls`, web's `(pointer: coarse)`): there Return breaks the line too and ⌘Return sends, the
+  field's `return_inserts_newline`. The field grows to 8 lines, Stop calls `POST /api/abort`, and on the phone the
+  composer rides above the keyboard (`cx.keyboard_inset()`). The native client sends no `Origin`, which the
+  server's same-origin gate lets through.
+  - **Send modes** (`send_modes.rs`): while a run goes, a chevron beside Send opens `rune-kit`'s `Menu` (the
+    `menu` feature of `rune-kit`) with Steer, Queue and Interrupt; the button then carries the mode's name and the
+    field's placeholder says what it does. The mode is in the body only while a run is going. An Interrupt is for
+    the run it was chosen in: it is spent by its message, and Steer returns when no run is going (applied as each
+    frame arrives, where web does it while rendering); Steer and Queue stay chosen, as in web. A session switch
+    starts on Steer, as web's remounted composer does.
+  - **Queue** (`queued.rs`, `queued_actions.rs`): `ClientLive.queued` and `.status` are kept as the protocol
+    says, absent in a `live` frame meaning unchanged (`Conversation::apply`). Each waiting message is a card with
+    its mode's stripe, quote cards, a two-line body that opens on a tap, and its files; ✕ and ✎ call
+    `POST /api/queued/withdraw` on a thread and the answer comes back through the stream channel: `aborted` takes
+    it out, anything else says the agent already has it, a failed call says it could not be taken back, both as a
+    toast. ✎ then puts it back as web does: quotes as quotes, the draft already there kept above it, its mode and
+    files restored, the caret in the field. An agent's message has no ✎.
+  - **Drafts** are per session and in memory, as web's `sdk/composer.ts` keeps them (`drafts.rs`): the field is
+    the open session's, and `open` swaps the text of the session left for the one entered. A draft's
+    undo history does not survive a switch.
+  - **Input history** (`history.rs`): the newest 100 messages sent per session, never the same twice in a row,
+    in the prefs under `composer_history_<session>` and written when a message is sent, as web writes
+    `localStorage`. ArrowUp and ArrowDown walk them from the first and last logical line of a collapsed caret
+    (`on_key_preview`, since the field would take the keys), with web's rules: the draft comes back at the end,
+    typing ends a walk, Up with nothing to show still holds the caret.
+  - **Files** (`attachments.rs`, `ui/attachments.rs`): the attach button is the platform's picker
+    (`Tx::open_files`), a paste of files or of a picture takes them from the clipboard
+    (`on_input_paste`, `ClipboardContent`), and a drop anywhere on the window takes them
+    (`on_drop_files` on the root, with a "Drop to attach" cue from `on_drop_hover`). Each file shows at once as a
+    card and uploads on a thread of its own, `POST /api/files` with the bytes as the body and the name
+    URI-encoded in `x-filename`; the answer comes back through the stream channel and lands in the session that
+    asked, open or not. A card is uploading (a spinner), done (a thumbnail through `images.rs` for a picture, its
+    size otherwise, a press opens the viewer), or failed (the error's border and words); each has a button to
+    take it out. Send waits for uploads, and the paths of the ones that are up go in `files`.
+  - **Status line** (`meta.rs`): the `composer` slot's fields under the box, drawn as data (label, a meter that
+    turns warn or danger, text, the title as help) without knowing which extension sent them.
+  - A send that was refused keeps the draft, the quotes and the files, and says why; one the server took
+    clears what it carried, not what was added meanwhile. Messages are remembered when they are sent (web does
+    the same), not when they are taken.
 - **Two server addresses**, the same server reached from two places. Each is the environment's at
   start (`PI_DURABLE_LOCAL_URL`, `PI_DURABLE_REMOTE_URL`), else the prefs file's (`local_url`,
   `remote_url`), so a stale file never beats a deliberate override, else the one built in (`option_env!` of the
@@ -158,7 +198,8 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   `Library/Application Support` on iOS and `%APPDATA%\pi-durable-agent` on Windows, writes it
   atomically, and starts empty (keeping `prefs.json.bad`) when the file is corrupt. `RUNE_PREFS_DIR`
   moves the folder. The keys are `flavour`, `last_session` (reopened once the first list shows it
-  still exists, as web's `localStorage` `session`), `local_url` and `remote_url`. Tests use
+  still exists, as web's `localStorage` `session`), `composer_history_<session>` (what was sent to it),
+  `local_url` and `remote_url`. Tests use
   `Prefs::memory()`, never the real file.
 - **The theme is Catppuccin, copied by hand** into `src/theme.rs` from `web/src/styles/`: the four
   flavours' palettes, the `--role-*` names mapped to the same palette entries, and the type sizes and
@@ -210,7 +251,9 @@ depends on it:
 - the transcript: an agent's message (`author`), extensions' tool views and icons, the user message's
   hover timestamp, find in an answer, a message's `@path` as a badge with its icon in the flow of the
   words (here it is tinted text);
-- the composer: send modes, the queue, attaching and dropping files, completion, the model picker;
+- the composer: completion (`/` commands and `@` files, so `/new`, `/model` and `/compact` go as plain text), the
+  model picker and chip, the usage figures of web's status line, a file's own picture while it uploads (a picture
+  shows once the server has it), the "Attaching…" card after a drop, and a hit area around Send for a fingertip;
 - the shell and the session list: folders, search, archive, rename, new session;
 - settings;
 - platforms: iPad, a macOS `.app`, a Windows cross-build.
