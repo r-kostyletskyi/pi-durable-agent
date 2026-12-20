@@ -175,7 +175,11 @@ mod tests {
         fn revision(&self) -> u64 {
             0
         }
-        fn notify(&mut self, _: &mut Tx, _: String) {}
+        fn toast(&mut self, _: &mut Tx, _: crate::Tone, _: String) {}
+        fn open_session(&mut self, _: u64) {}
+        fn now(&self) -> f64 {
+            0.0
+        }
         fn sessions(&self) -> Vec<crate::SessionRow<'_>> {
             Vec::new()
         }

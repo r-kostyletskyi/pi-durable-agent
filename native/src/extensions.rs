@@ -11,6 +11,7 @@ use crate::api;
 use crate::composer;
 use crate::composer::notice::{self, Tone};
 use crate::theme::Theme;
+use pi_durable_agent_native_sdk as sdk;
 
 include!(concat!(env!("OUT_DIR"), "/halves.rs"));
 
@@ -39,8 +40,21 @@ impl Host for State {
         self.conversation.live.revision.unwrap_or(0)
     }
 
-    fn notify(&mut self, tx: &mut Tx, text: String) {
-        notice::say(self, tx, Tone::Error, text);
+    fn toast(&mut self, tx: &mut Tx, tone: sdk::Tone, text: String) {
+        let tone = match tone {
+            sdk::Tone::Error => Tone::Error,
+            sdk::Tone::Warn => Tone::Warn,
+            sdk::Tone::Success => Tone::Success,
+        };
+        notice::say(self, tx, tone, text);
+    }
+
+    fn open_session(&mut self, session: u64) {
+        crate::stream::open(self, session);
+    }
+
+    fn now(&self) -> f64 {
+        self.now
     }
 
     fn sessions(&self) -> Vec<SessionRow<'_>> {

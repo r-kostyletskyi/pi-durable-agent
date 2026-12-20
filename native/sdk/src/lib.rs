@@ -34,8 +34,16 @@ pub trait Host: 'static {
     fn model(&self) -> Option<&str>;
     /// Moves when an extension says the open session changed in a way its entries do not show.
     fn revision(&self) -> u64;
-    /// Says a failure where the app says its own (web's `toast.error`).
-    fn notify(&mut self, tx: &mut Tx, text: String);
+    /// Says `text` where the app says its own notices (web's `toast`).
+    fn toast(&mut self, tx: &mut Tx, tone: Tone, text: String);
+    /// Says a failure (web's `toast.error`).
+    fn notify(&mut self, tx: &mut Tx, text: String) {
+        self.toast(tx, Tone::Error, text);
+    }
+    /// Opens `session`, as a press on its row does.
+    fn open_session(&mut self, session: u64);
+    /// The wall clock, Unix milliseconds, as of the app's last poll.
+    fn now(&self) -> f64;
     /// Every session, unfiltered: the sidebar leaves out those started from another session.
     fn sessions(&self) -> Vec<SessionRow<'_>>;
     /// The folder whose details page is on screen.
@@ -51,6 +59,14 @@ pub trait Host: 'static {
     fn actions(&self) -> Actions;
     /// Wakes the app's `poll` from another thread; `None` in a test.
     fn waker(&self) -> Option<Waker>;
+}
+
+/// A toast's kind (web's `toast.error`, `toast.warning`, `toast.success`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Error,
+    Warn,
+    Success,
 }
 
 /// The halves' state: each half keeps its own type here, so two halves cannot reach each other's.

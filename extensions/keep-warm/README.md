@@ -56,3 +56,8 @@ ping: `{ "off": true, "stop": { "3": 1793… }, "last": { "3": { … } } }`.
 A paused session reads as busy, so keep-warm starts no pings for it.
 
 Ported from Ultimate's `extensions/keep-warm` (MIT, see `LICENSE.ultimate`).
+
+## Native client
+
+`native/` draws the warm chip in the status bar, read every minute, and its popover with the switch, where
+the cache stands and the conversations a ping is coming for, as `web.tsx` does.

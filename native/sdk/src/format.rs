@@ -124,6 +124,12 @@ pub fn moment(at: f64) -> String {
     )
 }
 
+/// "21:43": the local time of Unix milliseconds `at` on a 24-hour dial, as the app writes it.
+pub fn clock(at: f64) -> String {
+    let local = LocalTime::at(at as i64);
+    format!("{:02}:{:02}", local.hour, local.minute)
+}
+
 /// "Jun 15": the month and day of a local time.
 fn short_date(local: &LocalTime) -> String {
     const MONTHS: [&str; 12] = [
