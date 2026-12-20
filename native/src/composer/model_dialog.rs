@@ -15,7 +15,7 @@ use crate::protocol::ModelChoice;
 use crate::theme::{Theme, text as type_};
 use crate::ui::dialog::{self, Spec};
 use crate::ui::icons::{CHECK, MINUS, PLUS, SEARCH};
-use crate::ui::text_button::{plain, primary};
+use crate::ui::text_button::{answer, plain, primary};
 
 /// A 36 rem card (`sm:max-w-xl`), held to 88% of the window's height by `ui/dialog.rs`.
 const WIDTH: f32 = 576.0;
@@ -63,18 +63,20 @@ pub fn view(s: &State, cx: &Cx<State>, layer: &mut Vec<El>) {
             is_default,
         ));
 
-    let ok = primary(t, "OK").disabled(!appliable).on_press({
-        let (picked, thinking) = (picked.clone(), thinking.clone());
-        move |s: &mut State| {
-            if let Some(picked) = &picked {
-                model_menu::apply(s, picked, &thinking);
+    let ok = answer(primary(t, "OK"), "OK", true)
+        .disabled(!appliable)
+        .on_press({
+            let (picked, thinking) = (picked.clone(), thinking.clone());
+            move |s: &mut State| {
+                if let Some(picked) = &picked {
+                    model_menu::apply(s, picked, &thinking);
+                }
             }
-        }
-    });
+        });
     let footer = row()
         .gap(8.0)
         .child(
-            plain("Cancel", ButtonVariant::GhostMuted)
+            answer(plain("Cancel", ButtonVariant::GhostMuted), "Cancel", false)
                 .on_press(|s: &mut State| model_menu::close(s))
                 .build(t.kit())
                 .key("model-cancel"),
@@ -303,6 +305,7 @@ fn thinking_section(
     };
     let make_default = plain(label, ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
+        .label_with(move |_, ink| text(label).font(type_::META).color(ink))
         .help("New sessions start with this model and thinking level")
         .disabled(is_default || picked.is_none())
         .on_press({

@@ -133,7 +133,7 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   - **Settings** (`settings.rs`, `settings/`, web's `settings/`): a sheet from the right edge, 360 points on a wide
     window and the whole window below `sm`, over everything, the status bar too; Escape or a press outside closes it.
     Its sections are web's order: **Session** (the open session's model, as `provider/id` like web's, and its folder), **Extensions**
-    (a `rune-kit` `Switch` in its default look for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
+    (web's switch for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
     **Server**; the footer holds the Extensions and Appearance buttons and Restart. A switch moves at once, asks
     `PUT /api/extensions/:name` with `{enabled}`, takes the folder the server answers with and reads the list again;
     a refusal puts it back and says the server's words on the folder's row in the dialog, or as a toast when the dialog
@@ -142,10 +142,9 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
     `fuzzy_match` with the title's weight of web, each row's title, description, installed or not, and its failure); web's
     `details.tsx` pages are React and have no counterpart: a row shows the data the server sends and nothing more, and
     extensions' own settings sections, which are browser components too, leave nothing here. `appearance.rs` is web's
-    Appearance dialog: the four flavours as a `rune-kit` `RadioGroup` (its dot and roving arrow keys, each item's content a
-    small preview drawn in the flavour's own colours, so the cards of web are a list here; the keyboard starts on the
-    flavour in force, which `appearance::open` asks for with `Tx::focus`), and `SegmentedControl`s in the kit's look for the
-    width (comfortable 736 pt, wide 1152, full) and the diff layout; each applies at once and is kept in the prefs (`flavour`, `width`,
+    Appearance dialog: the four flavours as cards each drawn in its own colours (a radio group of buttons with roving focus, kept by hand:
+    the user prefers the cards to the kit's `RadioGroup` rows; the keyboard starts on the card in force), and
+    `SegmentedControl`s in the kit's look for the width (comfortable 736 pt, wide 1152, full) and the diff layout; each applies at once and is kept in the prefs (`flavour`, `width`,
     `diff_layout`). A flavour is the theme every view reads (`Theme::new`, and `Theme::kit` is one per flavour), the
     window's chrome (`Tx::set_color_scheme`), and the memo versions of the session list and of Markdown carry the
     flavour, which `RUNE_VERIFY_MEMO` checks on a switch in `settings/tests.rs`. A width reaches the transcript's
@@ -222,7 +221,8 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   - **Buttons are focusable**, as web's are: `focusable(true)` with `keyboard_focus_only()` (a press does not
     take the caret from the message). Icon-only buttons are `rune-kit`'s `IconButton` (`ui/icon_button.rs`: ghost, muted, a
     toggle is `pressed`), text buttons its `Button` (`ui/text_button.rs`: `plain`, and `primary` in the accent); both are
-    pressed by Return and take focus from the keyboard only. Rows set the same properties by hand.
+    pressed by Return and take focus from the keyboard only. Rows set the same properties by hand. A dialog's answers are `ui/text_button.rs`'s `answer`: web's `Button` size, 15-point
+    words, medium when filled; `destructive` is web's `bg-danger text-canvas`.
 - **Both lists are event streams on `api::follow`**: `/api/sessions/events` for as long as the app
   runs, `/api/events?session=<id>` for the open session. Each runs on a thread of its own: it reads
   the SSE with `src/sse.rs`, sends each frame through one channel and wakes `poll` with Rune's
@@ -420,12 +420,13 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   `rune-kit` that take a `Kit` get one per flavour from `Theme::kit`: derived from the canvas, ink and accent,
   then made square (the app's own surfaces are), with the panel role as the dialog's fill, the `sunken/70` scrim,
   the soft edge as the hairline of `SplitView`, `Menu` separators and scroll bars, the segmented groove and raised
-  segment in `sunken` and `raised`, the kit's danger tones (Stop, "Yes, delete", invalid fields) from the `danger` role
-  (the kit derives them from a neutral red otherwise), and an unchosen radio's ring (1 pt, the `faint` role; the kit's
-  0.5 pt border is under 3:1). **Nothing else is set**: sizes, type, padding and row heights of `Dialog`, `Menu`,
-  `PopupList`, `Button`, `IconButton`, `Switch`, `RadioGroup`, `SegmentedControl`, `TextInput` and the toasts are the
-  kit's own, which is not web's pixels (web is no longer the reference for them); the colours of a menu and a popover are the kit's derived ones, from the same canvas, ink and
-  accent. A row of thinking levels that cannot all be read in a phone's width scrolls (`as_tabs().fit()`). The keyboard focus ring is the accent
+  segment in `sunken` and `raised`, the kit's danger tones (Stop, invalid fields) from the `danger` role
+  (the kit derives them from a neutral red otherwise), its text and icon tones from `ink`, `muted` and `faint`, a row
+  under the pointer in half `raised`, pressed or chosen in `raised`, every menu, popover and popup list in the `panel` role with an `edge_soft`
+  border and the accent for a chosen item's mark (web's `bg-panel border-edge-soft`, `data-[highlighted]:bg-raised`), the dialog title in
+  `text-interface` medium. **Nothing else is set**: sizes, type, padding and row heights of `Dialog`, `Menu`,
+  `PopupList`, `Button`, `IconButton`, `SegmentedControl`, `TextInput` and the toasts are the
+  kit's own, which is not web's pixels (web is no longer the reference for them). A row of thinking levels that cannot all be read in a phone's width scrolls (`as_tabs().fit()`). The keyboard focus ring is the accent
   (`PaletteFocus::Accent`), where Rune's default is the system's blue. Toasts stay rounded: `rune-kit` hard-codes the
   radius of its toast surface.
 - **A failure to reach the server is said as web says it**, not as the system does: `api::plain` turns what ureq says
@@ -521,7 +522,7 @@ Web is no longer the pixel reference: where `rune-kit` has a component, its defa
 and the colours are the Catppuccin roles. What follows is what a component does not allow, or what is hand-built on
 purpose:
 
-- **Kept by hand, on purpose**: the settings sheet and the session list's sheet (`modal` over a panel, with
+- **Kept by hand, on purpose**: the extension switch (`ui/switch.rs`, web's square 36 by 20 with a 16-point thumb on `rune-kit`'s headless `Switch`; the user prefers it to the kit's capsule), the Appearance flavour cards (see Settings), the settings sheet and the session list's sheet (`modal` over a panel, with
   `edge_swipe.rs`; `rune-kit`'s `Drawer` has its own state and swipe, which would replace tested behaviour), the model
   list and the folder picker's two lists (rows with a double press, a scope button and their own arrow keys from the
   search field; `PopupList` is a popup that takes the keys itself), the code block's copy button (`CopyButton` wants one
@@ -538,8 +539,6 @@ purpose:
 - **A diff** has a gutter for each side, old and new, where web's has one number (`DiffView` has no single-gutter option).
 - **A menu item** is the kit's: its size, padding and font are its own, and the send modes mark the chosen one with the
   kit's dot (`radio`, which a screen reader hears as a radio item, as web's `DropdownMenuRadioItem`), where web draws a check.
-- **The Appearance dialog** lists the flavours as radio rows with a preview each, where web has a grid of cards; the kit's
-  `RadioGroup` lays its items in one row or one column.
 
 ## Not built yet
 

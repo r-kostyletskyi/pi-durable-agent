@@ -16,7 +16,7 @@ use crate::theme::{Theme, text as type_};
 use crate::ui::dialog::{self, Spec};
 use crate::ui::icon_button;
 use crate::ui::icons::{ARROW_UP, FOLDER, HOUSE, LAPTOP, STAR};
-use crate::ui::text_button::{plain, primary};
+use crate::ui::text_button::{answer, plain, primary};
 
 /// Web's `sm:max-w-3xl` and `sm:h-[min(44rem,88dvh)]`.
 const WIDTH: f32 = 768.0;
@@ -356,7 +356,7 @@ fn scroll(key: &str, content: El) -> El {
 
 fn footer(t: &Theme, browse: &Browse) -> El {
     let here = browse.here();
-    let open = primary(t, "Open")
+    let open = answer(primary(t, "Open"), "Open", true)
         .on_press(move |s: &mut State| open_in(s, &here))
         .build(t.kit())
         .key("pick/open");
@@ -376,7 +376,7 @@ fn footer(t: &Theme, browse: &Browse) -> El {
         )
         .child(el().grow(1.0))
         .child(
-            plain("Cancel", ButtonVariant::Neutral)
+            answer(plain("Cancel", ButtonVariant::Neutral), "Cancel", false)
                 .on_press(|s: &mut State| close(s))
                 .build(t.kit())
                 .key("pick/cancel"),

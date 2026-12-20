@@ -6,11 +6,11 @@ use rune_kit::{ButtonVariant, Dialog, Placement, Popover, TextInput};
 
 use super::actions::{self, MAX_NAME};
 use crate::State;
-use crate::theme::text as type_;
-use crate::ui::text_button::{plain, primary};
+use crate::theme::{text as type_, text::medium};
+use crate::ui::text_button::{answer, destructive, plain, primary};
 
-/// Web's `sm:max-w-sm`.
-const WIDTH: f32 = 384.0;
+/// Web's `max-w-md`.
+const WIDTH: f32 = 448.0;
 
 pub fn view(s: &State, layer: &mut Vec<El>) {
     rename(s, layer);
@@ -99,28 +99,46 @@ fn delete(s: &State, layer: &mut Vec<El>) {
     };
     let t = &s.theme;
     let pending = s.sessions.pending;
-    let yes = plain(
-        if pending {
-            "Deleting…"
-        } else {
-            "Yes, delete"
-        },
-        ButtonVariant::Danger,
-    )
-    .disabled(pending)
-    .on_press(|s: &mut State| actions::confirm_delete(s))
-    .build(t.kit())
-    .key("delete-yes");
-    let no = plain("No", ButtonVariant::GhostMuted)
+    let sure = if pending {
+        "Deleting…"
+    } else {
+        "Yes, delete"
+    };
+    let yes = answer(destructive(t, sure), sure, true)
+        .disabled(pending)
+        .on_press(|s: &mut State| actions::confirm_delete(s))
+        .build(t.kit())
+        .key("delete-yes");
+    let no = answer(plain("No", ButtonVariant::GhostMuted), "No", false)
         .disabled(pending)
         .on_press(|s: &mut State| close_delete(s))
         .build(t.kit())
         .key("delete-no");
+    // Web's `AlertDialogHeader`: the title in `text-interface` medium over a `text-meta` description, no close button.
+    let header = col()
+        .w_full()
+        .gap(2.0)
+        .px(12.0)
+        .py(10.0)
+        .child(
+            text(format!("Delete “{}”?", asked.title))
+                .font(medium(type_::INTERFACE))
+                .color(t.ink)
+                .wrap(),
+        )
+        .child(
+            text("It disappears for good.")
+                .font(type_::META)
+                .color(t.muted),
+        );
     Dialog::alert("delete-dialog", format!("Delete “{}”?", asked.title))
         .open(true)
+        .header(false)
+        // The header is drawn below, so the kit's own would say it twice; the dialog still carries it for assistive technology.
+        .description("It disappears for good.")
         .width(WIDTH)
         .fit()
-        .description("It disappears for good.")
+        .child(header)
         .footer(row().gap(8.0).child(no).child(yes))
         .on_close(|s: &mut State| close_delete(s))
         .build(t.kit(), layer);

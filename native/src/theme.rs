@@ -8,7 +8,10 @@ use std::sync::OnceLock;
 
 use rune::tok::TextStyle;
 use rune::{Color, ColorScheme, El, Shadow};
-use rune_kit::{DialogMetrics, Kit, PaletteFocus, PaletteSeed, RadioLook, Radius, SegmentedLook};
+use rune_kit::{
+    DialogMetrics, Kit, MenuMetrics, PaletteFocus, PaletteSeed, PopoverMetrics, PopupBackdrop,
+    Radius, SegmentedLook,
+};
 
 // The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
 #[allow(dead_code)]
@@ -274,8 +277,8 @@ impl Theme {
     /// Rune's kit, for the components that take one (`Dialog`, `Menu`, `Button`, `SegmentedControl`, `Switch`, ...),
     /// one per flavour. Its palette is derived from this theme's canvas, ink and accent, so what a component draws
     /// that a view did not colour itself still belongs to the theme; sizes, type and spacing are the kit's own. Only
-    /// colours are set from the roles: the scrim, the soft edge, the danger tones, the dialog's panel, the segmented groove
-    /// and an unchosen radio's ring.
+    /// colours are set from the roles: the scrim, the soft edge, the danger tones, text and icon tones, hover and chosen
+    /// rows, the surface and edge of menus, popovers and popup lists, the dialog's panel and title and the segmented groove.
     /// Where a view can name a role it does.
     pub fn kit(&self) -> &'static Kit {
         static KITS: [OnceLock<Kit>; 4] = [const { OnceLock::new() }; 4];
@@ -300,13 +303,36 @@ impl Theme {
             kit.c.danger.icon = self.danger;
             kit.c.danger.bg = self.danger.alpha(0.2);
             kit.c.danger.border = self.danger.alpha(0.5);
-            // An unchosen radio's ring at 0.5 pt in the kit's border is under 3:1 on the panel.
-            kit.metrics.radio_look = Some(RadioLook {
+            // Text and icons of every kit component in the roles: ink, then muted for icons, faint for descriptions.
+            kit.c.text_base = self.ink;
+            kit.c.text_strong = self.ink;
+            kit.c.text_muted = self.muted;
+            kit.c.text_weak = self.faint;
+            kit.c.text_faint = self.faint;
+            kit.c.icon_base = self.muted;
+            kit.c.icon_muted = self.muted;
+            kit.c.icon_faint = self.faint;
+            // Under the pointer is half `raised`, as a sidebar row; pressed or chosen is `raised`. A menu's highlighted
+            // row is `raised` through `selected_fill` below (web's `data-[highlighted]:bg-raised`).
+            kit.c.hover = self.raised.alpha(0.5);
+            kit.c.pressed = self.raised;
+            // Menus, popovers and popup lists: the panel role with a soft edge (web's `bg-panel border-edge-soft`),
+            // a chosen row `raised` and its mark in the accent.
+            kit.metrics.popup_backdrop = Some(PopupBackdrop::tinted(0.0, self.panel));
+            kit.metrics.popover = Some(PopoverMetrics {
+                border_color: Some(self.edge_soft),
+                ..PopoverMetrics::kit(&kit)
+            });
+            kit.metrics.menu = Some(MenuMetrics {
                 border_width: 1.0,
-                unchecked_border: Some(self.faint),
-                ..RadioLook::kit(&kit)
+                border_color: Some(self.edge_soft),
+                selected_fill: Some(self.raised),
+                check_color: Some(self.accent),
+                ..MenuMetrics::kit(&kit)
             });
             kit.metrics.dialog = Some(DialogMetrics {
+                // Web's `DialogTitle`: `text-interface font-medium`.
+                title: Some(text::medium(text::INTERFACE)),
                 fill: Some(self.panel),
                 ..DialogMetrics::kit(&kit)
             });
