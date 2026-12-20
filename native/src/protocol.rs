@@ -76,6 +76,24 @@ pub enum ClientBlock {
     },
 }
 
+/// What one model response cost and how long it took (`ClientAnswerStats`); the tokens are counts
+/// and the times Unix milliseconds, all numbers as JavaScript has them.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientAnswerStats {
+    pub model: String,
+    #[serde(default)]
+    pub thinking_level: Option<String>,
+    /// Prompt tokens, cache reads and writes included: the context the response was sent with.
+    pub input: f64,
+    pub cached: f64,
+    pub output: f64,
+    pub cost: f64,
+    pub started_at: f64,
+    #[serde(default)]
+    pub duration_ms: Option<f64>,
+}
+
 /// One committed entry of the transcript (`ClientEntry`): immutable once sent, ordered by `id`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -83,22 +101,39 @@ pub enum ClientEntry {
     User {
         id: u64,
         text: String,
+        #[serde(default)]
+        at: Option<f64>,
     },
     Assistant {
         id: u64,
         blocks: Vec<ClientBlock>,
         #[serde(default)]
         error: Option<String>,
+        #[serde(default)]
+        stats: Option<ClientAnswerStats>,
     },
     #[serde(rename_all = "camelCase")]
     ToolResult {
         id: u64,
+        call_id: String,
         name: String,
         text: String,
         is_error: bool,
+        /// The server cut the output, so its lines cannot be counted.
+        #[serde(default)]
+        truncated: bool,
+        /// The pictures the call returned: only how many is shown.
+        #[serde(default)]
+        images: Vec<serde::de::IgnoredAny>,
+        #[serde(default)]
+        at: Option<f64>,
+        #[serde(default)]
+        duration_ms: Option<f64>,
     },
     Compaction {
         id: u64,
+        #[serde(default)]
+        summary: Option<String>,
     },
     Other {
         id: u64,
@@ -111,19 +146,63 @@ impl ClientEntry {
             Self::User { id, .. }
             | Self::Assistant { id, .. }
             | Self::ToolResult { id, .. }
-            | Self::Compaction { id }
+            | Self::Compaction { id, .. }
             | Self::Other { id } => *id,
         }
     }
 }
 
+/// A call the run is making now (`ClientTool`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientTool {
+    pub call_id: String,
+    pub status: ToolStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolStatus {
+    Pending,
+    Running,
+    Done,
+}
+
 /// What is happening now (`ClientLive`), the parts this client shows.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ClientLive {
     pub busy: bool,
     /// The answer being streamed, before it is committed as an entry.
     #[serde(default)]
     pub blocks: Option<Vec<ClientBlock>>,
+    /// Unix milliseconds when the streamed answer's request started.
+    #[serde(default)]
+    pub started_at: Option<f64>,
+    #[serde(default)]
+    pub tools: Vec<ClientTool>,
+    /// A compaction is running now.
+    #[serde(default)]
+    pub compacting: bool,
+    /// That compaction's last attempt failed and it waits before trying again.
+    #[serde(default)]
+    pub compaction_retrying: bool,
+    /// The newest failure since a compaction last succeeded.
+    #[serde(default)]
+    pub compaction_failed: Option<CompactionFailed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct CompactionFailed {
+    pub error: String,
+}
+
+/// Older entries, as `GET /api/history` answers them (`ClientHistory`): oldest of the page first.
+#[derive(Debug, Deserialize)]
+pub struct ClientHistory {
+    pub entries: Vec<ClientEntry>,
+    /// Older entries exist: ask again with this page's first id as `before`.
+    pub more: bool,
 }
 
 /// One frame of `GET /api/events` (`ServerEvent`).
@@ -134,6 +213,8 @@ pub enum ServerEvent {
         session: u64,
         entries: Vec<ClientEntry>,
         live: ClientLive,
+        /// The log holds entries older than these.
+        more: bool,
     },
     Entries {
         entries: Vec<ClientEntry>,

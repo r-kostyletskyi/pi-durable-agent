@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::prefs::Prefs;
+use crate::protocol::ClientHistory;
 use crate::sse;
 
 /// The two servers this client can talk to, and the one in use. The same server, as the
@@ -120,6 +121,24 @@ pub fn send(server: &str, session: u64, text: &str, mode: Option<&str>) -> Resul
         body["mode"] = mode.into();
     }
     post(server, "/api/messages", &body)
+}
+
+/// The page of entries older than `before` (`GET /api/history`), oldest first.
+pub fn history(server: &str, session: u64, before: u64) -> Result<ClientHistory, String> {
+    let mut response = AGENT
+        .get(format!(
+            "{server}/api/history?session={session}&before={before}"
+        ))
+        .call()
+        .map_err(|error| error.to_string())?;
+    // A page carries whole entries, tool output included: more than ureq's default 10 MB is not a page.
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(64 << 20)
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
 }
 
 /// Stops the session's run.

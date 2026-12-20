@@ -16,6 +16,8 @@ PI_DURABLE_REMOTE_URL=https://… cargo run   # also a second server, used when 
 cargo run -- --snap target/window.png --scene sample   # headless PNG of sample rows
 cargo run -- --snap target/phone.png --scene drawer --size 390x844   # the phone's drawer
 cargo run -- --snap target/latte.png --scene latte     # the light flavour
+cargo run -- --snap target/older.png --scene older     # the room above a transcript with older entries
+cargo run -- --snap target/loading.png --scene loading # a session whose stream has not answered yet
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
@@ -77,10 +79,31 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
 - **`src/conversation.rs` is web's `conversation-state.ts` in Rust**, tested on the same cases:
   entries upsert by id, a reconnect's `hello` keeps older entries, and a `live` block's `from` is a
   UTF-16 offset, since the server counts in JavaScript string units.
-- **Markdown is `rune-kit`'s** (`markdown` and `syntax` features, same rev as `rune`): it parses
-  only the growing tail of a streamed answer, and each committed entry is a `memo` built once.
-  Tool calls are one line (name and the command, path, URL or query); successful results are not
-  drawn, failed ones are one line.
+- **The transcript is web's core transcript, minus what a tool step opens into.** `src/turns.rs` is
+  `turns.ts` (a turn per message or compaction; activity groups that run on across answers until words
+  end them; step status `pending | running | done | error | stopped`), `src/step_summary.rs` is
+  `step-summary.ts` ("Thought, read 2 files and ran 3 commands", "48 passed · 1 failed"), `src/format.rs`
+  is `format.ts`, each tested on web's cases; `src/transcript/` mirrors web's `transcript/` folders, one
+  view per file. A turn is built from its own slice of the entries (`turns::spans` says where each
+  lives), so the turns are the rows of a `virtual_rows` list: only those on screen are built, and Rune's
+  own anchoring keeps the reader's row still when an older page lands above it, which web does by hand
+  from `useLayoutEffect`. `ScrollSpec::stick_bottom` is the follow: pinned while the reader is at the
+  bottom, let go when they scroll up, pinned again on return (`transcript/tests.rs` drives the wheel and
+  checks all three; `Runtime::settle_all` fast-forwards the pin, so those tests only run frames). Folds
+  (groups, thoughts, the compaction summary) are Rune's headless `Disclosure`, open by key in
+  `State::opened`; opening one keeps its header where it is (`Tx::keep_on_screen`), which is what web's
+  letting go of the bottom is for. Markdown is `rune-kit`'s (`markdown` and `syntax` features, same rev as
+  `rune`): a finished reply is a `memo`, one still arriving parses only its growing tail. The clocks of a
+  run that goes on tick from `poll` once a second while the session is busy, as the wall time the
+  window started at plus `Tx::clock`, so a headless capture is the same on every run.
+- **Older entries are one state machine** (`src/paging.rs`, `rune::machine`): `Idle`, `Loading(attempt)`,
+  `Failed`, `Exhausted`. The transcript asks when it stands within two screens of its top, from
+  `on_scroll_offset_state`, which also fires when a page or a resize changes the range, so a page that is
+  too short to scroll still asks for the next. `GET /api/history?session=&before=` runs on `rune::Latest`;
+  an answer to an attempt the state no longer holds changes nothing, and a failed page is asked again
+  only when the reader scrolls and 2 s have passed, never by the layout the failure caused; a reconnect
+  starts over. A hello cut inside a turn starts with an answer keyed `t0`, which the page above re-keys
+  by its message: the page's landing keeps the next turn's row where it is (`Tx::keep_on_screen`).
 - **The composer is web's at its smallest** (`src/composer.rs`): Return sends, Shift+Return breaks
   the line, the field grows to 8 lines. While the agent works a message goes with `mode: "steer"`,
   web's default, and Stop calls `POST /api/abort`. The draft clears once the server took the
@@ -152,7 +175,9 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 Each of these is a step toward the web client's screen, and each proves one thing before the next
 depends on it:
 
-- the transcript: turns, the tool timeline, paging older entries (`GET /api/history`);
+- the transcript's tool steps: opening one into its arguments, output, diff and images, the pictures a
+  group returned, copy and quote, an agent's message, `/skill:` and `@file` badges in a message, the
+  hover timestamp;
 - the composer: send modes, the queue, attachments, completion, the model picker;
 - the shell and the session list: folders, search, archive, rename, new session;
 - settings;

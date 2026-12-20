@@ -4,8 +4,11 @@
 //!
 //! A plain copy: when web's theme changes, change this file by hand.
 
+use std::sync::OnceLock;
+
 use rune::Color;
 use rune::tok::TextStyle;
+use rune_kit::Kit;
 
 // The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
 #[allow(dead_code)]
@@ -259,6 +262,14 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// Rune's kit, for the components that take one (`Spinner`, `Skeleton`). A view gives each of them
+    /// its colours from the roles; the kit's own are never drawn, so a dark and a light one will do.
+    pub fn kit(&self) -> &'static Kit {
+        static KITS: [OnceLock<Kit>; 2] = [const { OnceLock::new() }; 2];
+        let dark = self.flavour.dark();
+        KITS[usize::from(dark)].get_or_init(|| Kit::neutral(dark))
+    }
+
     pub fn new(flavour: Flavour) -> Self {
         let p = flavour.palette();
         let c = Color::srgb;
@@ -339,6 +350,14 @@ pub mod text {
     #[allow(dead_code)]
     pub const LEADING_DIFF: f32 = 20.0;
 
+    /// Web's `tabular-nums`: the digits all as wide as each other, so a ticking clock does not shake.
+    pub const fn tabular(style: TextStyle) -> TextStyle {
+        TextStyle {
+            features: "'tnum' 1",
+            ..style
+        }
+    }
+
     /// Tailwind's `font-medium` and `font-semibold` on a step.
     pub const fn medium(style: TextStyle) -> TextStyle {
         TextStyle {
@@ -359,6 +378,8 @@ pub mod text {
 pub const STRIPE: f32 = 3.0;
 /// The floor of a pane header.
 pub const HEADER: f32 = 45.0;
+/// Web's `--chat-width` default, 46rem: the transcript's text stays this wide in a wide window.
+pub const CHAT_WIDTH: f32 = 736.0;
 
 /// The mono face, JetBrains Mono from `web/src/fonts`, as Rune's `AppSpec::families` names it.
 pub const MONO: &str = "JetBrains Mono";

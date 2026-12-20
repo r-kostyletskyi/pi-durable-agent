@@ -1,0 +1,310 @@
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use rune::{Env, Runtime, Tx};
+
+use crate::api::Servers;
+use crate::prefs::Prefs;
+use crate::protocol::ServerEvent;
+use crate::{State, answers, land, shell};
+
+const WINDOW: (f32, f32) = (700.0, 700.0);
+
+/// `count` turns, a message and a short answer each, the first message having id `first`.
+fn turns(first: u64, count: u64) -> String {
+    (0..count)
+        .map(|at| {
+            let id = first + at * 2;
+            format!(
+                r#"{{"id":{id},"kind":"user","text":"question {id}"}},
+                   {{"id":{},"kind":"assistant","blocks":[{{"type":"text","text":"answer {id}\n\nand a second paragraph"}}]}}"#,
+                id + 1
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn hello(entries: &str, more: bool) -> ServerEvent {
+    serde_json::from_str(&format!(
+        r#"{{"type":"hello","session":1,"more":{more},"model":"m","live":{{"busy":false}},"entries":[{entries}]}}"#
+    ))
+    .unwrap()
+}
+
+fn entries(entries: &str) -> ServerEvent {
+    serde_json::from_str(&format!(r#"{{"type":"entries","entries":[{entries}]}}"#)).unwrap()
+}
+
+fn runtime(event: ServerEvent) -> Runtime<State> {
+    let mut state = State::with(Prefs::memory());
+    state.current = Some(1);
+    state.rows = serde_json::from_str(
+        r#"[{"id":1,"title":"t","busy":false,"archived":false,"activeAt":1,"unseen":false}]"#,
+    )
+    .unwrap();
+    state.conversation.apply(event);
+    let mut rt = Runtime::new(
+        state,
+        shell::view,
+        WINDOW,
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    // What the real app turns on in `RUNE_STRICT_KEYS` and `RUNE_VERIFY_MEMO` runs, always: a duplicate
+    // key or a stale memo fails the test.
+    rt.set_strict_keys(true);
+    rt.verify_memos(rune::memo::MemoVerifyMode::STRICT);
+    settle(&mut rt);
+    rt
+}
+
+/// The reader turns the wheel: positive `points` scrolls up, negative down.
+fn wheel(rt: &mut Runtime<State>, points: f32) {
+    for _ in 0..((points.abs() / 300.0).ceil() as usize) {
+        rt.wheel_xy(350.0, 300.0, 0.0, points.signum() * 300.0);
+        rt.frame(1.0 / 60.0);
+    }
+    frames(rt);
+}
+
+/// A second of frames. Not `settle_all`: that fast-forwards the viewport's follow of its bottom, which
+/// a reader who scrolled away has let go of only while the frames run.
+fn frames(rt: &mut Runtime<State>) {
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn settle(rt: &mut Runtime<State>) {
+    rt.frame(0.0);
+    for _ in 0..8 {
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// Where the turn's row shows in the window, if it is built.
+fn y_of(rt: &Runtime<State>, key: &str) -> Option<f32> {
+    rt.find(key).map(|(_, y)| y)
+}
+
+/// The first turn the reader sees, and where.
+fn reading(rt: &Runtime<State>) -> (String, f32) {
+    (1..400)
+        .step_by(2)
+        .map(|id| format!("t{id}"))
+        .find_map(|key| {
+            y_of(rt, &key)
+                .filter(|y| (0.0..WINDOW.1).contains(y))
+                .map(|y| (key, y))
+        })
+        .expect("a turn is on screen")
+}
+
+fn on_screen(rt: &Runtime<State>, key: &str) -> bool {
+    y_of(rt, key).is_some_and(|y| (0.0..WINDOW.1).contains(&y))
+}
+
+#[test]
+fn the_list_follows_its_bottom_while_the_reader_is_there_and_lets_go_when_they_leave() {
+    let mut rt = runtime(hello(&turns(1, 60), false));
+    assert!(on_screen(&rt, "t119"), "a new viewport opens at the bottom");
+
+    rt.update(|s, _| s.conversation.apply(entries(&turns(121, 1))));
+    frames(&mut rt);
+    assert!(
+        on_screen(&rt, "t121"),
+        "an entry arriving at the bottom stays in view"
+    );
+
+    wheel(&mut rt, 3000.0);
+    let (turn, was) = reading(&rt);
+    assert_ne!(turn, "t111", "the reader is no longer at the bottom");
+    rt.update(|s, _| s.conversation.apply(entries(&turns(123, 3))));
+    frames(&mut rt);
+    assert_eq!(
+        y_of(&rt, &turn),
+        Some(was),
+        "a reader who left the bottom is not pulled back to it"
+    );
+
+    wheel(&mut rt, -30000.0);
+    rt.update(|s, _| s.conversation.apply(entries(&turns(129, 1))));
+    frames(&mut rt);
+    assert!(
+        on_screen(&rt, "t129"),
+        "back at the bottom, it follows again"
+    );
+}
+
+#[test]
+fn an_older_page_lands_above_the_reader_without_moving_what_they_read() {
+    let mut rt = runtime(hello(&turns(201, 30), true));
+    wheel(&mut rt, 1500.0);
+    let (turn, was) = reading(&rt);
+    assert_ne!(turn, "t261", "the reader is no longer at the bottom");
+
+    rt.update(|s, tx| {
+        let (before, attempt) = s
+            .conversation
+            .near_top(true, 0.0)
+            .expect("older entries are due");
+        assert_eq!(before, 201);
+        let page =
+            serde_json::from_str(&format!(r#"{{"entries":[{}],"more":true}}"#, turns(1, 40)))
+                .unwrap();
+        land(s, tx, attempt, Ok(page));
+    });
+    frames(&mut rt);
+
+    let after = y_of(&rt, &turn).expect("the reader's turn is still built");
+    assert!((after - was).abs() < 1.0, "{turn}: {was} became {after}");
+    assert!(
+        rt.state
+            .conversation
+            .entries
+            .first()
+            .is_some_and(|entry| entry.id() == 1)
+    );
+}
+
+#[test]
+fn a_session_with_nothing_older_has_no_room_above_its_first_turn() {
+    let mut rt = runtime(hello(&turns(1, 2), true));
+    assert!(rt.find("older").is_some(), "the room is the first row");
+
+    rt.update(|s, tx| {
+        let (_, attempt) = s.conversation.near_top(true, 0.0).unwrap();
+        let page = serde_json::from_str(r#"{"entries":[],"more":false}"#).unwrap();
+        land(s, tx, attempt, Ok(page));
+    });
+    settle(&mut rt);
+    assert!(rt.find("older").is_none());
+}
+
+/// A server that answers every request with `body`, telling each request line to the channel.
+fn serving(body: String) -> (String, Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (told, asked) = channel();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let _ = told.send(line.trim().to_owned());
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (url, asked)
+}
+
+#[test]
+fn scrolling_near_the_top_fetches_the_page_above_and_prepends_it() {
+    let page = format!(r#"{{"entries":[{}],"more":false}}"#, turns(1, 3));
+    let (url, asked) = serving(page);
+    let mut rt = runtime(hello(&turns(101, 30), true));
+    // Unlike a headless run, this one has a waker: the transcript may reach for the server.
+    rt.update(|s, _| {
+        s.servers = Servers::new(&url, None);
+        s.waker = Some(Arc::new(|| {}));
+    });
+    settle(&mut rt);
+    assert!(asked.try_recv().is_err(), "at the bottom nothing is asked");
+
+    wheel(&mut rt, 3000.0);
+
+    // The server answers `/api/health` for the first pick, then the page.
+    let requests: Vec<String> =
+        std::iter::from_fn(|| asked.recv_timeout(Duration::from_secs(5)).ok())
+            .take(2)
+            .collect();
+    assert!(
+        requests
+            .iter()
+            .any(|line| line == "GET /api/history?session=1&before=101 HTTP/1.1"),
+        "{requests:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rt
+        .state
+        .conversation
+        .entries
+        .first()
+        .is_some_and(|entry| entry.id() != 1)
+        && Instant::now() < deadline
+    {
+        answers(&mut rt.state, &mut Tx::default());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.conversation.entries.len(), 66);
+    assert_eq!(rt.state.conversation.older, crate::paging::Older::Exhausted);
+}
+
+#[test]
+fn a_fold_the_reader_opens_stays_open_and_keeps_its_header_where_it_was() {
+    let log = r#"{"id":1,"kind":"user","text":"go"},
+        {"id":2,"kind":"assistant","blocks":[{"type":"toolCall","id":"a","name":"read","args":{"path":"a.ts"}},{"type":"text","text":"done"}]},
+        {"id":3,"kind":"toolResult","callId":"a","name":"read","text":"one","isError":false}"#;
+    let mut rt = runtime(hello(log, false));
+    let header = y_of(&rt, "t1:a0-trigger").expect("the group's header is drawn");
+    assert!(rt.find("t1:a0:0").is_none(), "folded: no steps");
+    assert!(rt.find("t1:a0").is_some(), "the group itself is keyed");
+
+    rt.click("t1:a0-trigger");
+    settle(&mut rt);
+    assert!(rt.state.opened.contains("t1:a0"));
+    assert_eq!(y_of(&rt, "t1:a0-trigger"), Some(header));
+    assert!(rt.find("t1:a0-content").is_some());
+    assert!(rt.find("t1:a0:0").is_some(), "open: the step's row");
+
+    rt.click("t1:a0-trigger");
+    settle(&mut rt);
+    assert!(rt.find("t1:a0-content").is_none());
+}
+
+#[test]
+fn a_page_that_completes_the_turn_a_hello_cut_does_not_move_what_the_reader_sees() {
+    // The hello's byte cut can land inside a turn: its first entry is an answer, and the turn is keyed
+    // `t0` until the page above brings its message.
+    let cut = r#"{"id":200,"kind":"assistant","blocks":[{"type":"text","text":"the end of an answer\n\nthat began above"}]}"#;
+    let mut rt = runtime(hello(&format!("{cut},{}", turns(201, 30)), true));
+    wheel(&mut rt, 6000.0);
+    assert!(on_screen(&rt, "t0"), "the cut turn is on screen");
+    let next = y_of(&rt, "t201").expect("the turn after it is built");
+
+    rt.update(|s, tx| {
+        let (_, attempt) = s
+            .conversation
+            .near_top(true, 0.0)
+            .expect("older entries are due");
+        let page = serde_json::from_str(&format!(
+            r#"{{"entries":[{},{{"id":191,"kind":"user","text":"the message that began it"}}],"more":true}}"#,
+            turns(101, 30)
+        ))
+        .unwrap();
+        land(s, tx, attempt, Ok(page));
+    });
+    frames(&mut rt);
+
+    assert!(rt.find("t0").is_none(), "the turn has its message now");
+    let after = y_of(&rt, "t201").expect("the turn after it is still built");
+    assert!(
+        (after - next).abs() < 1.0,
+        "the next turn moved from {next} to {after}"
+    );
+}

@@ -2,7 +2,17 @@
 //! from `web/src/lib/conversation-state.ts`. Entries are immutable and the log only grows, so they are
 //! an upsert by id; entries the server's window has dropped stay, so a long session keeps its start.
 
-use crate::protocol::{ClientBlock, ClientEntry, ClientLive, ServerEvent};
+use rune::machine::{Attempt, Seq};
+
+use crate::paging::{self, Effect, Event, Older};
+use crate::protocol::{ClientBlock, ClientEntry, ClientHistory, ClientLive, ServerEvent};
+use crate::turns::{self, Span, Start};
+
+/// What a page that landed asks of the screen.
+pub struct Landed {
+    /// A row to keep where it shows across the commit.
+    pub keep: Option<String>,
+}
 
 #[derive(Default)]
 pub struct Conversation {
@@ -10,6 +20,11 @@ pub struct Conversation {
     pub session: Option<u64>,
     pub entries: Vec<ClientEntry>,
     pub live: ClientLive,
+    /// Where each turn lives in `entries`, kept for as long as the entries stand.
+    spans: Vec<Span>,
+    /// Whether, and how, the entries above the oldest are asked for.
+    pub older: Older,
+    seq: Seq,
 }
 
 impl Conversation {
@@ -19,17 +34,19 @@ impl Conversation {
                 session,
                 entries,
                 live,
-                ..
+                more,
             } => {
+                let same = self.session == Some(session);
                 // A reconnect repeats hello for the session on screen with only the newest page: keep the rest.
-                if self.session != Some(session) {
+                if !same {
                     self.entries.clear();
                 }
                 self.session = Some(session);
-                merge(&mut self.entries, entries);
+                paging::step(&mut self.seq, &mut self.older, Event::Hello { same, more });
+                self.merge(entries);
                 self.live = live;
             }
-            ServerEvent::Entries { entries } => merge(&mut self.entries, entries),
+            ServerEvent::Entries { entries } => self.merge(entries),
             ServerEvent::Live { live } => {
                 let blocks = live
                     .blocks
@@ -38,6 +55,76 @@ impl Conversation {
             }
             ServerEvent::Other => {}
         }
+    }
+
+    fn merge(&mut self, incoming: Vec<ClientEntry>) {
+        merge(&mut self.entries, incoming);
+        self.spans = turns::spans(&self.entries);
+    }
+
+    /// The transcript stands near its top, `now` seconds on the clock: the oldest entry's id and the
+    /// attempt to fetch the page above it with, when one should be asked for now.
+    pub fn near_top(&mut self, by_user: bool, now: f64) -> Option<(u64, Attempt)> {
+        let before = self.entries.first()?.id();
+        paging::step(
+            &mut self.seq,
+            &mut self.older,
+            Event::NearTop { by_user, now },
+        )
+        .into_iter()
+        .next()
+        .map(|Effect::Fetch(attempt)| (before, attempt))
+    }
+
+    /// The answer to a fetch: a page goes in front of the entries, in the log's order. `None`: it
+    /// answered an attempt no longer held and was dropped.
+    pub fn landed(
+        &mut self,
+        attempt: Attempt,
+        page: Result<ClientHistory, String>,
+        now: f64,
+    ) -> Option<Landed> {
+        if self.older != Older::Loading(attempt) {
+            return None;
+        }
+        let mut keep = None;
+        let event = match page {
+            Ok(page) => {
+                // A hello cut inside a turn starts with an answer, keyed `t0`; the page brings its message
+                // and the turn is keyed by it from then on, so the row the reader may be looking at is
+                // replaced. The turn after it keeps its key: hold that one where it is.
+                if let [
+                    Span {
+                        start: Start::Answer,
+                        ..
+                    },
+                    next,
+                    ..,
+                ] = self.spans[..]
+                {
+                    keep = Some(next.key());
+                }
+                let more = page.more;
+                self.merge(page.entries);
+                Event::Landed { attempt, more }
+            }
+            Err(_) => Event::Missed { attempt, now },
+        };
+        paging::step(&mut self.seq, &mut self.older, event);
+        Some(Landed { keep })
+    }
+
+    /// How many turns the transcript has: a streamed answer with nothing before it is one.
+    pub fn turn_count(&self) -> usize {
+        self.spans
+            .len()
+            .max(usize::from(self.live.blocks.is_some()))
+    }
+
+    /// Turn `at`, and whether it is the newest.
+    pub fn span(&self, at: usize) -> (Span, bool) {
+        let span = self.spans.get(at).copied().unwrap_or(Span::ORPHAN);
+        (span, at + 1 >= self.turn_count())
     }
 }
 
@@ -107,6 +194,7 @@ fn start(text: &str, from: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paging::Older;
 
     fn event(json: &str) -> ServerEvent {
         serde_json::from_str(json).unwrap()
@@ -154,5 +242,73 @@ mod tests {
 
         c.apply(event(r#"{"type":"live","session":1,"live":{"busy":false,"usage":{"input":0,"output":0,"cost":0}}}"#));
         assert_eq!(c.live.blocks, None);
+    }
+
+    #[test]
+    fn hello_says_whether_the_start_is_still_to_ask_for_and_a_reconnect_keeps_a_start_reached() {
+        let hello = |session: u64, more: bool| {
+            event(&format!(
+                r#"{{"type":"hello","session":{session},"more":{more},"model":"m","live":{{"busy":false}},"entries":[{{"id":9,"kind":"user","text":"tail"}}]}}"#
+            ))
+        };
+        let mut c = Conversation::default();
+        c.apply(hello(1, true));
+        assert_eq!(c.older, Older::Idle);
+        c.apply(hello(1, false));
+        assert_eq!(c.older, Older::Exhausted);
+        c.apply(hello(1, true));
+        assert_eq!(c.older, Older::Exhausted, "the same session on reconnect");
+        c.apply(hello(2, true));
+        assert_eq!(c.older, Older::Idle, "another session starts over");
+    }
+
+    #[test]
+    fn an_older_page_goes_in_front_in_the_logs_order_and_a_stale_answer_is_dropped() {
+        let mut c = Conversation::default();
+        c.apply(event(r#"{"type":"hello","session":1,"more":true,"model":"m","live":{"busy":false},"entries":[{"id":10,"kind":"user","text":"b"}]}"#));
+        let page = |ids: &str, more: bool| -> ClientHistory {
+            serde_json::from_str(&format!(r#"{{"entries":[{ids}],"more":{more}}}"#)).unwrap()
+        };
+        let user = |id: u32| format!(r#"{{"id":{id},"kind":"user","text":"u"}}"#);
+
+        let (before, attempt) = c.near_top(true, 0.0).unwrap();
+        assert_eq!(before, 10);
+        c.landed(
+            Attempt::default(),
+            Ok(page(&format!("{},{}", user(1), user(2)), false)),
+            0.0,
+        );
+        assert_eq!(
+            c.entries.len(),
+            1,
+            "an answer to another attempt changes nothing"
+        );
+
+        c.landed(
+            attempt,
+            Ok(page(&format!("{},{}", user(5), user(7)), true)),
+            0.0,
+        );
+        assert_eq!(
+            c.entries.iter().map(ClientEntry::id).collect::<Vec<_>>(),
+            [5, 7, 10]
+        );
+        assert_eq!(c.older, Older::Idle);
+        assert_eq!(c.turn_count(), 3);
+
+        let (before, attempt) = c.near_top(false, 0.0).unwrap();
+        assert_eq!(before, 5);
+        c.landed(attempt, Err("down".into()), 3.0);
+        assert_eq!(c.older, Older::Failed { at: 3.0 });
+    }
+
+    #[test]
+    fn a_streamed_answer_with_no_entry_before_it_is_a_turn_of_its_own() {
+        let mut c = Conversation::default();
+        c.apply(event(r#"{"type":"hello","session":1,"more":false,"model":"m","live":{"busy":true},"entries":[]}"#));
+        assert_eq!(c.turn_count(), 0);
+        c.apply(event(r#"{"type":"live","session":1,"live":{"busy":true,"blocks":[{"type":"text","text":"hi"}]}}"#));
+        assert_eq!(c.turn_count(), 1);
+        assert_eq!(c.span(0), (Span::ORPHAN, true));
     }
 }
