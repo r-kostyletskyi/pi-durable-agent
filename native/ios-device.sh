@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the native client for the connected iPhone, signs it with Xcode's team profile, installs and
-# launches it. Usage: native/ios-device.sh [--release]
+# launches it. Usage: native/ios-device.sh [--release] [--no-install]
+#
+# --no-install builds, bundles and signs only (no iPhone needed), leaving the app in target/ios/device/<profile>.
 #
 # Needs once: an Apple ID in Xcode (Settings → Accounts), and any Xcode iOS project with bundle id
 # $BUNDLE_ID run on the iPhone, so Xcode writes the profile. A free team's profile lasts 7 days: when
@@ -10,8 +12,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 BUNDLE_ID="${BUNDLE_ID:-dev.vantuh}"
-PROFILE=debug
-[[ "${1:-}" == "--release" ]] && PROFILE=release
+PROFILE=debug INSTALL=1
+for arg in "$@"; do
+    case "$arg" in
+        --release) PROFILE=release ;;
+        --no-install) INSTALL=0 ;;
+        *) echo "ios-device: unknown option $arg" >&2; exit 1 ;;
+    esac
+done
 die() { echo "ios-device: $*" >&2; exit 1; }
 
 # The newest unexpired profile Xcode made for this bundle id.
@@ -37,7 +45,7 @@ plutil -remove keychain-access-groups "$work/entitlements.plist" 2>/dev/null || 
 identity="$(plutil -extract DeveloperCertificates.0 raw -o - "$work/profile.plist" | base64 -d | shasum -a 1 | cut -d' ' -f1 | tr a-f A-F)"
 security find-identity -v -p codesigning | grep -q "$identity" || die "the profile's certificate is not in the keychain"
 
-if [[ -z "${DEVICE:-}" ]]; then
+if [[ $INSTALL == 1 && -z "${DEVICE:-}" ]]; then
     xcrun devicectl list devices --json-output "$work/devices.json" >/dev/null
     DEVICE="$(node -e '
         const { result } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
@@ -68,5 +76,6 @@ app="target/ios/device/$PROFILE"
     --name PiDurable --bundle-id "$BUNDLE_ID" --out "$app" \
     --sign "$identity" --provisioning-profile "$profile" --entitlements "$work/entitlements.plist"
 
+[[ $INSTALL == 1 ]] || { echo "ios-device: built $app/PiDurable.app"; exit 0; }
 xcrun devicectl device install app --device "$DEVICE" "$app/PiDurable.app"
 xcrun devicectl device process launch --device "$DEVICE" --terminate-existing "$BUNDLE_ID"

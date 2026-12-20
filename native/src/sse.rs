@@ -3,7 +3,9 @@
 
 use std::io::{self, BufRead};
 
-/// Calls `on` with the data of every event until the stream ends, or `on` returns false.
+/// Calls `on` with the data of every event until the stream ends, or `on` returns false. A block of comments
+/// alone (the heartbeat) reaches `on` as an empty string, so a reader that waits on a quiet stream still gets
+/// to look at its own flags.
 pub fn read(mut reader: impl BufRead, mut on: impl FnMut(&str) -> bool) -> io::Result<()> {
     let mut data = String::new();
     let mut line = String::new();
@@ -14,7 +16,7 @@ pub fn read(mut reader: impl BufRead, mut on: impl FnMut(&str) -> bool) -> io::R
         }
         let line = line.trim_end_matches(['\n', '\r']);
         if line.is_empty() {
-            if !data.is_empty() && !on(&data) {
+            if !on(&data) {
                 return Ok(());
             }
             data.clear();
@@ -41,6 +43,6 @@ mod tests {
             true
         })
         .unwrap();
-        assert_eq!(seen, ["{\"a\":1}", "one\ntwo"]);
+        assert_eq!(seen, ["", "{\"a\":1}", "one\ntwo"]);
     }
 }

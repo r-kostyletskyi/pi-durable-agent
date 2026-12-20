@@ -1,8 +1,8 @@
 # native
 
 A second client of the server's HTTP API, beside `web/`, written in Rust on
-[Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
-an iPhone. It is a prototype: today it lays out the web shell's frame (the session list beside the
+[Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS, on
+an iPhone and on an iPad. It is a prototype: today it lays out the web shell's frame (the session list beside the
 conversation, or over it as a full-window sheet on a phone, a status bar, a home page), keeps the session list live
 from the server, follows the open session's transcript live, and sends to it from a composer.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
@@ -48,6 +48,10 @@ cargo run -- --snap target/picker.png --scene picker   # the model picker, its s
 cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, another model marked
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
+./ios-device.sh --release --no-install  # build, bundle and sign only: no iPhone needed
+./ios-sim.sh                            # build for the booted iOS Simulator (an iPad), install and launch
+./mac-app.sh                            # release build, bundled as target/mac/PiDurable.app
+./mac-app.sh --install                  # and copied to /Applications
 ```
 
 Headless runs use a virtual clock and do not wait for the network, so a `--snap` without a scene
@@ -66,7 +70,7 @@ The first build takes about 40 s; `ios-device.sh` after that about 10 s.
 - `cargo fmt --check` and `cargo clippy -- -D warnings` pass. `pnpm check` and `pnpm test` do not
   look at this folder.
 
-Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
+Not checked yet: Android, Windows, and what `Platforms` below lists as not tried on an iPad.
 
 ## Decisions
 
@@ -351,7 +355,15 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   Settings edits both. The app asks `GET /api/health` of local, then remote, 2 s each, and uses the first that answers, so
   local wins when both do. It asks again only when a stream fails to open (`api::follow`, inside the
   reconnect backoff, never per frame), so a stream moves to the other server when the one in use goes
-  away. The sidebar's last line names the server in use.
+  away, and, from the remote one, back to local once it answers again (below). The sidebar's last line names the server in use.
+- **A stream on the remote server goes back to the local one.** While a stream is open on the remote server, a thread
+  of its own asks the local one's `GET /api/health` every 60 s (`api::back_to_local`, parked on a channel meanwhile,
+  so it never spins and never touches the UI thread); once local answers it is picked, and the stream, which cannot
+  be closed from outside, ends at the server's next frame or heartbeat (`sse::read` tells the reader of a
+  heartbeat as an empty event, at most 45 s) and opens again on local without a failure message or a back-off. Each
+  of the two streams does this once per connection to the remote server, and a stream whose sibling has already
+  picked local follows at its own next check. Tested with stub servers: it stays while local is down and moves once when it
+  comes up.
 - **Debug builds optimise their dependencies** (`[profile.dev.package."*"] opt-level = 2`): a session switch is
   text shaping and layout inside Rune, which an unoptimised build runs 10-50x slower (a switch took 120 ms at the
   median, 720 at the worst, and 9 and 41 now). A clean build goes from about 50 s to about 2 min, once; this crate's
@@ -407,6 +419,49 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
 - **On macOS the content runs under the titlebar**, so the header is the titlebar: it starts after
   `cx.titlebar_inset()` (the traffic lights) and drags the window.
 
+## Platforms
+
+One `src/main.rs` for all of them; what differs is the script that bundles it.
+
+- **macOS app** (`mac-app.sh`): `cargo build --release`, then Rune's own bundler, from the checkout Cargo fetched for
+  the pinned rev: `scripts/mac-app` is a wrapper of `scripts/mac_app_install.py`, which installs to `~/Applications`
+  and launches the app, so the script calls that file's `build` (the Info.plist, the executable, the signature) for
+  `target/mac/PiDurable.app` alone. Bundle id `dev.vantuh.pi-durable` (`BUNDLE_ID`), the two server addresses compiled
+  in (`PI_DURABLE_LOCAL_URL`, default `http://127.0.0.1:8788`, and `PI_DURABLE_REMOTE_URL` if set), since a Dock launch
+  has no environment. **Signed with the Apple Development identity in the keychain** (found with `security
+  find-identity`, `MAC_APP_SIGN` overrides, `-` is ad hoc), else ad hoc; `codesign --verify --strict` runs on the
+  result. Neither can be notarized, and `spctl` says "rejected" for both, but Gatekeeper only judges a quarantined
+  file, and a bundle built and copied on this Mac is not one (it launches, checked with `open`); a copy sent to
+  another Mac would be blocked. The identity is the one worth having: the signature is the same from build to build,
+  where an ad-hoc one changes with each binary, and macOS keeps asking again about what it was allowed to do.
+  `--install` quits a running copy, replaces `/Applications/PiDurable.app` and leaves opening to you.
+  A release binary is 59 MiB (no `strip`, no LTO; `strip -x` would make it 48 MiB), the bundle 58 MiB.
+- **iPhone** (`ios-device.sh`): `--release` builds and signs (checked: 51 MiB binary, 52 MiB bundle, against a debug
+  binary of 82 MiB and a bundle of 211 MiB). `--no-install` stops after the bundle, for a machine without the iPhone.
+- **Bundle ids**: `ios-device.sh` defaults to `dev.vantuh` (the one its provisioning profile is for), `ios-sim.sh` and
+  `mac-app.sh` to `dev.vantuh.pi-durable`, so the simulator's container path and prefs differ from the iPhone's.
+- **iPad** (`ios-sim.sh`, then the same `ios-device.sh` for a real one: an iPhone app bundle from `ios-app` has
+  `UIDeviceFamily` 1 and 2 and lists all four orientations, with no `UIRequiresFullScreen`, so an iPad runs it
+  full-screen, rotated, in Split View and in Slide Over). Checked in the iOS 27.2 simulator, iPad Pro 13-inch (M5),
+  reading the live server at `http://127.0.0.1:8788` (the simulator shares the Mac's network; the HTTPS LAN address
+  would need mkcert's CA installed in it): the home page and an open session at 1032 × 1376 pt, portrait. The layout is
+  by width and web's `lg`: 1032 pt is above 1024, so the sidebar sits beside the conversation, with the status bar and
+  the composer inside the safe area (`cx.safe_area()` pads the root; the strip under the status bar is the home
+  indicator's). The widths of landscape (1376), Split View (678, 438) and Slide Over (320) were drawn headless with
+  `--snap --size`: the sidebar beside the conversation at 1376, the conversation alone with the Sessions sheet from 678
+  down. At 320 the model chip's name gives way to its level (by design, `shrink`), as on a narrow phone.
+  **Not tried, because this Xcode (27) has no Simulator app and `simctl` can neither rotate nor tap nor press a key**:
+  the real landscape and Split View (nothing here resizes a window), the software keyboard above the composer
+  (`composer/tests.rs` covers `keyboard_inset`, a phone's keyboard is the one that was run), the hardware keyboard and
+  the pointer's hover (`hover_fill` is Rune's, not state). Try them on an iPad before trusting them. Opening a session
+  in the simulator is a prefs file written into its container: `{"last_session": <id>}` in
+  `Library/Application Support/pi-durable-agent/prefs.json` (`xcrun simctl get_app_container booted dev.vantuh.pi-durable
+  data`).
+- **Windows**: not built. The plan is a cross-build from this Mac with `cargo-xwin` (`cargo xwin build --release
+  --target x86_64-pc-windows-msvc`, which fetches the MSVC headers and libraries), after reading Rune's own Windows
+  notes for the features its GPU backend needs. `ureq`'s `native-tls` is SChannel there. Nothing of it is tried, and
+  the prefs folder (`%APPDATA%\pi-durable-agent`) and the file dialogs are as Rune documents, unchecked.
+
 ## iPhone setup, once per machine
 
 1. Xcode → Settings → Accounts: add an Apple ID. A free one works.
@@ -441,7 +496,8 @@ depends on it:
   `session.new`, `session.prev`, `session.next`, `session.rename`), the working-state mark's motion (the mark is
   web's reduced-motion look), the favicon on Home, extensions' status items, header items and home groups, the
   folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);
-- platforms: iPad, a macOS `.app`, a Windows cross-build.
+- platforms: a Windows cross-build, and on an iPad what `Platforms` says was not tried (rotation, Split View, the keyboard,
+  the pointer); the macOS app is not notarized, an icon, a launch screen and a version number that moves are not made.
 
 Left for later, on purpose:
 

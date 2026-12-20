@@ -2,6 +2,7 @@
 
 use std::io::BufReader;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -650,12 +651,35 @@ fn is_timeout(error: &std::io::Error) -> bool {
             .is_some_and(|source| matches!(source, ureq::Error::Timeout(_)))
 }
 
+/// How often a stream on the remote server asks whether the local one is back.
+const RECHECK: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(60)
+};
+
+/// Waits on a thread of its own, off the stream's, for `RECHECK` at a time until the stream ends (`ended` is
+/// closed) or `stop` is set; once local is the pick (another stream made it) or answers, it is picked and `moved`
+/// is flagged so the stream ends and opens on it.
+fn back_to_local(servers: &Servers, ended: Receiver<()>, moved: &AtomicBool, stop: &AtomicBool) {
+    while ended.recv_timeout(RECHECK) == Err(RecvTimeoutError::Timeout)
+        && !stop.load(Ordering::Relaxed)
+    {
+        if servers.chosen().as_deref() == Some(servers.local()) || answers(servers.local()) {
+            servers.choose(servers.local());
+            moved.store(true, Ordering::Relaxed);
+            return;
+        }
+    }
+}
+
 /// Follows one event stream (`path`, such as `/api/events?session=7`) on a thread of its own until
 /// `stop` is set, opening it again after it drops (a server restart, or iOS closing it in the
 /// background) one second later, then two, four, and every five, as `web/src/lib/stream.ts` does.
 /// A connection that fails to open, or that goes silent for `READ_TIMEOUT`, picks the server again before the next
 /// try, so a stream moves to the other server when the one in use goes away; any other drop after it opened does
-/// not.
+/// not. A stream on the remote server looks at the local one every `RECHECK` and, once it answers, ends at the
+/// server's next frame or heartbeat and opens again on it, once.
 /// Each frame reaches `send` as `Ok`; a connection that fails or drops reaches it as `Err`, naming
 /// the server. A frame this client cannot read is skipped. Both streams start with the whole state
 /// on every connect.
@@ -670,6 +694,7 @@ pub fn follow<T: DeserializeOwned>(
     std::thread::spawn(move || {
         let mut failures = 0;
         while !stop.load(Ordering::Relaxed) {
+            let moved = AtomicBool::new(false);
             // The first pick is `current`'s own probe: a failure right after it needs no second one.
             let fresh = servers.chosen().is_none();
             let server = servers.current();
@@ -681,15 +706,23 @@ pub fn follow<T: DeserializeOwned>(
                 Ok(response) => {
                     failures = 0;
                     let reader = BufReader::new(response.into_body().into_reader());
-                    let read = sse::read(reader, |data| {
-                        // A stream that was stopped says nothing more: its frames are of a server no longer asked.
-                        if stop.load(Ordering::Relaxed) {
-                            return false;
+                    let (done, ended) = channel();
+                    let read = std::thread::scope(|scope| {
+                        if server != servers.local() {
+                            scope.spawn(|| back_to_local(&servers, ended, &moved, &stop));
                         }
-                        if let Ok(event) = serde_json::from_str(data) {
-                            send(Ok(event));
-                        }
-                        true
+                        let read = sse::read(reader, |data| {
+                            // A stream that was stopped says nothing more: its frames are of a server no longer asked.
+                            if stop.load(Ordering::Relaxed) || moved.load(Ordering::Relaxed) {
+                                return false;
+                            }
+                            if let Ok(event) = serde_json::from_str(data) {
+                                send(Ok(event));
+                            }
+                            true
+                        });
+                        drop(done);
+                        read
                     });
                     match read.err() {
                         None => "the server closed the stream".to_owned(),
@@ -713,6 +746,10 @@ pub fn follow<T: DeserializeOwned>(
             if stop.load(Ordering::Relaxed) {
                 return;
             }
+            // Leaving the remote server for the local one is no failure: open on it at once, saying nothing.
+            if moved.load(Ordering::Relaxed) {
+                continue;
+            }
             send(Err(format!("{server}: {dropped}")));
             std::thread::sleep(Duration::from_millis((1000 << failures.min(3)).min(5000)));
             failures += 1;
@@ -725,6 +762,7 @@ mod tests {
     use super::*;
     use std::io::{BufRead, Write};
     use std::net::TcpListener;
+    use std::sync::atomic::AtomicUsize;
 
     /// A server that answers every request with `200` and `{}`, on a free port.
     fn answering() -> String {
@@ -817,6 +855,91 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         assert!(reached, "the stream never reached the server that answers");
         assert_eq!(servers.chosen(), Some(up));
+    }
+
+    /// A server of the event stream that says who it is in one frame and then only its heartbeat; its health
+    /// check answers while `up` is set and fails otherwise. It counts the streams it was asked for.
+    fn streaming(name: &'static str, up: Arc<AtomicBool>) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let streams = Arc::new(AtomicUsize::new(0));
+        let counted = streams.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let (up, counted) = (up.clone(), counted.clone());
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    let _ =
+                        std::io::BufReader::new(stream.try_clone().unwrap()).read_line(&mut line);
+                    if !up.load(Ordering::Relaxed) {
+                        let _ = stream.write_all(b"HTTP/1.1 503 Down\r\ncontent-length: 0\r\n\r\n");
+                    } else if line.contains("/api/health") {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+                        );
+                    } else {
+                        counted.fetch_add(1, Ordering::Relaxed);
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {{\"from\":\"{name}\"}}\n\n"
+                        );
+                        let _ = stream.write_all(head.as_bytes());
+                        while stream.write_all(b": heartbeat\n\n").is_ok() {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                });
+            }
+        });
+        (url, streams)
+    }
+
+    #[test]
+    fn a_stream_on_the_remote_server_moves_once_to_the_local_one_when_it_answers() {
+        let (local_up, remote_up) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(true)),
+        );
+        let (local, on_local) = streaming("local", local_up.clone());
+        let (remote, on_remote) = streaming("remote", remote_up);
+        let servers = Servers::new(&local, Some(&remote));
+        servers.choose(&remote);
+        let (told, frames) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        follow::<serde_json::Value>(
+            servers.clone(),
+            "/api/events".to_owned(),
+            stop.clone(),
+            move |frame| {
+                let _ = told
+                    .send(frame.map(|event| event["from"].as_str().unwrap_or_default().to_owned()));
+            },
+        );
+        let next = || frames.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(next(), Ok("remote".to_owned()));
+
+        // Local is down through several rechecks: the stream stays where it is.
+        std::thread::sleep(RECHECK * 3);
+        assert_eq!(
+            (
+                on_remote.load(Ordering::Relaxed),
+                on_local.load(Ordering::Relaxed)
+            ),
+            (1, 0)
+        );
+
+        local_up.store(true, Ordering::Relaxed);
+        assert_eq!(next(), Ok("local".to_owned()), "no error between the two");
+        assert_eq!(servers.chosen(), Some(local));
+        std::thread::sleep(RECHECK * 3);
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(
+            (
+                on_remote.load(Ordering::Relaxed),
+                on_local.load(Ordering::Relaxed)
+            ),
+            (1, 1)
+        );
+        assert!(frames.try_recv().is_err(), "nothing else was said");
     }
 
     // Nothing listens on the discard port, so a connection to it is refused at once.
