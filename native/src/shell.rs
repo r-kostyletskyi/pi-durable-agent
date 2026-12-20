@@ -9,7 +9,7 @@ pub mod folder_picker;
 mod home;
 pub mod sessions;
 mod sessions_status;
-mod settings;
+pub mod settings;
 mod sidebar;
 mod sidebar_header;
 mod sidebar_width;
@@ -29,6 +29,7 @@ use crate::ui::lightbox;
 use sidebar_header::Place;
 
 pub use sessions::{Sessions, check_seen, read_layout};
+pub use settings::Settings;
 pub use state::Shell;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {

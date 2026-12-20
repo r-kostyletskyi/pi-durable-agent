@@ -25,7 +25,7 @@ use rune::{
 };
 
 use crate::quote::with_quotes;
-use crate::theme::{CHAT_WIDTH, text as type_, text::medium};
+use crate::theme::{text as type_, text::medium};
 use crate::ui::attachments as chips;
 use crate::ui::icons::{PAPERCLIP, SQUARE};
 use crate::ui::quote as quote_card;
@@ -179,9 +179,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .w_full()
         .items_center()
         .child(
-            col()
-                .w_full()
-                .max_w(CHAT_WIDTH + 32.0)
+            s.width
+                .cap(col().w_full())
                 .px(16.0)
                 .pt(8.0)
                 // Web's status line is 24 points under the box; without one the box keeps a margin.

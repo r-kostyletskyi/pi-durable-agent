@@ -19,12 +19,13 @@ use crate::prefs::Prefs;
 use crate::protocol::{ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo};
 use crate::quote::Quotes;
 use crate::shell::folder_picker::FolderPicker;
-use crate::shell::{Sessions, Shell};
+use crate::shell::{Sessions, Settings, Shell};
 use crate::stream::Frame;
 use crate::theme::Theme;
 use crate::transcript::selection_quote::Picked;
 use crate::ui::code_block::Copied;
 use crate::ui::lightbox::Lightbox;
+use crate::width::Width;
 use rune::machine::Attempt;
 use rune::{Latest, TextEdit, Waker};
 use rune_kit::diff::DiffState;
@@ -53,6 +54,8 @@ pub struct State {
     pub connected: bool,
     /// The frame around the conversation: drawer, sidebar, status bar and settings.
     pub shell: Shell,
+    /// What the settings sheet and its dialogs hold: the extensions, the server's addresses.
+    pub settings: Settings,
     /// The session list's own: its layout, search, menus and the actions on a session.
     pub sessions: Sessions,
     /// New session: pick a folder.
@@ -68,6 +71,8 @@ pub struct State {
     pub opened: HashSet<String>,
     /// How an edit's diff is laid out, from the prefs.
     pub diff_layout: DiffLayout,
+    /// How wide the transcript's text and the composer stay, from the prefs.
+    pub width: Width,
     /// The cards of the edits the reader has opened, by the result entry that holds the diff: what
     /// `DiffView` draws from.
     pub diffs: HashMap<u64, DiffState>,
@@ -90,6 +95,8 @@ pub struct State {
     pub epoch: f64,
     /// Set to stop the open session's stream.
     pub stream: Option<Arc<AtomicBool>>,
+    /// Set to stop the session list's stream.
+    pub list_stream: Option<Arc<AtomicBool>>,
     /// Frames from the streams: a session's frame from a stream already stopped is dropped.
     pub inbox: Receiver<Frame>,
     pub outbox: Sender<Frame>,
@@ -156,12 +163,14 @@ impl State {
             restore: prefs.last_session(),
             last_session: prefs.last_session(),
             diff_layout: prefs.diff_layout(),
+            width: prefs.width(),
             prefs,
             rows: Vec::new(),
             status: Status::Loading,
             current: None,
             connected: false,
             shell,
+            settings: Settings::default(),
             sessions: Sessions::new(counts),
             folder_picker: FolderPicker::default(),
             conversation: Conversation::default(),
@@ -179,6 +188,7 @@ impl State {
             now: unix_ms(),
             epoch: unix_ms(),
             stream: None,
+            list_stream: None,
             inbox,
             outbox,
             waker: None,

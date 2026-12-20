@@ -1,5 +1,15 @@
-//! Settings, a sheet from the right edge over the app (web's `settings.tsx`): its header and close, for the
-//! later step that fills it. Escape or a press outside closes it, as `modal` has it.
+//! Settings, a sheet from the right edge over the app (web's `settings.tsx`): its header and close, and what it
+//! holds (`settings/`: `content.rs` and the dialogs behind its buttons). Escape or a press outside closes it,
+//! as `modal` has it.
+
+mod appearance;
+mod content;
+mod extensions;
+mod extensions_dialog;
+mod server;
+mod state;
+#[cfg(test)]
+mod tests;
 
 use rune::{Cx, El, col, el, row, text};
 
@@ -8,16 +18,38 @@ use crate::theme::{SM, Theme, text as type_, text::medium};
 use crate::ui::icon_button::{self, ICON_SM};
 use crate::ui::icons::X;
 
+pub use extensions::loaded as extensions_loaded;
+pub use server::{shown as server_shown, typed_for_scene as server_typed};
+pub use state::Settings;
+
 /// Web's `sm:w-[360px]`; under `sm` the sheet is the whole window.
 const WIDTH: f32 = 360.0;
 
-pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
+/// Opens the sheet; what it shows of the server is asked again, as web's sheet is mounted anew each time.
+pub fn open(s: &mut State) {
+    s.shell.settings = true;
+    extensions::read(s);
+    server::opened(s);
+}
+
+/// The sheet and the dialogs over it.
+pub fn view(s: &State, cx: &Cx<State>) -> Vec<El> {
+    sheet(s, cx)
+        .into_iter()
+        .chain(extensions_dialog::view(s, cx))
+        .chain(appearance::view(s, cx))
+        .collect()
+}
+
+fn sheet(s: &State, cx: &Cx<State>) -> Option<El> {
     if !s.shell.settings {
         return None;
     }
     let t = &s.theme;
     let narrow = cx.window_size().0 < SM;
     let [top, right, bottom, left] = cx.safe_area();
+    // The addresses are typed in the sheet: on a phone it ends above the keyboard.
+    let bottom = bottom.max(cx.keyboard_inset());
     let sheet = col()
         .key("settings-sheet")
         .role("dialog")
@@ -27,6 +59,7 @@ pub fn view(s: &State, cx: &Cx<State>) -> Option<El> {
         .fill(t.panel)
         .border_sides([0.0, 0.0, 0.0, 1.0], t.edge_soft)
         .child(header(t))
+        .child(content::view(s))
         // The gear is outside the sheet, so the keyboard goes back to it.
         .focus_return("settings")
         .modal(true, |s: &mut State| s.shell.settings = false);

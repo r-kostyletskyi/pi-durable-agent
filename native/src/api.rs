@@ -11,7 +11,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::folders::FolderLayout;
 use crate::prefs::Prefs;
 use crate::protocol::{
-    ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo, UploadedFile,
+    ClientHistory, CommandStatus, ExtensionInfo, Models, SessionSummary, SkillInfo, UploadedFile,
 };
 use crate::sse;
 
@@ -62,9 +62,22 @@ impl Servers {
         )
     }
 
+    pub fn local(&self) -> &str {
+        &self.local
+    }
+
+    pub fn remote(&self) -> Option<&str> {
+        self.remote.as_deref()
+    }
+
     /// The server in use, probing for it the first time. Blocks: run it off the UI thread.
     pub fn current(&self) -> String {
         self.chosen().unwrap_or_else(|| self.reprobe())
+    }
+
+    /// Takes `url` as the server in use without asking it: for a scene, which has no server to ask.
+    pub fn choose(&self, url: &str) {
+        *self.lock() = Some(url.to_owned());
     }
 
     /// The server in use, if one has been picked; never probes.
@@ -92,8 +105,13 @@ pub fn pick(local: &str, remote: Option<&str>) -> Option<String> {
     [Some(local), remote]
         .into_iter()
         .flatten()
-        .find(|url| PROBE.get(format!("{url}/api/health")).call().is_ok())
+        .find(|url| answers(url))
         .map(str::to_owned)
+}
+
+/// Whether the server at `url` answers `/api/health`, within the probe's 2 s.
+pub fn answers(url: &str) -> bool {
+    PROBE.get(format!("{url}/api/health")).call().is_ok()
 }
 
 static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(15))));
@@ -103,15 +121,27 @@ static UPLOADS: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::fr
 static PROBE: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(2))));
 // `/compact` answers when the compaction ends, which takes as long as it takes (`waitForTask` in
 // `server/commands.ts`): no deadline but the one for connecting.
-static COMMANDS: LazyLock<ureq::Agent> = LazyLock::new(|| build(None, None));
-// An event stream stays open for as long as it is watched: only connecting has a deadline.
-static STREAMS: LazyLock<ureq::Agent> = LazyLock::new(|| agent(None));
+static COMMANDS: LazyLock<ureq::Agent> = LazyLock::new(|| build(None, None, None));
+// An event stream stays open for as long as it is watched, so it has no deadline as a whole; but the server sends
+// something (a frame, or its 45 s heartbeat) at least that often, so a read that waits longer than `READ_TIMEOUT`
+// is a server that went without closing the socket (a Mac that slept, a network that changed).
+static STREAMS: LazyLock<ureq::Agent> =
+    LazyLock::new(|| build(None, Some(Duration::from_secs(15)), Some(READ_TIMEOUT)));
+const READ_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(60)
+};
 
 fn agent(global: Option<Duration>) -> ureq::Agent {
-    build(global, Some(Duration::from_secs(15)))
+    build(global, Some(Duration::from_secs(15)), None)
 }
 
-fn build(global: Option<Duration>, recv_response: Option<Duration>) -> ureq::Agent {
+fn build(
+    global: Option<Duration>,
+    recv_response: Option<Duration>,
+    per_read: Option<Duration>,
+) -> ureq::Agent {
     // The OS's own TLS and trust store, so a certificate the device trusts (mkcert's on the LAN) is trusted here.
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
@@ -122,6 +152,7 @@ fn build(global: Option<Duration>, recv_response: Option<Duration>) -> ureq::Age
         .timeout_global(global)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(recv_response)
+        .timeout_per_read(per_read)
         .build()
         .into()
 }
@@ -544,6 +575,53 @@ pub fn set_agent(
     )
 }
 
+/// Every folder of `extensions/` and whether it is on (`GET /api/extensions`).
+pub fn extensions(server: &str) -> Result<Vec<ExtensionInfo>, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        extensions: Vec<ExtensionInfo>,
+    }
+    let mut response = AGENT
+        .get(format!("{server}/api/extensions"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    Ok(json_of::<Answer>(&mut response)?.extensions)
+}
+
+/// Turns a folder on or off (`PUT /api/extensions/:name`); a refusal is the server's own message, as web's
+/// `setExtensionEnabled` throws it.
+pub fn set_extension_enabled(
+    server: &str,
+    name: &str,
+    enabled: bool,
+) -> Result<ExtensionInfo, String> {
+    let mut response = AGENT
+        .put(format!("{server}/api/extensions/{}", uri_component(name)))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .header("content-type", "application/json")
+        .send(serde_json::json!({ "enabled": enabled }).to_string())
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        return json_of(&mut response);
+    }
+    #[derive(serde::Deserialize)]
+    struct Refusal {
+        error: Option<String>,
+    }
+    Err(json_of::<Refusal>(&mut response)
+        .ok()
+        .and_then(|refusal| refusal.error)
+        .unwrap_or_else(|| status.as_u16().to_string()))
+}
+
+/// Asks the supervisor for a new server process (`POST /api/restart`); 409 is a server nothing supervises.
+pub fn restart(server: &str) -> Result<(), String> {
+    post(server, "/api/restart", &serde_json::json!({}))
+}
+
 fn put(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String> {
     AGENT
         .put(format!("{server}{path}"))
@@ -562,16 +640,27 @@ fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String
         .map_err(|error| error.to_string())
 }
 
+/// Whether a read of a stream failed for want of anything to read: ureq hands its own timeout over as an
+/// `io::Error` of kind `Other`.
+fn is_timeout(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::TimedOut
+        || error
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<ureq::Error>())
+            .is_some_and(|source| matches!(source, ureq::Error::Timeout(_)))
+}
+
 /// Follows one event stream (`path`, such as `/api/events?session=7`) on a thread of its own until
 /// `stop` is set, opening it again after it drops (a server restart, or iOS closing it in the
 /// background) one second later, then two, four, and every five, as `web/src/lib/stream.ts` does.
-/// A connection that fails to open picks the server again before the next try, so a stream moves to
-/// the other server when the one in use goes away; a drop after it opened does not.
+/// A connection that fails to open, or that goes silent for `READ_TIMEOUT`, picks the server again before the next
+/// try, so a stream moves to the other server when the one in use goes away; any other drop after it opened does
+/// not.
 /// Each frame reaches `send` as `Ok`; a connection that fails or drops reaches it as `Err`, naming
 /// the server. A frame this client cannot read is skipped. Both streams start with the whole state
 /// on every connect.
-// shortcut: a stop waits for the stream's next frame or heartbeat (45 s at most) to close the
-// socket; close it from here when switching sessions often makes that matter.
+// shortcut: a stop makes the stream send nothing more at once, but its socket closes at the next frame, heartbeat
+// or read timeout; close it from here when switching sessions often makes that matter.
 pub fn follow<T: DeserializeOwned>(
     servers: Servers,
     path: String,
@@ -593,15 +682,26 @@ pub fn follow<T: DeserializeOwned>(
                     failures = 0;
                     let reader = BufReader::new(response.into_body().into_reader());
                     let read = sse::read(reader, |data| {
+                        // A stream that was stopped says nothing more: its frames are of a server no longer asked.
+                        if stop.load(Ordering::Relaxed) {
+                            return false;
+                        }
                         if let Ok(event) = serde_json::from_str(data) {
                             send(Ok(event));
                         }
-                        !stop.load(Ordering::Relaxed)
+                        true
                     });
-                    read.err().map_or_else(
-                        || "the server closed the stream".to_owned(),
-                        |error| error.to_string(),
-                    )
+                    match read.err() {
+                        None => "the server closed the stream".to_owned(),
+                        Some(error) => {
+                            // Silence for longer than a heartbeat: the server may be gone, and the other one
+                            // may be the one that answers.
+                            if is_timeout(&error) {
+                                servers.reprobe();
+                            }
+                            error.to_string()
+                        }
+                    }
                 }
                 Err(error) => {
                     if !fresh {
@@ -669,6 +769,54 @@ mod tests {
         // A refusal (the server's 413 for a body that is too large) is an error, not a path.
         let (url, _) = crate::stub::answering(413, r#"{"error":"body is too large"}"#);
         assert!(upload(&url, "big.bin", vec![0]).is_err());
+    }
+
+    /// A server that opens the event stream (its headers) and then says nothing, and never answers anything else:
+    /// one that vanished without closing its sockets.
+    fn silent() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for mut stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let _ = reader.read_line(&mut line);
+                if line.contains("/api/sessions/events") {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n");
+                }
+                held.push((stream, reader));
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_stream_whose_server_goes_silent_is_given_up_and_moves_to_the_one_that_answers() {
+        let (up, requests) = crate::stub::answering(200, "{}");
+        let silent = silent();
+        let servers = Servers::new(&silent, Some(&up));
+        servers.choose(&silent);
+        let stop = Arc::new(AtomicBool::new(false));
+        follow::<serde_json::Value>(
+            servers.clone(),
+            "/api/sessions/events".to_owned(),
+            stop.clone(),
+            |_| {},
+        );
+        // The read waits `READ_TIMEOUT`, the pick is made again (the silent one gets 2 s to answer), and the
+        // stream opens on the other.
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let reached = std::iter::from_fn(|| {
+            requests
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .ok()
+        })
+        .any(|request| request.line.starts_with("GET /api/sessions/events"));
+        stop.store(true, Ordering::Relaxed);
+        assert!(reached, "the stream never reached the server that answers");
+        assert_eq!(servers.chosen(), Some(up));
     }
 
     // Nothing listens on the discard port, so a connection to it is refused at once.

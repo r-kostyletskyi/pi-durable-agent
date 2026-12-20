@@ -31,8 +31,9 @@ mod theme;
 mod transcript;
 mod turns;
 mod ui;
+mod width;
 
-use rune::{App, AppSpec, ColorScheme, Tx, WakeKey};
+use rune::{App, AppSpec, Tx, WakeKey};
 use state::State;
 use ui::lightbox;
 
@@ -132,9 +133,15 @@ fn main() {
         ("resized", scenes::resized),
         ("alert", scenes::alert),
         ("settings", scenes::settings),
+        ("extensions", scenes::extensions),
+        ("extensions-found", scenes::extensions_found),
+        ("appearance", scenes::appearance),
+        ("appearance-latte", scenes::appearance_latte),
+        ("server", scenes::server),
         ("latte", scenes::sample_latte),
     ];
     spec.setup = Some(|s: &mut State, waker| {
+        s.settings.extensions.listed.set_waker(waker.clone());
         s.sent.set_waker(waker.clone());
         s.stopped.set_waker(waker.clone());
         s.skills.set_waker(waker.clone());
@@ -153,11 +160,7 @@ fn main() {
     app.on_ready(move |_| {
         handle.update(|s, tx| {
             // The window's own chrome (title bar, scroll bars) follows the flavour, not the system.
-            tx.set_color_scheme(if s.theme.flavour.dark() {
-                ColorScheme::Dark
-            } else {
-                ColorScheme::Light
-            });
+            tx.set_color_scheme(s.theme.flavour.color_scheme());
             stream::follow_list(s);
             shell::read_layout(s);
         })

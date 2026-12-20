@@ -420,10 +420,55 @@ pub fn folder_picker(s: &mut State) {
     s.folder_picker = FolderPicker::Open(Box::new(browse));
 }
 
-/// The settings sheet, which a later step fills.
+/// The settings sheet over the sample: the session's model and folder, the switches of the extensions that ask for
+/// one, and the server's addresses, the remote one in use because the local one does not answer.
 pub fn settings(s: &mut State) {
     sample(s);
+    s.servers = crate::api::Servers::new(
+        "http://127.0.0.1:8788",
+        Some("https://studio.tail1a2b3.ts.net:8443"),
+    );
+    s.servers.choose("https://studio.tail1a2b3.ts.net:8443");
     s.shell.settings = true;
+    s.settings.extensions.rows = serde_json::from_str(
+        r#"[
+        {"name":"auto-title","title":"Auto titles","description":"Name a session from its first question.","toggle":true,"enabled":true,"installed":true},
+        {"name":"cost-meter","title":"Cost meter","description":"Show what a session has spent under the composer.","toggle":true,"enabled":false,"installed":false},
+        {"name":"git-status","title":"Git status","description":"The branch and its changes in the status bar.","enabled":true,"installed":false,"error":"Cannot find module './server/git.ts'"},
+        {"name":"worktrees","title":"Worktrees","description":"Start a session in a new git worktree.","enabled":true,"installed":true}
+    ]"#,
+    )
+    .ok();
+    crate::shell::settings::server_shown(s, false, true);
+}
+
+/// The Extensions dialog over the sheet: each folder with its switch, its state, and why one did not load.
+pub fn extensions(s: &mut State) {
+    settings(s);
+    s.settings.finder = Some(TextEdit::default());
+}
+
+/// The same, narrowed by a search.
+pub fn extensions_found(s: &mut State) {
+    settings(s);
+    s.settings.finder = Some(TextEdit::new("git"));
+}
+
+/// The Appearance dialog over the sheet.
+pub fn appearance(s: &mut State) {
+    settings(s);
+    s.settings.appearance = true;
+}
+
+pub fn appearance_latte(s: &mut State) {
+    appearance(s);
+    s.theme = Theme::new(Flavour::Latte);
+}
+
+/// An address that cannot be saved: what is wrong, over Save.
+pub fn server(s: &mut State) {
+    settings(s);
+    crate::shell::settings::server_typed(s, "http://127.0.0.1:8788", "studio.local:8443");
 }
 
 pub fn sample_latte(s: &mut State) {

@@ -3,7 +3,7 @@
 
 use rune::{El, col, row};
 
-use super::sessions_status;
+use super::{sessions_status, settings};
 use crate::State;
 use crate::protocol::ClientStatus;
 use crate::theme::SM;
@@ -80,7 +80,7 @@ pub fn view(s: &State, window_width: f32, touch: bool) -> El {
                 ICON_SM,
                 Some(s.shell.settings),
             )
-            .on_press(|s: &mut State| s.shell.settings = true),
+            .on_press(settings::open),
         );
     col()
         .key("status-bar")

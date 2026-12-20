@@ -9,6 +9,7 @@
 use crate::diff::DiffLayout;
 use crate::persist::Writer;
 use crate::theme::Flavour;
+use crate::width::Width;
 
 const APP_ID: &str = "pi-durable-agent";
 
@@ -60,6 +61,26 @@ impl Prefs {
             .get::<String>("flavour")
             .and_then(|name| Flavour::from_name(&name))
             .unwrap_or_default()
+    }
+
+    pub fn set_flavour(&self, flavour: Flavour) {
+        self.writer.set("flavour", flavour.name().to_owned());
+    }
+
+    /// How wide the conversation's column is: comfortable unless `width` says another, as web's `width`.
+    pub fn width(&self) -> Width {
+        self.read
+            .get::<String>("width")
+            .and_then(|name| Width::from_name(&name))
+            .unwrap_or_default()
+    }
+
+    pub fn set_width(&self, width: Width) {
+        self.writer.set("width", width.name().to_owned());
+    }
+
+    pub fn set_diff_layout(&self, layout: DiffLayout) {
+        self.writer.set("diff_layout", layout.name().to_owned());
     }
 
     /// How an edit's diff is laid out: unified unless `diff_layout` says `split`, as web's `diff-layout`.
@@ -127,9 +148,18 @@ impl Prefs {
         self.read.get("local_url")
     }
 
-    /// Replaces the built-in address of the server reached from elsewhere.
+    /// Replaces the built-in address of the server reached from elsewhere. An empty one is kept: it says
+    /// there is none, where no key leaves the built-in one in force.
     pub fn remote_url(&self) -> Option<String> {
         self.read.get("remote_url")
+    }
+
+    pub fn set_local_url(&self, url: &str) {
+        self.writer.set("local_url", url.to_owned());
+    }
+
+    pub fn set_remote_url(&self, url: &str) {
+        self.writer.set("remote_url", url.to_owned());
     }
 }
 

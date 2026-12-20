@@ -11,6 +11,15 @@ pub enum DiffLayout {
 }
 
 impl DiffLayout {
+    pub const ALL: [Self; 2] = [Self::Unified, Self::Split];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Unified => "unified",
+            Self::Split => "split",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "unified" => Some(Self::Unified),

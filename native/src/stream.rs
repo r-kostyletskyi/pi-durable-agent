@@ -69,10 +69,20 @@ pub fn open(s: &mut State, id: u64) {
     s.prefs.set_last_session(id);
     s.last_session = Some(id);
     reset_transcript(s);
-    let Some(waker) = s.waker.clone() else { return };
+    if s.waker.is_none() {
+        return;
+    }
     composer::completion::fetch(s, id);
+    follow_session(s, id);
+}
+
+/// Starts the stream of session `id`; one already following another is stopped first.
+fn follow_session(s: &mut State, id: u64) {
+    let Some(waker) = s.waker.clone() else { return };
     let stop = Arc::new(AtomicBool::new(false));
-    s.stream = Some(stop.clone());
+    if let Some(old) = s.stream.replace(stop.clone()) {
+        old.store(true, Ordering::Relaxed);
+    }
     let outbox = s.outbox.clone();
     api::follow(
         s.servers.clone(),
@@ -126,20 +136,45 @@ fn reset_transcript(s: &mut State) {
     }
 }
 
-/// Follows the session list for as long as the app runs.
+/// Follows the session list for as long as the app runs; a stream already following it is stopped first.
 pub fn follow_list(s: &mut State) {
     let Some(waker) = s.waker.clone() else { return };
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Some(old) = s.list_stream.replace(stop.clone()) {
+        old.store(true, Ordering::Relaxed);
+    }
     let outbox = s.outbox.clone();
     api::follow(
         s.servers.clone(),
         "/api/sessions/events".to_owned(),
-        Arc::new(AtomicBool::new(false)),
+        stop,
         move |event| {
             if outbox.send(Frame::List(event)).is_ok() {
                 waker();
             }
         },
     );
+}
+
+/// Stops both streams, for the moment between one server and the next.
+pub fn stop(s: &mut State) {
+    for flag in [s.list_stream.take(), s.stream.take()]
+        .into_iter()
+        .flatten()
+    {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Opens both streams again, on the server `s.servers` names now: the old ones are stopped first, so no
+/// stream is left following the server that was. The transcript starts over from its new `hello`.
+pub fn reconnect(s: &mut State) {
+    s.connected = false;
+    follow_list(s);
+    if let Some(id) = s.current {
+        reset_transcript(s);
+        follow_session(s, id);
+    }
 }
 
 /// Puts a fetched page of older entries in front of the transcript; false when it answered an
@@ -228,6 +263,9 @@ pub fn answers(s: &mut State, tx: &mut Tx) -> bool {
                 }
             }
         };
+    }
+    if let Some(answer) = s.settings.extensions.listed.take() {
+        changed |= shell::settings::extensions_loaded(s, answer);
     }
     changed |= ui::diff::arrived(s);
     if let Some((attempt, page)) = s.older.take() {

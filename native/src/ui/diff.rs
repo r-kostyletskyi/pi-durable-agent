@@ -11,7 +11,8 @@ use super::markdown::syntax_theme;
 use crate::State;
 use crate::diff::{DiffLayout, edit_patch};
 use crate::protocol::ClientEntry;
-use crate::theme::{CHAT_WIDTH, Theme, text as type_, text::LEADING_DIFF, text::tabular};
+use crate::theme::{Theme, text as type_, text::LEADING_DIFF, text::tabular};
+use crate::width::Width;
 
 /// Narrower than this, two columns are each too narrow to read: the card keeps one.
 const SPLIT_FROM: f32 = 560.0;
@@ -22,8 +23,8 @@ const AROUND_THE_CARD: f32 = 2.0 + 42.0 + 14.0;
 
 /// The width of a card in a transcript column `viewport` points wide: web measures the card itself
 /// (`use-room.ts`); this is the same box from the column.
-pub fn card_width(viewport: f32) -> f32 {
-    (viewport - COLUMN_PADDING).min(CHAT_WIDTH) - AROUND_THE_CARD
+pub fn card_width(viewport: f32, width: Width) -> f32 {
+    (viewport - COLUMN_PADDING).min(width.column().unwrap_or(f32::MAX)) - AROUND_THE_CARD
 }
 
 /// The mode a card of `width` points shows in, as the `layout` preference asks.
@@ -51,7 +52,7 @@ pub fn prepare(s: &mut State, entry: u64, diff: &str, path: Option<&str>) {
         file.new_path = path.map(str::to_owned);
     }
     let mut state = DiffState::new(files);
-    state.set_mode(mode_for(s.diff_layout, card_width(s.viewport.0)));
+    state.set_mode(mode_for(s.diff_layout, card_width(s.viewport.0, s.width)));
     s.diffs.insert(entry, state);
 }
 
@@ -102,7 +103,7 @@ pub fn arrived(s: &mut State) -> bool {
 
 /// A card follows the column when it grows wide enough for two sides, or narrow enough for one.
 pub fn follow_width(s: &mut State) {
-    let mode = mode_for(s.diff_layout, card_width(s.viewport.0));
+    let mode = mode_for(s.diff_layout, card_width(s.viewport.0, s.width));
     for state in s.diffs.values_mut() {
         if state.mode() != mode {
             state.set_mode(mode);
@@ -242,11 +243,18 @@ mod tests {
 
     #[test]
     fn a_card_is_the_transcripts_column_less_what_is_around_it_and_never_wider_than_the_chat() {
-        assert_eq!(card_width(400.0), 400.0 - 32.0 - 58.0);
-        // The column stops growing at `CHAT_WIDTH`: a wide window does not make a card wider.
-        assert_eq!(card_width(3000.0), CHAT_WIDTH - 58.0);
+        let comfortable = Width::Comfortable;
+        assert_eq!(card_width(400.0, comfortable), 400.0 - 32.0 - 58.0);
+        // The column stops growing at the chat width: a wide window does not make a card wider, unless the
+        // width setting lets the column grow.
+        assert_eq!(card_width(3000.0, comfortable), 736.0 - 58.0);
+        assert_eq!(card_width(3000.0, Width::Wide), 1152.0 - 58.0);
+        assert_eq!(card_width(3000.0, Width::Full), 3000.0 - 32.0 - 58.0);
         // 736 - 58 = 678 holds two sides; a phone's 390 - 90 = 300 does not.
-        assert!(card_width(3000.0) >= SPLIT_FROM && card_width(390.0) < SPLIT_FROM);
+        assert!(
+            card_width(3000.0, comfortable) >= SPLIT_FROM
+                && card_width(390.0, comfortable) < SPLIT_FROM
+        );
     }
 
     #[test]

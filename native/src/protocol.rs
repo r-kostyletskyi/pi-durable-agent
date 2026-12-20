@@ -276,6 +276,22 @@ pub struct SkillInfo {
     pub description: String,
 }
 
+/// One folder of `extensions/` as the owner sees it (`GET /api/extensions`, `ExtensionInfo`): `toggle` asks for a
+/// switch in Settings, `error` is why its last load failed.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ExtensionInfo {
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub toggle: bool,
+    pub enabled: bool,
+    #[serde(default)]
+    pub installed: bool,
+    pub error: Option<String>,
+}
+
 /// One model the picker offers (`ModelChoice`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -19,7 +19,7 @@ use std::borrow::Cow;
 
 use rune::{El, GrowthSpec, ScrollPos, ScrollSource, ScrollSpec, Tx, col, text};
 
-use crate::theme::{CHAT_WIDTH, text as type_};
+use crate::theme::text as type_;
 use crate::{State, api};
 
 /// The height a turn is taken to have until it is on screen.
@@ -129,10 +129,8 @@ pub fn view(s: &State) -> El {
         })
         .child(
             col().w_full().items_center().child(
-                col()
-                    .key("turns")
-                    .w_full()
-                    .max_w(CHAT_WIDTH + 32.0)
+                s.width
+                    .cap(col().key("turns").w_full())
                     .padding(16.0)
                     .gap(16.0)
                     .growth(GrowthSpec::default())

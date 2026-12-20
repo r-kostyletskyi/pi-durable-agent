@@ -21,7 +21,10 @@ cargo run -- --snap target/working.png --scene working # the menu under the stat
 cargo run -- --snap target/collapsed.png --scene collapsed   # the sidebar folded to its rail
 cargo run -- --snap target/resized.png --scene resized # the sidebar dragged wider
 cargo run -- --snap target/alert.png --scene alert     # another session's notice, at the top right
-cargo run -- --snap target/settings.png --scene settings   # the settings sheet, empty until its step
+cargo run -- --snap target/settings.png --scene settings   # the settings sheet: session, switches, server addresses
+cargo run -- --snap target/extensions.png --scene extensions   # its Extensions dialog (also extensions-found, a search)
+cargo run -- --snap target/appearance.png --scene appearance   # its Appearance dialog: flavour, width, diffs (also appearance-latte)
+cargo run -- --snap target/server.png --scene server   # an address that cannot be saved
 cargo run -- --snap target/folders.png --scene folders # folders and sections, a hue, "4 more", a worktree, marks
 cargo run -- --snap target/row-menu.png --scene row-menu   # a session's menu (also folder-menu)
 cargo run -- --snap target/rename.png --scene rename   # the rename form (also delete, undo)
@@ -110,11 +113,41 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
     app (working, ready or offline from the list stream, an issue in the danger tone) and, in `Menu`, the
     sessions at work and the ones finished unseen; the server's `start`, `center` and `end` fields drawn
     as data by the code the composer's line uses (`ui/status_field.rs`; under `sm` the `end` ones go and a
-    `center` one loses its label); the settings gear, which opens a sheet that is empty until its step.
+    `center` one loses its label); the settings gear, which opens Settings.
     The menu's rows are web's `SessionRowContent` (mark, title over folder in mono, age), pressable and
     Tab stops; the arrow keys do not move between them (`Menu` takes only its own items for that).
     "All sessions" is Home, as web's. A field of the `title` slot is a small line under the conversation's
     title.
+  - **Settings** (`settings.rs`, `settings/`, web's `settings/`): a sheet from the right edge, 360 points on a wide
+    window and the whole window below `sm`, over everything, the status bar too; Escape or a press outside closes it.
+    Its sections are web's order: **Session** (the open session's model, as `provider/id` like web's, and its folder), **Extensions**
+    (a `Switch` for each folder `GET /api/extensions` lists with `toggle`; none, no section), then the native-only
+    **Server**; the footer holds the Extensions and Appearance buttons and Restart. A switch moves at once, asks
+    `PUT /api/extensions/:name` with `{enabled}`, takes the folder the server answers with and reads the list again;
+    a refusal puts it back and says the server's words on the folder's row in the dialog, or as a toast when the dialog
+    is not open (web's sheet waits for the answer and then reads the list, which comes to the same). A list read while a
+    change is on its way is dropped, so it cannot move a switch back. `extensions_dialog.rs` is the dialog (search by
+    `fuzzy_match` with the title's weight of web, each row's title, description, installed or not, and its failure); web's
+    `details.tsx` pages are React and have no counterpart: a row shows the data the server sends and nothing more, and
+    extensions' own settings sections, which are browser components too, leave nothing here. `appearance.rs` is web's
+    Appearance dialog: the four flavours as cards each drawn in its own colours (a radio group of buttons, since a
+    `RadioGroup` of the kit draws a dot web's cards do not), and `SegmentedControl`s for the width (comfortable 736 pt,
+    wide 1152, full) and the diff layout (the kit's segments are all as wide as the widest label, where web's are as wide
+    as their own); each applies at once and is kept in the prefs (`flavour`, `width`,
+    `diff_layout`). A flavour is the theme every view reads (`Theme::new`, and `Theme::kit` is one per flavour), the
+    window's chrome (`Tx::set_color_scheme`), and the memo versions of the session list and of Markdown carry the
+    flavour, which `RUNE_VERIFY_MEMO` checks on a switch in `settings/tests.rs`. A width reaches the transcript's
+    column, the composer's and a diff card's room (`Width::cap`); a layout or a width moves the open cards between one
+    column and two. **Restart** is `POST /api/restart`: "Restarting. Running work continues after the restart.", and
+    web's single "Could not restart. Start the app with pnpm dev or pnpm start." for any refusal, the 409 of a server
+    nothing supervises included. **Server** (`server.rs`) edits the two addresses of the section below: it says which
+    is in use and whether each answers (`GET /api/health`, 2 s, asked when the sheet opens), checks that each is an
+    `http` or `https` URL with a host (an empty remote is none, an empty local is refused), and Save keeps in the
+    prefs only the address that was changed (one left alone stays the built-in or the environment's), picks the server
+    again (`Servers::reprobe`, the only thing waited for) and opens both streams anew: the old ones are stopped first
+    (`stream::stop`: a stopped stream sends nothing once it sees the stop; its socket closes at the next frame,
+    heartbeat or the read timeout), and the new ones start once the pick is made, so none is left on the server that
+    was; the labels' probes and the extensions list follow. Web's Rebuild button is not here: it builds web's `dist/`.
   - **Home** (`home.rs`) is the page when no session is open: what is working, what is not viewed, and the 20
     most recent, and New session, which asks for the folder as the sidebar's plus does. A session started from
     another has no row anywhere (`folders::sidebar_sessions`); the one that started it shows it at work.
@@ -177,7 +210,10 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   the SSE with `src/sse.rs`, sends each frame through one channel and wakes `poll` with Rune's
   `Waker`; `poll` applies a session's frames only while that session is open. A dropped stream
   opens again after 1, 2, 4, then every 5 s, as web's `stream.ts` does, which also covers iOS
-  closing it in the background; both streams send their whole state on connect. The list applies
+  closing it in the background; both streams send their whole state on connect. A read that waits 60 s (per
+  read, not per connection: the server's heartbeat comes every 45 s) is a server that went without closing the
+  socket, so the stream ends, the server is picked again and it opens again, on the other server if that is the one
+  that answers. The list applies
   frames as web's `session-list.ts` does (`protocol::with_sessions_event`), keeps its rows while
   reconnecting, and shows the error only while it has none. A headless test has no waker and
   opens no stream, so tests never reach a server.
@@ -212,9 +248,9 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   reads the patch. The card's state is made, keyed by the result entry, when its step is open and its
   result is there, whichever comes later (`fold_with`, then `diff::arrived` from `poll`), not for every
   step that might open, and the view draws it `whole`, stacked in the transcript's own scroll. The prefs key
-  `diff_layout` (`unified`, the default, or `split`; the Settings picker is a later step) picks the
+  `diff_layout` (`unified`, the default, or `split`; Settings' Appearance sets it) picks the
   layout, and split needs a card 560 pt wide as web's `useRoom` measures it (here the column less what is
-  around the card); a card follows the column's width. Colours are `DiffLook`'s slots set from the roles, as web's `diffOptions` sets pierre's.
+  around the card, the column held to the `width` setting); a card follows the column's width. Colours are `DiffLook`'s slots set from the roles, as web's `diffOptions` sets pierre's.
 - **Pictures** (`src/images.rs`): `GET /api/entry-image` for a tool's, `GET /api/uploads` for a
   message's files, fetched and decoded by Rune's `ImageCache` on workers of its own (`fetch_keyed`,
   thumbnails decoded at card size with `fetch_keyed_scaled`). The cache holds its images weakly, so
@@ -312,7 +348,7 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   them in: local is `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of
   `docs/running.md`, which proxies `/api` to the server; remote is `$PI_DURABLE_REMOTE_URL`, such as
   Tailscale Serve's `https://<machine>.<tailnet>.ts.net:8443`. Rebuild when the Mac's address changes.
-  The app asks `GET /api/health` of local, then remote, 2 s each, and uses the first that answers, so
+  Settings edits both. The app asks `GET /api/health` of local, then remote, 2 s each, and uses the first that answers, so
   local wins when both do. It asks again only when a stream fails to open (`api::follow`, inside the
   reconnect backoff, never per frame), so a stream moves to the other server when the one in use goes
   away. The sidebar's last line names the server in use.
@@ -326,7 +362,8 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   atomically, and starts empty (keeping `prefs.json.bad`) when the file is corrupt. `RUNE_PREFS_DIR`
   moves the folder. The keys are `flavour`, `last_session` (reopened once the first list shows it
   still exists, as web's `localStorage` `session`), `sidebar_width` and `sidebar_collapsed` (web's
-  `sidebarWidth` and `sidebarCollapsed`), `local_url` and `remote_url`. What was sent to each session
+  `sidebarWidth` and `sidebarCollapsed`), `width` and `diff_layout` (web's `width` and `diff-layout`), `local_url`
+  and `remote_url` (an empty `remote_url` says there is none, where no key leaves the built-in one in force). What was sent to each session
   is not here but in `history.json` beside it (`composer/history.rs`: the 50 sessions used last, 100 messages
   each), so a send does not rewrite `prefs.json`. **Nothing writes on the UI thread**: Rune's `Prefs::set`
   reloads, parses and `fsync`s the file (5 ms warm, 16 ms cold), which Rune's own warning caught in `poll`
@@ -404,11 +441,13 @@ depends on it:
   `session.new`, `session.prev`, `session.next`, `session.rename`), the working-state mark's motion (the mark is
   web's reduced-motion look), the favicon on Home, extensions' status items, header items and home groups, the
   folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);
-- settings: the sheet and its gear are there, its content is not;
 - platforms: iPad, a macOS `.app`, a Windows cross-build.
 
 Left for later, on purpose:
 
+- **Settings left out**: web's Rebuild button (it builds web's `dist/`), the extensions' details pages and their
+  own sections of the sheet (React components). The sheet and its dialogs above a phone's keyboard are not tried on a
+  device.
 - **Extensions' native halves** (`extensions/<name>/native/`, in Rust). The React `web.tsx` halves
   cannot run here. When the first one is needed: `test/extension-layout.test.ts`,
   `docs/extensions.md` and `AGENTS.md` must allow the folder; Rust links statically, so the app's

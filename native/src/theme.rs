@@ -7,7 +7,7 @@
 use std::sync::OnceLock;
 
 use rune::tok::TextStyle;
-use rune::{Color, El, Shadow};
+use rune::{Color, ColorScheme, El, Shadow};
 use rune_kit::{
     DialogMetrics, Kit, PaletteFocus, PaletteSeed, Radius, SegmentedLook, SegmentedMetrics,
 };
@@ -177,6 +177,8 @@ pub enum Flavour {
 }
 
 impl Flavour {
+    pub const ALL: [Self; 4] = [Self::Latte, Self::Frappe, Self::Macchiato, Self::Mocha];
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::Latte => "latte",
@@ -187,14 +189,21 @@ impl Flavour {
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Latte, Self::Frappe, Self::Macchiato, Self::Mocha]
-            .into_iter()
-            .find(|flavour| flavour.name() == name)
+        Self::ALL.into_iter().find(|flavour| flavour.name() == name)
     }
 
     /// Whether the flavour is dark: what Rune's own chrome and rune-kit's styles ask for.
     pub const fn dark(self) -> bool {
         !matches!(self, Self::Latte)
+    }
+
+    /// What the window's own chrome (title bar, scroll bars) is told, instead of following the system.
+    pub const fn color_scheme(self) -> ColorScheme {
+        if self.dark() {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        }
     }
 
     const fn palette(self) -> &'static Palette {
@@ -285,6 +294,10 @@ impl Theme {
             // The hairline `SplitView` draws between the sidebar and the conversation: web's soft edge. The same
             // colour also draws `Menu` separators and `rune-kit`'s scroll bars, which web draws in it too.
             kit.c.border_muted = self.edge_soft;
+            // Web's `Switch`: an `edge` track, a `canvas` thumb, and the accent when on.
+            kit.c.layer_04 = self.edge;
+            kit.c.knob = self.canvas;
+            kit.c.knob_on = self.canvas;
             kit.metrics.dialog = Some(DialogMetrics {
                 fill: Some(self.panel),
                 border_width: 1.0,
@@ -475,6 +488,8 @@ pub const STRIPE: f32 = 3.0;
 pub const HEADER: f32 = 45.0;
 /// Web's `--chat-width` default, 46rem: the transcript's text stays this wide in a wide window.
 pub const CHAT_WIDTH: f32 = 736.0;
+/// The `wide` choice of the width setting, 72rem.
+pub const CHAT_WIDTH_WIDE: f32 = 1152.0;
 
 /// The mono face, JetBrains Mono from `web/src/fonts`, as Rune's `AppSpec::families` names it.
 pub const MONO: &str = "JetBrains Mono";
