@@ -462,8 +462,10 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   the missing line and writes `halves::<S>()`, which calls each half's `half::<S>()`: the core names no
   extension. A half is generic over the app's state (`S: Host`), as `rune-kit`'s components are, because
   Rune's handlers and the kit's (`Popover::on_close`) take `Fn(&mut S)` for the app's own `S`; `Host` gives it
-  the theme (`native/sdk/src/theme.rs`, which the app uses too), the open session, the server's actions
-  (`api::action`, web's `callAction`) and its own state in a `Store` keyed by type. A half is drawn and its
+  the theme (`native/sdk/src/theme.rs`, which the app uses too), the sessions, the server's actions
+  (`api::action`, web's `callAction`), toasts, the draft and its own state in a `Store` keyed by type. The
+  app's parts halves draw with live in the SDK too: `switch`, `alert`, `icon_button`, `text_button`,
+  `progress` and `format`. A half is drawn and its
   poll runs while `GET /api/extensions` (read at start and by Settings) lists its folder as on, so a switch
   in Settings hides it at once. A new or changed half needs a rebuild; there is no live reload.
 
@@ -577,7 +579,7 @@ Left for later, on purpose:
   own sections of the sheet (React components). The sheet and its dialogs above a phone's keyboard are not tried on a
   device.
 - **What the extensions' native halves can reach** grows with the halves: `Host` and `native/sdk/` hold what
-  the ported ones need and nothing more. A slot web has and the SDK does not (the composer's row, the
-  session menu, panels, pages, details pages) is added by the first half that needs it.
+  the ported ones need and nothing more. A slot web has and the SDK does not (panels, pages, the folder
+  picker's options, the session row's items) is added by the first half that needs it.
 - **Protocol types.** `shared/protocol.ts` is mirrored by hand in Rust as the client needs each
   type; generate them only when the copies start to drift.
