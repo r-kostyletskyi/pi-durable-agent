@@ -4,7 +4,8 @@
 #
 # Needs once: an Apple ID in Xcode (Settings → Accounts), and any Xcode iOS project with bundle id
 # $BUNDLE_ID run on the iPhone, so Xcode writes the profile. A free team's profile lasts 7 days: when
-# it expires, press Run in that project again. Overrides: BUNDLE_ID, DEVICE (a UDID), PI_DURABLE_URL.
+# it expires, press Run in that project again. Overrides: BUNDLE_ID, DEVICE (a UDID),
+# PI_DURABLE_LOCAL_URL, PI_DURABLE_REMOTE_URL.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -46,10 +47,13 @@ if [[ -z "${DEVICE:-}" ]]; then
     [[ -n "$DEVICE" ]] || die "no paired iPhone: connect it and trust this Mac"
 fi
 
-# The app is built with the server's address in it: by default `pnpm preview:phone` on this Mac's LAN
-# address, which is HTTPS once mkcert's certificate is set up (docs/running.md).
-export PI_DURABLE_URL="${PI_DURABLE_URL:-https://$(ipconfig getifaddr en0):5192}"
-echo "ios-device: server $PI_DURABLE_URL"
+# The app is built with its two server addresses in it (an iPhone app has no environment). Local is
+# `pnpm preview:phone` on this Mac's LAN address, HTTPS once mkcert's certificate is set up; remote is
+# $PI_DURABLE_REMOTE_URL when set, such as Tailscale Serve's `https://<machine>.<tailnet>.ts.net:8443`
+# (docs/running.md). The app uses the first that answers, local first.
+export PI_DURABLE_LOCAL_URL="${PI_DURABLE_LOCAL_URL:-https://$(ipconfig getifaddr en0):5192}"
+echo "ios-device: local  $PI_DURABLE_LOCAL_URL"
+echo "ios-device: remote ${PI_DURABLE_REMOTE_URL:-(none)}"
 cargo build --target aarch64-apple-ios $([[ $PROFILE == release ]] && echo --release)
 
 # Rune's own bundler, from the checkout Cargo already fetched for the pinned rev.

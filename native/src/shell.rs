@@ -4,18 +4,15 @@
 mod conversation;
 mod sidebar;
 
-use rune::tok;
 use rune::{Cx, El, Transition, col, el, row};
 
 use crate::State;
 
 /// Web's `lg` breakpoint: from this width on the sidebar stays beside the conversation.
 const WIDE: f32 = 1024.0;
-/// The height of a header: a touch target on the phone, the titlebar on macOS.
-const BAR: f32 = 44.0;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
+    let t = &s.theme;
     let wide = cx.window_size().0 >= WIDE;
     let [top, right, bottom, left] = cx.safe_area();
     // The software keyboard covers the bottom: the composer rides above it.
@@ -27,8 +24,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         row()
             .w_full()
             .h_full()
-            .child(sidebar::view(s, lights, sidebar::WIDTH))
-            .child(el().w(1.0).h_full().fill(t.separator))
+            .child(sidebar::view(s, lights, sidebar::WIDTH, true))
             .child(conversation::view(s, false, 0.0))
     } else {
         row()
@@ -41,9 +37,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .fill(t.shadow)
+            .fill(t.sunken.alpha(0.7))
             .child(
-                sidebar::view(s, lights, sidebar::DRAWER_WIDTH)
+                sidebar::view(s, lights, sidebar::DRAWER_WIDTH, false)
                     .transition(Transition::slide())
                     .modal(true, |s: &mut State| s.drawer = false),
             )
@@ -55,7 +51,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pr(right)
         .pb(bottom)
         .pl(left)
-        .fill(t.bg)
+        .fill(t.sunken)
         .child(frame)
         .children(drawer)
 }

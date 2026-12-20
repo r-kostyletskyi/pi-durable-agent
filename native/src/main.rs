@@ -8,18 +8,23 @@
 mod api;
 mod composer;
 mod conversation;
+mod prefs;
 mod protocol;
 mod shell;
 mod sse;
+mod theme;
 mod transcript;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use api::Servers;
 use conversation::Conversation;
+use prefs::Prefs;
 use protocol::{ServerEvent, SessionSummary, SessionsEvent};
-use rune::{App, AppSpec, Latest, TextEdit, Tx, Waker};
+use rune::{App, AppSpec, ColorScheme, Latest, TextEdit, Tx, Waker};
+use theme::{Flavour, Theme};
 
 /// What the stream threads hand the UI thread, each frame tagged by the stream it came from.
 enum Frame {
@@ -34,11 +39,16 @@ enum Status {
 }
 
 struct State {
-    server: String,
+    theme: Theme,
+    prefs: Prefs,
+    /// The two servers, and the one the streams and sends use.
+    servers: Servers,
     rows: Vec<SessionSummary>,
     status: Status,
     /// The open session, by id: rows come and go under it.
     current: Option<u64>,
+    /// The session of the last run, opened once the first list shows it still exists.
+    restore: Option<u64>,
     /// Whether the session list is open over the conversation, on a narrow window.
     drawer: bool,
     /// The open session's transcript, fed by its event stream.
@@ -60,9 +70,17 @@ struct State {
 
 impl State {
     fn new() -> Self {
+        Self::with(Prefs::open())
+    }
+
+    /// A headless test passes `Prefs::memory()`, so it never reads or writes the real file.
+    fn with(prefs: Prefs) -> Self {
         let (outbox, inbox) = channel();
         Self {
-            server: api::server(),
+            theme: Theme::new(prefs.flavour()),
+            servers: Servers::from_prefs(&prefs),
+            restore: prefs.last_session(),
+            prefs,
             rows: Vec::new(),
             status: Status::Loading,
             current: None,
@@ -86,6 +104,7 @@ fn open(s: &mut State, id: u64) {
         return;
     }
     s.current = Some(id);
+    s.prefs.set_last_session(id);
     s.conversation = Conversation::default();
     if let Some(stop) = s.stream.take() {
         stop.store(true, Ordering::Relaxed);
@@ -95,7 +114,7 @@ fn open(s: &mut State, id: u64) {
     s.stream = Some(stop.clone());
     let outbox = s.outbox.clone();
     api::follow(
-        s.server.clone(),
+        s.servers.clone(),
         format!("/api/events?session={id}"),
         stop,
         move |event: Result<ServerEvent, String>| {
@@ -114,7 +133,7 @@ fn follow_list(s: &mut State) {
     let Some(waker) = s.waker.clone() else { return };
     let outbox = s.outbox.clone();
     api::follow(
-        s.server.clone(),
+        s.servers.clone(),
         "/api/sessions/events".to_owned(),
         Arc::new(AtomicBool::new(false)),
         move |event| {
@@ -152,6 +171,11 @@ fn sample_drawer(s: &mut State) {
     s.drawer = true;
 }
 
+fn sample_latte(s: &mut State) {
+    sample(s);
+    s.theme = Theme::new(Flavour::Latte);
+}
+
 fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
     answers(s)
 }
@@ -168,6 +192,12 @@ fn answers(s: &mut State) -> bool {
             Frame::List(Ok(event)) => {
                 s.rows = protocol::with_sessions_event(std::mem::take(&mut s.rows), event);
                 s.status = Status::Ready;
+                if let Some(id) = s.restore.take()
+                    && s.current.is_none()
+                    && s.rows.iter().any(|row| row.id == id)
+                {
+                    open(s, id);
+                }
             }
             // Rows already shown stay while the stream reconnects; only an empty list says why.
             Frame::List(Err(error)) if s.rows.is_empty() => s.status = Status::Failed(error),
@@ -187,8 +217,17 @@ fn answers(s: &mut State) -> bool {
 }
 
 fn main() {
+    // Process-wide, so before the first window shapes any text.
+    for font in theme::MONO_FONTS {
+        rune::text::add_static_font(font);
+    }
     let mut spec = AppSpec::new("pi-durable-agent", (1100.0, 720.0), State::new, shell::view);
-    spec.scenes = &[("sample", sample), ("drawer", sample_drawer)];
+    spec.families = (theme::SANS, theme::MONO);
+    spec.scenes = &[
+        ("sample", sample),
+        ("drawer", sample_drawer),
+        ("latte", sample_latte),
+    ];
     spec.setup = Some(|s: &mut State, waker| {
         s.sent.set_waker(waker.clone());
         s.waker = Some(waker);
@@ -196,8 +235,18 @@ fn main() {
     spec.poll = Some(poll);
     let app = App::new(spec);
     let handle = app.handle();
-    app.on_ready(move |_| handle.update(|s, _| follow_list(s)))
-        .run();
+    app.on_ready(move |_| {
+        handle.update(|s, tx| {
+            // The window's own chrome (title bar, scroll bars) follows the flavour, not the system.
+            tx.set_color_scheme(if s.theme.flavour.dark() {
+                ColorScheme::Dark
+            } else {
+                ColorScheme::Light
+            });
+            follow_list(s);
+        })
+    })
+    .run();
 }
 
 #[cfg(test)]
@@ -207,7 +256,7 @@ mod tests {
 
     #[test]
     fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
-        let mut state = State::new();
+        let mut state = State::with(Prefs::memory());
         sample(&mut state);
         let mut rt = Runtime::new(
             state,
@@ -232,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_wide_window_keeps_the_list_beside_the_conversation() {
-        let mut state = State::new();
+        let mut state = State::with(Prefs::memory());
         sample(&mut state);
         let mut rt = Runtime::new(
             state,
@@ -252,11 +301,25 @@ mod tests {
     }
 
     #[test]
+    fn the_last_session_reopens_once_the_first_list_shows_it_and_a_gone_one_is_dropped() {
+        let list = r#"{"type":"sessions","sessions":[{"id":2,"title":"a","busy":false,"archived":false,"activeAt":1,"unseen":false}]}"#;
+        for (last, opened) in [(2, Some(2)), (9, None)] {
+            let mut s = State::with(Prefs::memory());
+            s.restore = Some(last);
+            let event = serde_json::from_str(list).unwrap();
+            s.outbox.send(Frame::List(Ok(event))).unwrap();
+            answers(&mut s);
+            assert_eq!(s.current, opened);
+            assert_eq!(s.restore, None);
+        }
+    }
+
+    #[test]
     fn a_send_the_server_refuses_keeps_the_draft_and_says_why() {
-        let mut s = State::new();
+        let mut s = State::with(Prefs::memory());
         sample(&mut s);
         // Nothing listens on the discard port: the send fails at once, and no real server is reached.
-        s.server = "http://127.0.0.1:9".to_owned();
+        s.servers = Servers::new("http://127.0.0.1:9", None);
         s.draft = TextEdit::new("keep me");
         composer::send(&mut s);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);

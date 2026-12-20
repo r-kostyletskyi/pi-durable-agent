@@ -1,14 +1,13 @@
 //! The conversation's place: its header, its transcript and the composer under it.
 
-use rune::tok::{self, type_};
 use rune::{El, col, row, text};
 
-use super::BAR;
+use crate::theme::{HEADER, text as type_, text::medium};
 use crate::{State, composer, transcript};
 
 /// `narrow`: the session list is a drawer, opened from this header.
 pub fn view(s: &State, narrow: bool, lights: f32) -> El {
-    let t = tok::theme(true);
+    let t = &s.theme;
     let open = s
         .current
         .and_then(|id| s.rows.iter().find(|row| row.id == id));
@@ -16,41 +15,42 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         Some(session) => session.title.as_deref().unwrap_or("New session"),
         None => "Pi",
     };
+    // Web's ghost button: muted text, raised under the pointer.
     let sessions = narrow.then(|| {
         text("Sessions")
             .key("open-drawer")
             .role("button")
             .label("Sessions")
-            .font(type_::LABEL)
-            .color(t.text)
-            .px(10.0)
-            .py(6.0)
-            .radius(8.0)
-            .fill(t.control_off)
+            .font(type_::UI)
+            .color(t.muted)
+            .px(12.0)
+            .py(4.0)
+            .hover_fill(t.raised)
             .on_press(|s: &mut State| s.drawer = true)
     });
     let header = row()
         .w_full()
-        .h(BAR)
-        .pl(16.0_f32.max(lights + 8.0))
-        .pr(16.0)
-        .gap(12.0)
+        .h(HEADER)
+        .pl(12.0_f32.max(lights + 8.0))
+        .pr(12.0)
+        .gap(8.0)
         .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
         .window_drag()
         .children(sessions)
         .child(
             text(title)
-                .font(type_::TITLE)
-                .color(t.text)
+                .font(medium(type_::INTERFACE))
+                .color(t.ink)
                 .max_lines(1)
                 .shrink(),
         );
     let body = match open {
-        Some(_) => transcript::view(&s.conversation),
+        Some(_) => transcript::view(s),
         None => col().w_full().grow(1.0).center().child(
             text("Pick a session.")
-                .font(type_::BODY)
-                .color(t.text_secondary),
+                .font(type_::INTERFACE)
+                .color(t.muted),
         ),
     };
     col()
@@ -59,6 +59,7 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         .shrink()
         .min_w(0.0)
         .h_full()
+        .fill(t.canvas)
         .child(header)
         .child(body)
         .children(open.map(|_| composer::view(s)))

@@ -1,0 +1,371 @@
+//! The Catppuccin theme, copied from `web/src/styles/catppuccin.css` (the four flavours) and
+//! `styles.css` (the `--role-*` names and the design tokens). Views name a role, never a palette
+//! entry and never a colour; a role that is missing is added here first, as in web.
+//!
+//! A plain copy: when web's theme changes, change this file by hand.
+
+use rune::Color;
+use rune::tok::TextStyle;
+
+// The palette and roles are copied whole; the ones no view names yet wait for the screens that will.
+#[allow(dead_code)]
+/// One Catppuccin flavour's 26 colours as `0xRRGGBB`, and the ink its shadows are drawn in.
+struct Palette {
+    rosewater: u32,
+    flamingo: u32,
+    pink: u32,
+    mauve: u32,
+    red: u32,
+    maroon: u32,
+    peach: u32,
+    yellow: u32,
+    green: u32,
+    teal: u32,
+    sky: u32,
+    sapphire: u32,
+    blue: u32,
+    lavender: u32,
+    text: u32,
+    subtext1: u32,
+    subtext0: u32,
+    overlay2: u32,
+    overlay1: u32,
+    overlay0: u32,
+    surface2: u32,
+    surface1: u32,
+    surface0: u32,
+    base: u32,
+    mantle: u32,
+    crust: u32,
+    /// Catppuccin has no shadow colour; web names one per flavour: `0xRRGGBB` and its alpha.
+    shadow: (u32, f32),
+}
+
+const LATTE: Palette = Palette {
+    rosewater: 0xdc8a78,
+    flamingo: 0xdd7878,
+    pink: 0xea76cb,
+    mauve: 0x8839ef,
+    red: 0xd20f39,
+    maroon: 0xe64553,
+    peach: 0xfe640b,
+    yellow: 0xdf8e1d,
+    green: 0x40a02b,
+    teal: 0x179299,
+    sky: 0x04a5e5,
+    sapphire: 0x209fb5,
+    blue: 0x1e66f5,
+    lavender: 0x7287fd,
+    text: 0x4c4f69,
+    subtext1: 0x5c5f77,
+    subtext0: 0x6c6f85,
+    overlay2: 0x7c7f93,
+    overlay1: 0x8c8fa1,
+    overlay0: 0x9ca0b0,
+    surface2: 0xacb0be,
+    surface1: 0xbcc0cc,
+    surface0: 0xccd0da,
+    base: 0xeff1f5,
+    mantle: 0xe6e9ef,
+    crust: 0xdce0e8,
+    shadow: (0x4c4f69, 0.14),
+};
+
+const FRAPPE: Palette = Palette {
+    rosewater: 0xf2d5cf,
+    flamingo: 0xeebebe,
+    pink: 0xf4b8e4,
+    mauve: 0xca9ee6,
+    red: 0xe78284,
+    maroon: 0xea999c,
+    peach: 0xef9f76,
+    yellow: 0xe5c890,
+    green: 0xa6d189,
+    teal: 0x81c8be,
+    sky: 0x99d1db,
+    sapphire: 0x85c1dc,
+    blue: 0x8caaee,
+    lavender: 0xbabbf1,
+    text: 0xc6d0f5,
+    subtext1: 0xb5bfe2,
+    subtext0: 0xa5adce,
+    overlay2: 0x949cbb,
+    overlay1: 0x838ba7,
+    overlay0: 0x737994,
+    surface2: 0x626880,
+    surface1: 0x51576d,
+    surface0: 0x414559,
+    base: 0x303446,
+    mantle: 0x292c3c,
+    crust: 0x232634,
+    shadow: (0x232634, 0.45),
+};
+
+const MACCHIATO: Palette = Palette {
+    rosewater: 0xf4dbd6,
+    flamingo: 0xf0c6c6,
+    pink: 0xf5bde6,
+    mauve: 0xc6a0f6,
+    red: 0xed8796,
+    maroon: 0xee99a0,
+    peach: 0xf5a97f,
+    yellow: 0xeed49f,
+    green: 0xa6da95,
+    teal: 0x8bd5ca,
+    sky: 0x91d7e3,
+    sapphire: 0x7dc4e4,
+    blue: 0x8aadf4,
+    lavender: 0xb7bdf8,
+    text: 0xcad3f5,
+    subtext1: 0xb8c0e0,
+    subtext0: 0xa5adcb,
+    overlay2: 0x939ab7,
+    overlay1: 0x8087a2,
+    overlay0: 0x6e738d,
+    surface2: 0x5b6078,
+    surface1: 0x494d64,
+    surface0: 0x363a4f,
+    base: 0x24273a,
+    mantle: 0x1e2030,
+    crust: 0x181926,
+    shadow: (0x181926, 0.45),
+};
+
+const MOCHA: Palette = Palette {
+    rosewater: 0xf5e0dc,
+    flamingo: 0xf2cdcd,
+    pink: 0xf5c2e7,
+    mauve: 0xcba6f7,
+    red: 0xf38ba8,
+    maroon: 0xeba0ac,
+    peach: 0xfab387,
+    yellow: 0xf9e2af,
+    green: 0xa6e3a1,
+    teal: 0x94e2d5,
+    sky: 0x89dceb,
+    sapphire: 0x74c7ec,
+    blue: 0x89b4fa,
+    lavender: 0xb4befe,
+    text: 0xcdd6f4,
+    subtext1: 0xbac2de,
+    subtext0: 0xa6adc8,
+    overlay2: 0x9399b2,
+    overlay1: 0x7f849c,
+    overlay0: 0x6c7086,
+    surface2: 0x585b70,
+    surface1: 0x45475a,
+    surface0: 0x313244,
+    base: 0x1e1e2e,
+    mantle: 0x181825,
+    crust: 0x11111b,
+    shadow: (0x11111b, 0.45),
+};
+
+/// Latte is the one light flavour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Flavour {
+    Latte,
+    Frappe,
+    Macchiato,
+    #[default]
+    Mocha,
+}
+
+impl Flavour {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Latte => "latte",
+            Self::Frappe => "frappe",
+            Self::Macchiato => "macchiato",
+            Self::Mocha => "mocha",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Latte, Self::Frappe, Self::Macchiato, Self::Mocha]
+            .into_iter()
+            .find(|flavour| flavour.name() == name)
+    }
+
+    /// Whether the flavour is dark: what Rune's own chrome and rune-kit's styles ask for.
+    pub const fn dark(self) -> bool {
+        !matches!(self, Self::Latte)
+    }
+
+    const fn palette(self) -> &'static Palette {
+        match self {
+            Self::Latte => &LATTE,
+            Self::Frappe => &FRAPPE,
+            Self::Macchiato => &MACCHIATO,
+            Self::Mocha => &MOCHA,
+        }
+    }
+}
+
+/// `--role-*` of `styles.css` for one flavour, each mapped to the palette name web maps it to.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    pub flavour: Flavour,
+    pub canvas: Color,
+    pub panel: Color,
+    pub sunken: Color,
+    pub raised: Color,
+    pub edge: Color,
+    pub edge_soft: Color,
+    pub ink: Color,
+    pub muted: Color,
+    pub faint: Color,
+    /// The colour a floating surface's shadow is drawn in.
+    pub shadow: Color,
+    pub accent: Color,
+    pub on_accent: Color,
+    pub ok: Color,
+    pub warn: Color,
+    pub danger: Color,
+    pub danger_deep: Color,
+    pub info: Color,
+    pub spark: Color,
+    pub ember: Color,
+    pub agent: Color,
+    pub tag_red: Color,
+    pub tag_peach: Color,
+    pub tag_yellow: Color,
+    pub tag_green: Color,
+    pub tag_teal: Color,
+    pub tag_blue: Color,
+    pub tag_mauve: Color,
+    pub tag_pink: Color,
+    pub think_minimal: Color,
+    pub think_low: Color,
+    pub think_medium: Color,
+    pub think_high: Color,
+    pub think_xhigh: Color,
+    pub think_max: Color,
+    pub command_git: Color,
+    pub command_package: Color,
+    pub command_run: Color,
+    pub command_files: Color,
+    pub command_read: Color,
+    pub command_search: Color,
+    pub command_network: Color,
+    pub code_keyword: Color,
+    pub code_string: Color,
+    pub code_comment: Color,
+    pub code_constant: Color,
+    pub code_parameter: Color,
+    pub code_function: Color,
+    pub code_punctuation: Color,
+}
+
+impl Theme {
+    pub fn new(flavour: Flavour) -> Self {
+        let p = flavour.palette();
+        let c = Color::srgb;
+        Self {
+            flavour,
+            canvas: c(p.base),
+            panel: c(p.mantle),
+            sunken: c(p.crust),
+            raised: c(p.surface0),
+            edge: c(p.surface1),
+            edge_soft: c(p.surface0),
+            ink: c(p.text),
+            muted: c(p.subtext1),
+            faint: c(p.subtext0),
+            shadow: c(p.shadow.0).alpha(p.shadow.1),
+            accent: c(p.mauve),
+            on_accent: c(p.crust),
+            ok: c(p.green),
+            warn: c(p.yellow),
+            danger: c(p.red),
+            danger_deep: c(p.maroon),
+            info: c(p.blue),
+            spark: c(p.pink),
+            ember: c(p.peach),
+            agent: c(p.teal),
+            tag_red: c(p.red),
+            tag_peach: c(p.peach),
+            tag_yellow: c(p.yellow),
+            tag_green: c(p.green),
+            tag_teal: c(p.teal),
+            tag_blue: c(p.blue),
+            tag_mauve: c(p.mauve),
+            tag_pink: c(p.pink),
+            think_minimal: c(p.teal),
+            think_low: c(p.blue),
+            think_medium: c(p.sapphire),
+            think_high: c(p.mauve),
+            think_xhigh: c(p.pink),
+            think_max: c(p.flamingo),
+            command_git: c(p.peach),
+            command_package: c(p.yellow),
+            command_run: c(p.green),
+            command_files: c(p.blue),
+            command_read: c(p.teal),
+            command_search: c(p.mauve),
+            command_network: c(p.sky),
+            code_keyword: c(p.mauve),
+            code_string: c(p.green),
+            code_comment: c(p.overlay2),
+            code_constant: c(p.peach),
+            code_parameter: c(p.maroon),
+            code_function: c(p.blue),
+            code_punctuation: c(p.overlay2),
+        }
+    }
+}
+
+/// Type sizes of `styles.css`. Web leaves the line height of the small steps to Tailwind's
+/// preflight, which is 1.5 of the size; `subheading` and `heading` name theirs.
+pub mod text {
+    use super::TextStyle;
+
+    const fn step(size: f32, line_height: f32, weight: f32) -> TextStyle {
+        TextStyle {
+            line_height,
+            ..TextStyle::new(size, weight)
+        }
+    }
+
+    pub const META: TextStyle = step(12.0, 18.0, 400.0);
+    pub const CODE: TextStyle = step(12.0, 18.0, 400.0).mono();
+    pub const UI: TextStyle = step(14.0, 21.0, 400.0);
+    /// The body text.
+    pub const INTERFACE: TextStyle = step(15.0, 22.5, 400.0);
+    pub const SUBHEADING: TextStyle = step(16.0, 24.0, 400.0);
+    pub const HEADING: TextStyle = step(18.0, 28.0, 400.0);
+    /// A diff's line height.
+    #[allow(dead_code)]
+    pub const LEADING_DIFF: f32 = 20.0;
+
+    /// Tailwind's `font-medium` and `font-semibold` on a step.
+    pub const fn medium(style: TextStyle) -> TextStyle {
+        TextStyle {
+            weight: 500.0,
+            ..style
+        }
+    }
+
+    pub const fn semibold(style: TextStyle) -> TextStyle {
+        TextStyle {
+            weight: 600.0,
+            ..style
+        }
+    }
+}
+
+/// The accent stripe's thickness.
+pub const STRIPE: f32 = 3.0;
+/// The floor of a pane header.
+pub const HEADER: f32 = 45.0;
+
+/// The mono face, JetBrains Mono from `web/src/fonts`, as Rune's `AppSpec::families` names it.
+pub const MONO: &str = "JetBrains Mono";
+/// The system UI font, web's `font-sans`.
+pub const SANS: &str = "system-ui";
+
+pub static MONO_FONTS: [&[u8]; 2] = [
+    include_bytes!("../../web/src/fonts/JetBrainsMono.woff2"),
+    include_bytes!("../../web/src/fonts/JetBrainsMono-Italic.woff2"),
+];

@@ -1,27 +1,100 @@
 //! The server's HTTP API, as this client calls it. Every call blocks: run it off the UI thread.
 
 use std::io::BufReader;
-use std::sync::Arc;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use crate::prefs::Prefs;
 use crate::sse;
 
-/// Where the server is: `PI_DURABLE_URL` when the app starts, else the one it was built with (an
-/// iPhone app has no environment, so `ios-device.sh` builds the address in), else this Mac.
-pub fn server() -> String {
-    let url = std::env::var("PI_DURABLE_URL")
-        .ok()
-        .or(option_env!("PI_DURABLE_URL").map(str::to_owned))
-        .unwrap_or_else(|| "http://127.0.0.1:8788".to_owned());
-    url.trim_end_matches('/').to_owned()
+/// The two servers this client can talk to, and the one in use. The same server, as the
+/// browser reaches it from two places: on this machine, and over the LAN or a tailnet.
+#[derive(Clone)]
+pub struct Servers {
+    local: String,
+    remote: Option<String>,
+    chosen: Arc<Mutex<Option<String>>>,
+}
+
+impl Servers {
+    pub fn new(local: &str, remote: Option<&str>) -> Self {
+        Self {
+            local: local.trim_end_matches('/').to_owned(),
+            remote: remote
+                .map(|url| url.trim_end_matches('/'))
+                .filter(|url| !url.is_empty())
+                .map(str::to_owned),
+            chosen: Arc::default(),
+        }
+    }
+
+    /// Each address is `PI_DURABLE_LOCAL_URL` / `PI_DURABLE_REMOTE_URL` when the app starts, else the
+    /// prefs file's, so a stale file never beats a deliberate override; else the one it was built with (an iPhone app has no environment, so
+    /// `ios-device.sh` builds them in), else this Mac's server and no remote.
+    pub fn from_prefs(prefs: &Prefs) -> Self {
+        let setting = |pref: Option<String>, name: &str, built: Option<&str>| {
+            std::env::var(name)
+                .ok()
+                .or(pref)
+                .or_else(|| built.map(str::to_owned))
+        };
+        let local = setting(
+            prefs.local_url(),
+            "PI_DURABLE_LOCAL_URL",
+            option_env!("PI_DURABLE_LOCAL_URL"),
+        );
+        let remote = setting(
+            prefs.remote_url(),
+            "PI_DURABLE_REMOTE_URL",
+            option_env!("PI_DURABLE_REMOTE_URL"),
+        );
+        Self::new(
+            local.as_deref().unwrap_or("http://127.0.0.1:8788"),
+            remote.as_deref(),
+        )
+    }
+
+    /// The server in use, probing for it the first time. Blocks: run it off the UI thread.
+    pub fn current(&self) -> String {
+        self.chosen().unwrap_or_else(|| self.reprobe())
+    }
+
+    /// The server in use, if one has been picked; never probes.
+    pub fn chosen(&self) -> Option<String> {
+        self.lock().clone()
+    }
+
+    /// Picks again, after a connection failed. When neither answers, the last pick stays.
+    pub fn reprobe(&self) -> String {
+        let picked = pick(&self.local, self.remote.as_deref());
+        let mut chosen = self.lock();
+        if picked.is_some() {
+            *chosen = picked;
+        }
+        chosen.clone().unwrap_or_else(|| self.local.clone())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<String>> {
+        self.chosen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The first of `local` then `remote` whose `/api/health` answers, so the local one wins when both do.
+pub fn pick(local: &str, remote: Option<&str>) -> Option<String> {
+    [Some(local), remote]
+        .into_iter()
+        .flatten()
+        .find(|url| PROBE.get(format!("{url}/api/health")).call().is_ok())
+        .map(str::to_owned)
 }
 
 static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(15))));
+// A server that does not answer in this long is not the one to use.
+static PROBE: LazyLock<ureq::Agent> = LazyLock::new(|| agent(Some(Duration::from_secs(2))));
 // An event stream stays open for as long as it is watched: only connecting has a deadline.
 static STREAMS: LazyLock<ureq::Agent> = LazyLock::new(|| agent(None));
 
@@ -70,22 +143,27 @@ fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String
 /// Follows one event stream (`path`, such as `/api/events?session=7`) on a thread of its own until
 /// `stop` is set, opening it again after it drops (a server restart, or iOS closing it in the
 /// background) one second later, then two, four, and every five, as `web/src/lib/stream.ts` does.
-/// Each frame reaches `send` as `Ok`; a connection that fails or drops reaches it as `Err`. A frame
-/// this client cannot read is skipped. Both streams start with the whole state on every connect.
+/// A connection that fails to open picks the server again before the next try, so a stream moves to
+/// the other server when the one in use goes away; a drop after it opened does not.
+/// Each frame reaches `send` as `Ok`; a connection that fails or drops reaches it as `Err`, naming
+/// the server. A frame this client cannot read is skipped. Both streams start with the whole state
+/// on every connect.
 // shortcut: a stop waits for the stream's next frame or heartbeat (45 s at most) to close the
 // socket; close it from here when switching sessions often makes that matter.
 pub fn follow<T: DeserializeOwned>(
-    server: String,
+    servers: Servers,
     path: String,
     stop: Arc<AtomicBool>,
     send: impl Fn(Result<T, String>) + Send + 'static,
 ) {
     std::thread::spawn(move || {
-        let url = format!("{server}{path}");
         let mut failures = 0;
         while !stop.load(Ordering::Relaxed) {
+            // The first pick is `current`'s own probe: a failure right after it needs no second one.
+            let fresh = servers.chosen().is_none();
+            let server = servers.current();
             let dropped = match STREAMS
-                .get(&url)
+                .get(format!("{server}{path}"))
                 .header("accept", "text/event-stream")
                 .call()
             {
@@ -103,14 +181,82 @@ pub fn follow<T: DeserializeOwned>(
                         |error| error.to_string(),
                     )
                 }
-                Err(error) => error.to_string(),
+                Err(error) => {
+                    if !fresh {
+                        servers.reprobe();
+                    }
+                    error.to_string()
+                }
             };
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            send(Err(dropped));
+            send(Err(format!("{server}: {dropped}")));
             std::thread::sleep(Duration::from_millis((1000 << failures.min(3)).min(5000)));
             failures += 1;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, Write};
+    use std::net::TcpListener;
+
+    /// A server that answers every request with `200` and `{}`, on a free port.
+    fn answering() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line.trim() != "" {
+                    line.clear();
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+                );
+            }
+        });
+        url
+    }
+
+    // Nothing listens on the discard port, so a connection to it is refused at once.
+    const DOWN: &str = "http://127.0.0.1:9";
+
+    #[test]
+    fn the_local_server_wins_when_both_answer_and_the_remote_is_the_fallback() {
+        let (a, b) = (answering(), answering());
+        assert_eq!(pick(&a, Some(&b)), Some(a.clone()));
+        assert_eq!(pick(DOWN, Some(&b)), Some(b));
+        assert_eq!(pick(DOWN, None), None);
+        assert_eq!(pick(DOWN, Some(DOWN)), None);
+    }
+
+    #[test]
+    fn the_first_pick_is_remembered_and_with_none_reachable_the_local_address_is_used() {
+        let up = answering();
+        let servers = Servers::new(DOWN, Some(&up));
+        assert_eq!(servers.chosen(), None);
+        assert_eq!(servers.current(), up);
+        assert_eq!(servers.chosen(), Some(up));
+        let none = Servers::new(DOWN, None);
+        assert_eq!(none.current(), DOWN);
+        assert_eq!(none.chosen(), None);
+    }
+
+    #[test]
+    fn a_reprobe_moves_to_the_server_that_answers_and_keeps_the_last_pick_when_none_does() {
+        let up = answering();
+        let servers = Servers::new(DOWN, Some(&up));
+        *servers.lock() = Some(DOWN.to_owned());
+        assert_eq!(servers.reprobe(), up);
+
+        let none = Servers::new(DOWN, Some(DOWN));
+        *none.lock() = Some("x".to_owned());
+        assert_eq!(none.reprobe(), "x");
+        assert_eq!(none.chosen(), Some("x".to_owned()));
+    }
 }

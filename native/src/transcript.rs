@@ -2,20 +2,69 @@
 //! Tool calls are one line each and successful results are not drawn; web's tool timeline and
 //! folding are a later step.
 
-use rune::tok::{self, type_};
-use rune::{El, ScrollSpec, col, el, memo, text};
+use rune::{El, ScrollSpec, col, el, memo, row, text};
+use rune_kit::syntax::{Syntax, SyntaxTheme};
 use rune_kit::{Markdown, MarkdownStyle};
 
-use crate::conversation::Conversation;
+use crate::State;
 use crate::protocol::{ClientBlock, ClientEntry};
+use crate::theme::{STRIPE, Theme, text as type_, text::semibold};
 
-pub fn view(c: &Conversation) -> El {
-    let t = tok::theme(true);
-    let style = MarkdownStyle::neutral(true);
+/// Pi's words as web styles them: the roles for colour, `text-interface` for the body, and
+/// code kinds mapped as `web/src/lib/highlight.ts` maps them.
+fn markdown_style(t: &Theme) -> MarkdownStyle {
+    let syntax = [
+        (Syntax::Keyword, t.code_keyword),
+        (Syntax::String, t.code_string),
+        (Syntax::Comment, t.code_comment),
+        (Syntax::Number, t.code_constant),
+        (Syntax::Type, t.code_constant),
+        (Syntax::Function, t.code_function),
+        (Syntax::Parameter, t.code_parameter),
+        (Syntax::Attribute, t.code_parameter),
+        (Syntax::Punctuation, t.code_punctuation),
+        (Syntax::Operator, t.code_punctuation),
+        (Syntax::Property, t.ink),
+        (Syntax::Variable, t.ink),
+        (Syntax::Regex, t.ink),
+        (Syntax::Heading, t.ink),
+        (Syntax::Link, t.info),
+        (Syntax::Inserted, t.ok),
+        (Syntax::Deleted, t.danger),
+    ]
+    .into_iter()
+    .fold(
+        SyntaxTheme::neutral(t.flavour.dark()),
+        |theme, (kind, color)| theme.with(kind, color),
+    );
+    MarkdownStyle::neutral(t.flavour.dark())
+        .text(t.ink)
+        .muted(t.muted)
+        .link(t.info)
+        .body_font(type_::INTERFACE)
+        .heading_color(t.ink)
+        .heading_font(1, semibold(type_::HEADING))
+        .heading_font(2, semibold(type_::SUBHEADING))
+        .heading_font(3, semibold(type_::INTERFACE))
+        .inline_code_bg(t.raised)
+        .code_block(t.sunken, t.edge_soft)
+        .code_block_radius(0.0)
+        .table_radius(0.0)
+        .code_block_font(type_::CODE)
+        .code_block_text(t.ink)
+        .plain_code_text(t.ink)
+        .syntax_theme(syntax)
+        .quote(t.edge, 2.0, 12.0, t.muted)
+        .rule(t.edge_soft)
+}
+
+pub fn view(s: &State) -> El {
+    let (t, c) = (&s.theme, &s.conversation);
+    let style = markdown_style(t);
     let entries = c.entries.iter().filter(|entry| drawn(entry)).map(|entry| {
         // Entries are immutable once sent: each one is built once and kept while it stays on screen.
-        memo(format!("entry-{}", entry.id()), 0u8, || {
-            entry_view(entry, &style)
+        memo(format!("entry-{}", entry.id()), t.flavour, || {
+            entry_view(entry, t, &style)
         })
     });
     let live = c
@@ -28,15 +77,15 @@ pub fn view(c: &Conversation) -> El {
                 blocks
                     .iter()
                     .enumerate()
-                    .map(|(at, block)| block_view("live", at, block, &style)),
+                    .map(|(at, block)| block_view("live", at, block, t, &style)),
             )
         });
-    let working = (c.live.busy && live.is_none())
-        .then(|| text("Working…").font(type_::LABEL).color(t.text_secondary));
+    let working =
+        (c.live.busy && live.is_none()).then(|| text("Working…").font(type_::META).color(t.faint));
     let loading = c.session.is_none().then(|| {
         text("Loading the conversation…")
-            .font(type_::BODY)
-            .color(t.text_secondary)
+            .font(type_::INTERFACE)
+            .color(t.faint)
     });
     col()
         .key("transcript")
@@ -49,8 +98,8 @@ pub fn view(c: &Conversation) -> El {
             col()
                 .w_full()
                 .px(16.0)
-                .py(12.0)
-                .gap(14.0)
+                .py(16.0)
+                .gap(12.0)
                 .children(loading)
                 .children(entries)
                 .children(live)
@@ -68,27 +117,31 @@ fn drawn(entry: &ClientEntry) -> bool {
     )
 }
 
-fn entry_view(entry: &ClientEntry, style: &MarkdownStyle) -> El {
-    let t = tok::theme(true);
+fn entry_view(entry: &ClientEntry, t: &Theme, style: &MarkdownStyle) -> El {
     match entry {
-        ClientEntry::User { text: said, .. } => col()
+        // Web's user message: a panel with the accent stripe down its left edge.
+        ClientEntry::User { text: said, .. } => row()
             .w_full()
-            .padding(12.0)
-            .radius(10.0)
-            .fill(t.card)
+            .fill(t.panel)
+            .child(el().w(STRIPE).fill(t.accent))
             .child(
                 text(said.as_str())
-                    .font(type_::BODY)
-                    .color(t.text)
-                    .w_full()
-                    .wrap(),
+                    .font(type_::INTERFACE)
+                    .color(t.ink)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .wrap()
+                    .pl(13.0)
+                    .pr(12.0)
+                    .py(8.0),
             ),
         ClientEntry::Assistant { id, blocks, error } => {
             let error = error.as_deref().map(|error| {
                 text(format!("Error: {error}"))
                     .wrap()
-                    .font(type_::BODY)
-                    .color(t.text_secondary)
+                    .font(type_::INTERFACE)
+                    .color(t.danger)
             });
             let key = format!("e{id}");
             col()
@@ -98,7 +151,7 @@ fn entry_view(entry: &ClientEntry, style: &MarkdownStyle) -> El {
                     blocks
                         .iter()
                         .enumerate()
-                        .map(|(at, block)| block_view(&key, at, block, style)),
+                        .map(|(at, block)| block_view(&key, at, block, t, style)),
                 )
                 .children(error)
         }
@@ -108,23 +161,22 @@ fn entry_view(entry: &ClientEntry, style: &MarkdownStyle) -> El {
             "{name} failed: {}",
             output.lines().next().unwrap_or("")
         ))
-        .font(type_::LABEL)
-        .color(t.text_secondary)
+        .font(type_::CODE)
+        .color(t.danger)
         .max_lines(2),
         ClientEntry::Compaction { .. } => text("Earlier context was summarized")
-            .font(type_::LABEL)
-            .color(t.text_secondary),
+            .font(type_::META)
+            .color(t.muted),
         ClientEntry::Other { .. } => el(),
     }
 }
 
-fn block_view(key: &str, at: usize, block: &ClientBlock, style: &MarkdownStyle) -> El {
-    let t = tok::theme(true);
+fn block_view(key: &str, at: usize, block: &ClientBlock, t: &Theme, style: &MarkdownStyle) -> El {
     match block {
         ClientBlock::Text { text: said, .. } => Markdown::new(said.as_str())
             .key(format!("{key}-{at}"))
             .render(style),
-        ClientBlock::Thinking { .. } => text("Thought").font(type_::LABEL).color(t.text_secondary),
+        ClientBlock::Thinking { .. } => text("Thought").font(type_::META).color(t.muted),
         ClientBlock::ToolCall { name, args, .. } => {
             // The argument a person reads a call by: the command, the file, the address, the query.
             let subject = args
@@ -136,8 +188,8 @@ fn block_view(key: &str, at: usize, block: &ClientBlock, style: &MarkdownStyle) 
                 })
                 .unwrap_or("");
             text(format!("{name}  {}", subject.lines().next().unwrap_or("")))
-                .font(type_::LABEL.mono())
-                .color(t.text_secondary)
+                .font(type_::CODE)
+                .color(t.muted)
                 .max_lines(1)
         }
     }

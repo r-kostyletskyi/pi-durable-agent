@@ -1,0 +1,72 @@
+//! What this client remembers between runs, in Rune's own prefs store: `prefs.json` in
+//! `~/Library/Application Support/pi-durable-agent` on macOS and iOS (the app's sandbox there),
+//! `%APPDATA%\pi-durable-agent` on Windows. Rune writes it atomically, moves a file it cannot
+//! parse to `prefs.json.bad`, and starts empty, so a bad file is never fatal; a failed save is
+//! dropped, since losing a preference costs less than stopping the app.
+//! `RUNE_PREFS_DIR` moves the folder.
+
+use crate::theme::Flavour;
+
+const APP_ID: &str = "pi-durable-agent";
+
+pub struct Prefs(rune::prefs::Prefs);
+
+impl Prefs {
+    pub fn open() -> Self {
+        Self(rune::prefs::Prefs::open(APP_ID))
+    }
+
+    /// Keeps nothing on disk: what a test that must not touch the real file uses.
+    #[cfg(test)]
+    pub fn memory() -> Self {
+        Self(rune::prefs::Prefs::memory())
+    }
+
+    pub fn flavour(&self) -> Flavour {
+        self.0
+            .get::<String>("flavour")
+            .and_then(|name| Flavour::from_name(&name))
+            .unwrap_or_default()
+    }
+
+    /// The session open when the app last ran, as web's `localStorage` `session`.
+    pub fn last_session(&self) -> Option<u64> {
+        self.0.get("last_session")
+    }
+
+    pub fn set_last_session(&mut self, id: u64) {
+        let _ = self.0.set("last_session", &id);
+    }
+
+    /// Replaces the built-in address of the server on this machine.
+    pub fn local_url(&self) -> Option<String> {
+        self.0.get("local_url")
+    }
+
+    /// Replaces the built-in address of the server reached from elsewhere.
+    pub fn remote_url(&self) -> Option<String> {
+        self.0.get("remote_url")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_corrupt_file_gives_defaults_and_a_saved_session_comes_back() {
+        let dir = std::env::temp_dir().join(format!("pi-durable-prefs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("prefs.json");
+        std::fs::write(&file, "{ not json").unwrap();
+
+        let mut prefs = Prefs(rune::prefs::Prefs::at(&file));
+        assert_eq!(prefs.flavour(), Flavour::Mocha);
+        assert_eq!(prefs.last_session(), None);
+
+        prefs.set_last_session(7);
+        let again = Prefs(rune::prefs::Prefs::at(&file));
+        assert_eq!(again.last_session(), Some(7));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

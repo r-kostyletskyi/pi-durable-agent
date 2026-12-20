@@ -12,9 +12,10 @@ The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 ```bash
 cd native
 cargo run                               # a window on this Mac, reading http://127.0.0.1:8788
-PI_DURABLE_URL=https://… cargo run     # another server
+PI_DURABLE_REMOTE_URL=https://… cargo run   # also a second server, used when the local one is down
 cargo run -- --snap target/window.png --scene sample   # headless PNG of sample rows
 cargo run -- --snap target/phone.png --scene drawer --size 390x844   # the phone's drawer
+cargo run -- --snap target/latte.png --scene latte     # the light flavour
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
@@ -86,10 +87,40 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   message, unless it was edited meanwhile; a refused send keeps it and says why. On the phone the
   composer rides above the keyboard (`cx.keyboard_inset()`). The native client sends no `Origin`,
   which the server's same-origin gate lets through.
-- **The server address** is `PI_DURABLE_URL` at start, else the one built in, else
-  `http://127.0.0.1:8788`. An iPhone app has no environment, so `ios-device.sh` builds it in:
-  `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of `docs/running.md`,
-  which proxies `/api` to the server. Rebuild when the Mac's address changes.
+- **Two server addresses**, the same server reached from two places. Each is the environment's at
+  start (`PI_DURABLE_LOCAL_URL`, `PI_DURABLE_REMOTE_URL`), else the prefs file's (`local_url`,
+  `remote_url`), so a stale file never beats a deliberate override, else the one built in (`option_env!` of the
+  same names), else `http://127.0.0.1:8788` and no remote. An iPhone app has no environment, so `ios-device.sh` builds
+  them in: local is `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of
+  `docs/running.md`, which proxies `/api` to the server; remote is `$PI_DURABLE_REMOTE_URL`, such as
+  Tailscale Serve's `https://<machine>.<tailnet>.ts.net:8443`. Rebuild when the Mac's address changes.
+  The app asks `GET /api/health` of local, then remote, 2 s each, and uses the first that answers, so
+  local wins when both do. It asks again only when a stream fails to open (`api::follow`, inside the
+  reconnect backoff, never per frame), so a stream moves to the other server when the one in use goes
+  away. The sidebar's last line names the server in use.
+- **Prefs are Rune's `prefs` store** (`src/prefs.rs`), not a serde struct of our own: it already puts
+  `prefs.json` in `~/Library/Application Support/pi-durable-agent` on macOS, the app sandbox's
+  `Library/Application Support` on iOS and `%APPDATA%\pi-durable-agent` on Windows, writes it
+  atomically, and starts empty (keeping `prefs.json.bad`) when the file is corrupt. `RUNE_PREFS_DIR`
+  moves the folder. The keys are `flavour`, `last_session` (reopened once the first list shows it
+  still exists, as web's `localStorage` `session`), `local_url` and `remote_url`. Tests use
+  `Prefs::memory()`, never the real file.
+- **The theme is Catppuccin, copied by hand** into `src/theme.rs` from `web/src/styles/`: the four
+  flavours' palettes, the `--role-*` names mapped to the same palette entries, and the type sizes and
+  spacing (`stripe`, `header`). Views name a role (`s.theme.panel`), never a colour: no colour literal
+  exists outside that file, as in web. `flavour` in prefs picks one (default Mocha); Latte is light and
+  the others dark, which is also what Rune's window chrome and `rune-kit`'s `MarkdownStyle` are told.
+  Sans is `system-ui`, which Rune resolves to San Francisco on macOS; mono is JetBrains Mono, the
+  `woff2` files from `web/src/fonts`, which Rune decodes once its `woff2` feature is on (it adds only
+  `rune-brotli`, from the same checkout). Rune's own `tok::Theme` is not used: views paint with the roles
+  directly, and `rune-kit`'s Markdown is restyled through `MarkdownStyle`'s builders and its code
+  colours through `SyntaxTheme`, mapped as `web/src/lib/highlight.ts` maps them.
+- **Web builds some components by hand only because a browser lacks them**: the route and history
+  stack, visual-viewport pinning, the service worker, the shell rebuild (`/api/build`), hand-made
+  dialogs, menus, sheets and toasts, and the clipboard and drop plumbing. Native does not port those;
+  it uses Rune's own components and the platform's services (`Dialog`, `Menu` and `context_menu`,
+  `Popover`, `Toast`, `Tx::open_file`, the clipboard, `on_drop_files`). Extensions' pages and panels
+  stay an empty slot until the extensions' native halves exist.
 - **HTTP is `ureq` on the OS's own TLS** (`native-tls-no-default`, `RootCerts::PlatformVerifier`):
   Security.framework on macOS and iOS, so mkcert's CA, once trusted on the phone, is trusted here
   too. Rune's `rune-http` has no TLS of its own, and its native connector covers macOS only.
@@ -118,13 +149,14 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 
 ## Not built yet
 
-Agreed order, each step proving one thing before the next depends on it:
+Each of these is a step toward the web client's screen, and each proves one thing before the next
+depends on it:
 
-1. The transcript's start: `GET /api/history` pages older than the stream's window (`hello`'s
-   `more`), and web's tool timeline with folded results.
-2. The rest of web's composer: the send-mode menu (follow-up, interrupt), queued messages,
-   attachments, slash commands, the model chip, a draft per session.
-3. The rest of web's sidebar: folders, search, archive and rename, new session.
+- the transcript: turns, the tool timeline, paging older entries (`GET /api/history`);
+- the composer: send modes, the queue, attachments, completion, the model picker;
+- the shell and the session list: folders, search, archive, rename, new session;
+- settings;
+- platforms: iPad, a macOS `.app`, a Windows cross-build.
 
 Left for later, on purpose:
 
@@ -136,4 +168,3 @@ Left for later, on purpose:
   needs a rebuild, not a live reload.
 - **Protocol types.** `shared/protocol.ts` is mirrored by hand in Rust as the client needs each
   type; generate them only when the copies start to drift.
-- **The Catppuccin theme**, mapped onto Rune's `Theme` once there is a screen to paint.
