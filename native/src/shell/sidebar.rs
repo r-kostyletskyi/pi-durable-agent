@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use rune::{El, GrowthSpec, ScrollSpec, col, row, text};
+use rune_kit::ScrollBar;
 
 use super::sessions;
 use super::sidebar_header::{self, Place};
@@ -79,6 +80,7 @@ pub fn rail(s: &State, lights: f32) -> El {
                             },
                         ),
                 )
+                .scroll_bar(s.theme.kit())
         }
         Status::Loading | Status::Failed(_) => col().w_full().grow(1.0),
     };

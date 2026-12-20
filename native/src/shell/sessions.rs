@@ -18,7 +18,7 @@ mod tests;
 use std::collections::HashMap;
 
 use rune::{El, ScrollSpec, TextEdit, col, el, memo, text};
-use rune_kit::MenuState;
+use rune_kit::{MenuState, ScrollBar};
 
 pub use actions::{ask_delete, start_rename};
 pub use layout::{Layout, read as read_layout};
@@ -214,6 +214,7 @@ pub fn list(s: &State, touch: bool) -> El {
             stick_bottom: false,
         })
         .child(rows)
+        .scroll_bar(s.theme.kit())
 }
 
 #[cfg(test)]

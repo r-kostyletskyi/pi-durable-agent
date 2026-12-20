@@ -18,6 +18,7 @@ mod turn;
 use std::borrow::Cow;
 
 use rune::{El, GrowthSpec, ScrollPos, ScrollSource, ScrollSpec, Tx, col, text};
+use rune_kit::ScrollBar;
 
 use crate::theme::text as type_;
 use crate::{State, api};
@@ -137,6 +138,7 @@ pub fn view(s: &State) -> El {
                     .virtual_rows(row_count(s), TURN_ESTIMATE, row_key, row_view),
             ),
         )
+        .scroll_bar(s.theme.kit())
 }
 
 /// Asks for the page above the oldest entry, off the UI thread, if the state says one is due.
