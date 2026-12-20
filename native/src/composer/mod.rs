@@ -24,6 +24,7 @@ use rune::{
     text, text_input,
 };
 
+use crate::extensions;
 use crate::quote::with_quotes;
 use crate::shell::folder_picker::FolderPicker;
 use crate::theme::{text as type_, text::medium};
@@ -127,6 +128,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .child(attach)
         .child(model_chip::view(s))
         .child(el().grow(1.0))
+        .children(extensions::composer_views(s, &mut layer))
         .children(stop)
         .child(send_button::view(s, busy, empty || uploading, &mut layer));
 

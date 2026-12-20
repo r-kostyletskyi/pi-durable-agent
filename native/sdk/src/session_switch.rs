@@ -163,6 +163,10 @@ mod tests {
         fn session(&self) -> Option<u64> {
             self.session
         }
+        fn busy(&self) -> bool {
+            false
+        }
+        fn notify(&mut self, _: &mut Tx, _: String) {}
         fn store(&self) -> &Store {
             &self.store
         }

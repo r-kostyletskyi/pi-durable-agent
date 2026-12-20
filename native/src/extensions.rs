@@ -1,11 +1,14 @@
 //! The extensions' native halves: crates `build.rs` links, drawn while the server lists their folder as on. The
 //! core names none of them; `halves` is generated from the folders.
 
-use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, Store, ToolView};
+use pi_durable_agent_native_sdk::{
+    Actions, Half, Host, SessionMenuItem, StatusItem, Store, ToolView,
+};
 use rune::{El, Icon, Tx, Waker, row};
 
 use crate::State;
 use crate::api;
+use crate::composer::notice::{self, Tone};
 use crate::theme::Theme;
 
 include!(concat!(env!("OUT_DIR"), "/halves.rs"));
@@ -17,6 +20,14 @@ impl Host for State {
 
     fn session(&self) -> Option<u64> {
         self.current
+    }
+
+    fn busy(&self) -> bool {
+        self.current.is_some() && self.conversation.live.busy
+    }
+
+    fn notify(&mut self, tx: &mut Tx, text: String) {
+        notice::say(self, tx, Tone::Error, text);
     }
 
     fn store(&self) -> &Store {
@@ -82,6 +93,25 @@ pub fn status_views(s: &State, slot: &str, layer: &mut Vec<El>) -> Vec<El> {
             })
         })
         .collect()
+}
+
+/// The controls of the composer's row, keyed by folder and id.
+pub fn composer_views(s: &State, layer: &mut Vec<El>) -> Vec<El> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.composer.iter().map(move |item| (folder, item)))
+        .filter_map(|(folder, item)| {
+            (item.view)(s, layer).map(|drawn| {
+                row()
+                    .key(format!("composer/{folder}:{}", item.id))
+                    .child(drawn)
+            })
+        })
+        .collect()
+}
+
+/// The items of a session's menu from the folders that are on.
+pub fn session_menu(s: &State) -> impl Iterator<Item = (&'static str, &SessionMenuItem<State>)> {
+    halves_on(s).flat_map(|(folder, half)| half.session_menu.iter().map(move |item| (folder, item)))
 }
 
 /// How a folder that is on draws `tool`'s calls; the first folder wins.

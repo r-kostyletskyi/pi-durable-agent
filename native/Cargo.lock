@@ -320,6 +320,7 @@ dependencies = [
  "pi-durable-agent-codemode",
  "pi-durable-agent-mcp",
  "pi-durable-agent-native-sdk",
+ "pi-durable-agent-pause",
  "pi-durable-agent-ponytail",
  "pi-durable-agent-web-fetch",
  "pi-durable-agent-web-search",
@@ -337,6 +338,13 @@ dependencies = [
  "rune",
  "rune-kit",
  "serde_json",
+]
+
+[[package]]
+name = "pi-durable-agent-pause"
+version = "0.0.1"
+dependencies = [
+ "pi-durable-agent-native-sdk",
 ]
 
 [[package]]

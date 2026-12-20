@@ -30,6 +30,7 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no
 # The extensions' native halves, one line each: `build.rs` names the line a folder is missing. Keep them last.
 pi-durable-agent-caveman = { path = "../extensions/caveman/native" }
 pi-durable-agent-mcp = { path = "../extensions/mcp/native" }
+pi-durable-agent-pause = { path = "../extensions/pause/native" }
 pi-durable-agent-ponytail = { path = "../extensions/ponytail/native" }
 pi-durable-agent-codemode = { path = "../extensions/codemode/native" }
 pi-durable-agent-web-fetch = { path = "../extensions/web-fetch/native" }

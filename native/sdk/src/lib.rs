@@ -4,6 +4,7 @@
 //! `S`, so Rune's and `rune-kit`'s typed handlers (`Fn(&mut S, &mut Tx)`) work as they do in the app.
 
 pub mod alert;
+pub mod icon_button;
 pub mod session_switch;
 pub mod switch;
 pub mod theme;
@@ -23,6 +24,10 @@ pub trait Host: 'static {
     fn theme(&self) -> &theme::Theme;
     /// The open session; `None` on the home page.
     fn session(&self) -> Option<u64>;
+    /// Whether the open session's run is going.
+    fn busy(&self) -> bool;
+    /// Says a failure where the app says its own (web's `toast.error`).
+    fn notify(&mut self, tx: &mut Tx, text: String);
     /// The halves' own state, one value per type.
     fn store(&self) -> &Store;
     fn store_mut(&mut self) -> &mut Store;
@@ -82,6 +87,8 @@ impl Actions {
 /// What one half adds to the app.
 pub struct Half<S> {
     pub status: Vec<StatusItem<S>>,
+    pub composer: Vec<ComposerItem<S>>,
+    pub session_menu: Vec<SessionMenuItem<S>>,
     pub tool_views: Vec<ToolView>,
     pub tool_icons: Vec<ToolIcon>,
     /// Runs on each of the app's polls while the folder is on: starts reads, takes their answers. True when
@@ -93,6 +100,8 @@ impl<S> Default for Half<S> {
     fn default() -> Self {
         Self {
             status: Vec::new(),
+            composer: Vec::new(),
+            session_menu: Vec::new(),
             tool_views: Vec::new(),
             tool_icons: Vec::new(),
             poll: None,
@@ -110,6 +119,28 @@ pub struct StatusItem<S> {
     /// The item, and its overlays (a popover) pushed to the layer; `None` draws nothing, as a web item that
     /// returns `null`.
     pub view: fn(&S, &mut Vec<El>) -> Option<El>,
+}
+
+/// A control in the composer's row, beside Stop (web's `composer`).
+pub struct ComposerItem<S> {
+    pub id: &'static str,
+    pub view: fn(&S, &mut Vec<El>) -> Option<El>,
+}
+
+/// The row a session menu is open on.
+pub struct SessionRow<'a> {
+    pub id: u64,
+    /// What an extension that holds the session says instead of the working pulse.
+    pub mark: Option<&'a str>,
+}
+
+/// An item of a session's menu, above the app's own (web's `sessionMenu`).
+pub struct SessionMenuItem<S> {
+    pub id: &'static str,
+    pub label: fn(&SessionRow<'_>) -> String,
+    pub icon: fn(&SessionRow<'_>) -> &'static Icon,
+    /// Runs for the session; a failure is the half's to say.
+    pub run: fn(&mut S, &mut Tx, u64),
 }
 
 /// The app's parts a tool view draws with.

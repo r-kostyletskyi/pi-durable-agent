@@ -297,7 +297,13 @@ fn menu_overlay(s: &State, layer: &mut Vec<El>) {
             if let Some(row) = s.rows.iter().find(|row| row.id == *id) {
                 let pending = s.sessions.pending;
                 menus::overlay(s, &target, layer, |menu| {
-                    menus::session(t, *id, row.archived, pending, menu)
+                    menus::session(
+                        t,
+                        *id,
+                        row.archived,
+                        pending,
+                        menus::extensions(s, row, menu),
+                    )
                 });
             }
         }

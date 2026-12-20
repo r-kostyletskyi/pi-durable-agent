@@ -10,11 +10,13 @@ use crate::State;
 use crate::folders::{
     FOLDER_COLORS, FolderColor, SECTION, is_section, move_section, move_to_section,
 };
+use crate::protocol::SessionSummary;
 use crate::theme::{Theme, text as type_};
 use crate::ui::icon_button;
 use crate::ui::icons::{
     ARCHIVE, ARCHIVE_RESTORE, ARROW_DOWN, ARROW_UP, ELLIPSIS, PENCIL, PLUS, TRASH,
 };
+use pi_durable_agent_native_sdk::SessionRow;
 
 /// How long a menu takes to close and hand the keyboard back: the name field opens after it.
 const CLOSING: f64 = 0.35;
@@ -74,6 +76,26 @@ pub fn overlay(s: &State, target: &Target, layer: &mut Vec<El>, items: impl FnOn
 
 fn lead(t: &Theme, mark: &'static rune::Icon) -> El {
     icon(mark, MARK).color(t.muted)
+}
+
+/// The extensions' items of a session's menu, above the app's and apart from them, as web's.
+pub fn extensions(s: &State, row: &SessionSummary, mut menu: Menu) -> Menu {
+    let session = SessionRow {
+        id: row.id,
+        mark: row.mark.as_deref(),
+    };
+    let mut any = false;
+    for (folder, item) in crate::extensions::session_menu(s) {
+        let (id, run) = (row.id, item.run);
+        menu = menu.item(
+            MenuItem::new((item.label)(&session))
+                .key(format!("session-menu/{id}/{folder}:{}", item.id))
+                .lead(lead(&s.theme, (item.icon)(&session)))
+                .on_select_tx(move |s: &mut State, tx: &mut Tx| run(s, tx, id)),
+        );
+        any = true;
+    }
+    if any { menu.separator() } else { menu }
 }
 
 /// A session's: Rename, Archive or Restore, Delete.

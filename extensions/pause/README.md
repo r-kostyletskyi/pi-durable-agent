@@ -70,3 +70,9 @@ pressed mid-round stops after the whole round, at the next request.
   with external effects gets no idempotency guarantee from this.
 - Subagents are not held. A subagent's conversation has its own id, so a paused session's subagents
   keep going.
+
+## Native client
+
+`native/` draws the pause control beside Stop while a run goes and puts Pause after this step or Resume
+first in a session's menu, as `web.tsx` does. A menu command does not show a toast while it runs; only its
+failure is said.
