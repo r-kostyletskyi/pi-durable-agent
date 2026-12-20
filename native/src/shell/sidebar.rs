@@ -4,7 +4,7 @@ use rune::tok::{self, type_};
 use rune::{El, GrowthSpec, ScrollSpec, col, row, text};
 
 use super::BAR;
-use crate::{State, Status, load};
+use crate::{State, Status, load, open};
 
 /// Web's sidebar width, `--sidebar-w`'s default.
 pub const WIDTH: f32 = 264.0;
@@ -79,10 +79,7 @@ fn session_row(s: &State, i: usize) -> El {
         .py(10.0)
         .gap(2.0)
         .hover_fill(t.hover)
-        .on_press(move |s: &mut State| {
-            s.current = Some(id);
-            s.drawer = false;
-        })
+        .on_press(move |s: &mut State| open(s, id))
         .child(
             text(session.title.as_deref().unwrap_or("New session"))
                 .font(type_::BODY)

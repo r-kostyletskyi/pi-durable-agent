@@ -20,6 +20,99 @@ pub struct SessionList {
     pub sessions: Vec<SessionSummary>,
 }
 
+/// One block of an answer (`ClientBlock`). In a `live` frame a text block may carry only its end,
+/// from offset `from` of the block held at its position; a tool call without `args` keeps those held.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ClientBlock {
+    Text {
+        text: String,
+        #[serde(default)]
+        from: usize,
+    },
+    Thinking {
+        text: String,
+        #[serde(default)]
+        from: usize,
+    },
+    ToolCall {
+        id: String,
+        name: String,
+        #[serde(default)]
+        args: Option<serde_json::Value>,
+    },
+}
+
+/// One committed entry of the transcript (`ClientEntry`): immutable once sent, ordered by `id`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ClientEntry {
+    User {
+        id: u64,
+        text: String,
+    },
+    Assistant {
+        id: u64,
+        blocks: Vec<ClientBlock>,
+        #[serde(default)]
+        error: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ToolResult {
+        id: u64,
+        name: String,
+        text: String,
+        is_error: bool,
+    },
+    Compaction {
+        id: u64,
+    },
+    Other {
+        id: u64,
+    },
+}
+
+impl ClientEntry {
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::User { id, .. }
+            | Self::Assistant { id, .. }
+            | Self::ToolResult { id, .. }
+            | Self::Compaction { id }
+            | Self::Other { id } => *id,
+        }
+    }
+}
+
+/// What is happening now (`ClientLive`), the parts this client shows.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct ClientLive {
+    pub busy: bool,
+    /// The answer being streamed, before it is committed as an entry.
+    #[serde(default)]
+    pub blocks: Option<Vec<ClientBlock>>,
+}
+
+/// One frame of `GET /api/events` (`ServerEvent`).
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ServerEvent {
+    Hello {
+        session: u64,
+        entries: Vec<ClientEntry>,
+        live: ClientLive,
+    },
+    Entries {
+        entries: Vec<ClientEntry>,
+    },
+    Live {
+        live: ClientLive,
+    },
+    /// `extension-notice`, and any type a newer server adds: nothing for the transcript.
+    #[serde(other)]
+    Other,
+}
+
 /// The rows the list shows, as `web/src/lib/session-order.ts` orders them: archived ones left out,
 /// the newest run first, a session never worked in last.
 pub fn shown(mut rows: Vec<SessionSummary>) -> Vec<SessionSummary> {

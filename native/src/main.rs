@@ -5,11 +5,19 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod conversation;
 mod protocol;
 mod shell;
+mod sse;
+mod transcript;
 
-use protocol::SessionSummary;
-use rune::{App, AppSpec, Latest, Tx};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use conversation::Conversation;
+use protocol::{ServerEvent, SessionSummary};
+use rune::{App, AppSpec, Latest, Tx, Waker};
 
 enum Status {
     Loading,
@@ -26,10 +34,20 @@ struct State {
     current: Option<u64>,
     /// Whether the session list is open over the conversation, on a narrow window.
     drawer: bool,
+    /// The open session's transcript, fed by its event stream.
+    conversation: Conversation,
+    /// Set to stop the open session's stream.
+    stream: Option<Arc<AtomicBool>>,
+    /// Frames from the streams, by session: a frame from a stream already stopped is dropped.
+    inbox: Receiver<(u64, ServerEvent)>,
+    outbox: Sender<(u64, ServerEvent)>,
+    /// Wakes `poll` from another thread; absent in a headless test, which then opens no stream.
+    waker: Option<Waker>,
 }
 
 impl State {
     fn new() -> Self {
+        let (outbox, inbox) = channel();
         Self {
             server: api::server(),
             rows: Vec::new(),
@@ -37,8 +55,35 @@ impl State {
             latest: Latest::default(),
             current: None,
             drawer: false,
+            conversation: Conversation::default(),
+            stream: None,
+            inbox,
+            outbox,
+            waker: None,
         }
     }
+}
+
+/// Opens a session: its transcript replaces the one on screen, from a stream of its own.
+fn open(s: &mut State, id: u64) {
+    s.drawer = false;
+    if s.current == Some(id) {
+        return;
+    }
+    s.current = Some(id);
+    s.conversation = Conversation::default();
+    if let Some(stop) = s.stream.take() {
+        stop.store(true, Ordering::Relaxed);
+    }
+    let Some(waker) = s.waker.clone() else { return };
+    let stop = Arc::new(AtomicBool::new(false));
+    s.stream = Some(stop.clone());
+    let outbox = s.outbox.clone();
+    api::follow(s.server.clone(), id, stop, move |event| {
+        if outbox.send((id, event)).is_ok() {
+            waker();
+        }
+    });
 }
 
 fn load(s: &mut State) {
@@ -57,6 +102,17 @@ fn sample(s: &mut State) {
     s.rows = serde_json::from_str(rows).unwrap_or_default();
     s.status = Status::Ready;
     s.current = Some(1);
+    let hello = r#"{"type":"hello","session":1,"more":false,"model":"m","live":{"busy":true,"usage":{"input":0,"output":0,"cost":0},
+        "blocks":[{"type":"text","text":"The composer now keeps its height when the keyboard"}]},"entries":[
+        {"id":1,"kind":"user","text":"The composer jumps when the keyboard opens on the phone. Fix it."},
+        {"id":2,"kind":"assistant","blocks":[{"type":"thinking","text":"..."},{"type":"text","text":"Looking at **the composer** first:\n\n```ts\nconst height = visualViewport.height;\n```"},{"type":"toolCall","id":"a","name":"read","args":{"path":"web/src/composer/composer.tsx"}}]},
+        {"id":3,"kind":"toolResult","callId":"a","name":"read","text":"...","isError":false},
+        {"id":4,"kind":"assistant","blocks":[{"type":"toolCall","id":"b","name":"bash","args":{"command":"pnpm test"}}]},
+        {"id":5,"kind":"toolResult","callId":"b","name":"bash","text":"1 test failed","isError":true}
+    ]}"#;
+    if let Ok(event) = serde_json::from_str(hello) {
+        s.conversation.apply(event);
+    }
 }
 
 fn sample_drawer(s: &mut State) {
@@ -67,10 +123,20 @@ fn sample_drawer(s: &mut State) {
 fn main() {
     let mut spec = AppSpec::new("pi-durable-agent", (1100.0, 720.0), State::new, shell::view);
     spec.scenes = &[("sample", sample), ("drawer", sample_drawer)];
-    spec.setup = Some(|s: &mut State, waker| s.latest.set_waker(waker));
+    spec.setup = Some(|s: &mut State, waker| {
+        s.latest.set_waker(waker.clone());
+        s.waker = Some(waker);
+    });
     spec.poll = Some(|s: &mut State, _, _: &mut Tx| {
+        let mut changed = false;
+        while let Ok((session, event)) = s.inbox.try_recv() {
+            if s.current == Some(session) {
+                s.conversation.apply(event);
+                changed = true;
+            }
+        }
         let Some(answer) = s.latest.take() else {
-            return false;
+            return changed;
         };
         match answer {
             Ok(rows) => (s.rows, s.status) = (rows, Status::Ready),

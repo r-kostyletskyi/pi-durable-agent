@@ -1,10 +1,10 @@
-//! The conversation's place: its header, and the transcript and composer that will fill it.
+//! The conversation's place: its header and its transcript; the composer comes later.
 
 use rune::tok::{self, type_};
 use rune::{El, col, row, text};
 
 use super::BAR;
-use crate::State;
+use crate::{State, transcript};
 
 /// `narrow`: the session list is a drawer, opened from this header.
 pub fn view(s: &State, narrow: bool, lights: f32) -> El {
@@ -45,13 +45,14 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
                 .max_lines(1)
                 .shrink(),
         );
-    let body = text(if open.is_some() {
-        "The transcript is the next step."
-    } else {
-        "Pick a session."
-    })
-    .font(type_::BODY)
-    .color(t.text_secondary);
+    let body = match open {
+        Some(_) => transcript::view(&s.conversation),
+        None => col().w_full().grow(1.0).center().child(
+            text("Pick a session.")
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        ),
+    };
     col()
         .key("conversation")
         .grow(1.0)
@@ -59,5 +60,5 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         .min_w(0.0)
         .h_full()
         .child(header)
-        .child(col().w_full().grow(1.0).center().child(body))
+        .child(body)
 }

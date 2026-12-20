@@ -3,7 +3,8 @@
 A second client of the server's HTTP API, beside `web/`, written in Rust on
 [Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
 an iPhone. It is a prototype: today it lays out the web shell's frame (the session list beside the
-conversation, or over it as a drawer on a phone) and fills the list from the server once at start.
+conversation, or over it as a drawer on a phone), fills the list from the server once at start, and
+follows the open session's transcript live, read-only.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 
 ## Running it
@@ -63,6 +64,18 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   the 264 pt sidebar sits beside the conversation; below it the conversation fills the window and
   its header's Sessions button opens the list as a modal drawer, which a tap outside or a picked
   session closes. The open session is kept by id, never by row index.
+- **The transcript follows `GET /api/events`** on a thread per open session (`api::follow`): it
+  reads the SSE with `src/sse.rs`, sends each frame through a channel and wakes `poll` with Rune's
+  `Waker`; `poll` applies only frames of the session still open. A dropped stream opens again after
+  1, 2, 4, then every 5 s, as web's `stream.ts` does, which also covers iOS closing it in the
+  background. A headless test has no waker and opens no stream, so tests never reach a server.
+- **`src/conversation.rs` is web's `conversation-state.ts` in Rust**, tested on the same cases:
+  entries upsert by id, a reconnect's `hello` keeps older entries, and a `live` block's `from` is a
+  UTF-16 offset, since the server counts in JavaScript string units.
+- **Markdown is `rune-kit`'s** (`markdown` and `syntax` features, same rev as `rune`): it parses
+  only the growing tail of a streamed answer, and each committed entry is a `memo` built once.
+  Tool calls are one line (name and the command, path, URL or query); successful results are not
+  drawn, failed ones are one line.
 - **The server address** is `PI_DURABLE_URL` at start, else the one built in, else
   `http://127.0.0.1:8788`. An iPhone app has no environment, so `ios-device.sh` builds it in:
   `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of `docs/running.md`,
@@ -97,11 +110,11 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 
 Agreed order, each step proving one thing before the next depends on it:
 
-1. The live list: the SSE stream `/api/sessions/events`, with a small SSE parser and reconnects.
-   iOS drops the connection in the background, so the client reconnects when it comes back.
-2. A read-only transcript: `GET /api/events` for one session, drawn with `rune-kit`'s streaming
-   Markdown.
-3. The composer: `POST /api/messages` and `POST /api/abort`.
+1. The live list: the SSE stream `/api/sessions/events`, reusing `src/sse.rs` and `api::follow`'s
+   reconnects.
+2. The composer: `POST /api/messages` and `POST /api/abort`.
+3. The transcript's start: `GET /api/history` pages older than the stream's window (`hello`'s
+   `more`), and web's tool timeline with folded results.
 
 Left for later, on purpose:
 
