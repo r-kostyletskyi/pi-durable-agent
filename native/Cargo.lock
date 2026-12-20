@@ -320,6 +320,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pi-durable-agent-git-branch"
+version = "0.0.1"
+dependencies = [
+ "pi-durable-agent-native-sdk",
+ "serde",
+]
+
+[[package]]
 name = "pi-durable-agent-mcp"
 version = "0.0.1"
 dependencies = [
@@ -335,6 +343,7 @@ dependencies = [
  "pi-durable-agent-codemode",
  "pi-durable-agent-context-meter",
  "pi-durable-agent-finished",
+ "pi-durable-agent-git-branch",
  "pi-durable-agent-mcp",
  "pi-durable-agent-native-sdk",
  "pi-durable-agent-pause",

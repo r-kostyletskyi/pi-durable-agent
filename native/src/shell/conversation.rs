@@ -38,17 +38,20 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
         .find(|row| row.id == id)
         .and_then(|row| row.title.as_deref());
     let t = &s.theme;
-    let below: Vec<El> = s
-        .conversation
-        .live
-        .status()
-        .iter()
-        .filter(|field| field.slot == BELOW)
-        .map(|field| {
-            let key = format!("title-status/{}", field.source);
-            status_field::view(t, field, key, false)
-        })
-        .collect();
+    let mut layer = Vec::new();
+    // Web's order: the native halves' items, then the server's fields.
+    let mut below = crate::extensions::status_views(s, BELOW, &mut layer);
+    below.extend(
+        s.conversation
+            .live
+            .status()
+            .iter()
+            .filter(|field| field.slot == BELOW)
+            .map(|field| {
+                let key = format!("title-status/{}", field.source);
+                status_field::view(t, field, key, false)
+            }),
+    );
     let header = row()
         .key("conversation-header")
         .w_full()
@@ -86,4 +89,5 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
         .child(header)
         .child(transcript::view(s))
         .child(composer::view(s, cx, id))
+        .children(layer)
 }

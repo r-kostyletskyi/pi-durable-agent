@@ -35,6 +35,7 @@ pi-durable-agent-usage-limits = { path = "../extensions/usage-limits/native" }
 pi-durable-agent-ponytail = { path = "../extensions/ponytail/native" }
 pi-durable-agent-context-meter = { path = "../extensions/context-meter/native" }
 pi-durable-agent-finished = { path = "../extensions/finished/native" }
+pi-durable-agent-git-branch = { path = "../extensions/git-branch/native" }
 pi-durable-agent-codemode = { path = "../extensions/codemode/native" }
 pi-durable-agent-web-fetch = { path = "../extensions/web-fetch/native" }
 pi-durable-agent-web-search = { path = "../extensions/web-search/native" }

@@ -42,3 +42,9 @@ case-insensitive part of the name, and the current branch carries a check mark.
   and the switch are two steps, so a message sent in the same instant can still start a run that the
   switch then reaches.
 - A background command the agent started keeps the folder it began in.
+
+## Native client
+
+`native/` draws the branch badge beside the open session's title and its popover to search, switch and create
+branches, as `web.tsx` does, and adds the same line to the draft when a switch moves to another worktree. A
+phone shows the badge too, where web hides it below `sm`.

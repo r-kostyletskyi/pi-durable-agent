@@ -38,6 +38,8 @@ pub trait Host: 'static {
     fn notify(&mut self, tx: &mut Tx, text: String);
     /// Every session, unfiltered: the sidebar leaves out those started from another session.
     fn sessions(&self) -> Vec<SessionRow<'_>>;
+    /// Adds `text` to `session`'s draft, a blank line after what is there (web's `appendComposerDraft`).
+    fn append_draft(&mut self, session: u64, text: &str);
     /// Says that `session` did something, as a toast whose press opens it (web's `showSessionAlert`).
     fn alert_session(&mut self, tx: &mut Tx, session: u64, title: String, description: String);
     /// The halves' own state, one value per type.

@@ -8,6 +8,7 @@ use rune::{El, Icon, Tx, Waker, el, row};
 
 use crate::State;
 use crate::api;
+use crate::composer;
 use crate::composer::notice::{self, Tone};
 use crate::theme::Theme;
 
@@ -44,6 +45,16 @@ impl Host for State {
 
     fn sessions(&self) -> Vec<SessionRow<'_>> {
         self.rows.iter().map(row_of).collect()
+    }
+
+    fn append_draft(&mut self, session: u64, text: &str) {
+        let before = composer::draft_of(self, session);
+        let next = if before.trim().is_empty() {
+            text.to_owned()
+        } else {
+            format!("{before}\n\n{text}")
+        };
+        composer::set_draft(self, session, &next);
     }
 
     fn alert_session(&mut self, tx: &mut Tx, session: u64, title: String, description: String) {
