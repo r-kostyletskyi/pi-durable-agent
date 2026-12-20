@@ -620,6 +620,42 @@ pub fn set_extension_enabled(
         .unwrap_or_else(|| status.as_u16().to_string()))
 }
 
+/// Calls an extension's server action (web's `callAction`): its `result`, or the server's `error` when it refuses.
+pub fn action(
+    server: &str,
+    extension: &str,
+    name: &str,
+    session: Option<u64>,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let mut body = serde_json::json!({ "args": args });
+    if let Some(session) = session {
+        body["session"] = session.into();
+    }
+    let path = format!(
+        "/api/extensions/{}/actions/{}",
+        uri_component(extension),
+        uri_component(name)
+    );
+    let mut response = AGENT
+        .post(format!("{server}{path}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .header("content-type", "application/json")
+        .send(body.to_string())
+        .map_err(plain)?;
+    let status = response.status();
+    let answer = json_of::<serde_json::Value>(&mut response);
+    if status.is_success() {
+        return answer.map(|answer| answer.get("result").cloned().unwrap_or_default());
+    }
+    Err(answer
+        .ok()
+        .and_then(|answer| answer.get("error")?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| format!("{path}: {}", status.as_u16())))
+}
+
 /// Asks the supervisor for a new server process (`POST /api/restart`); 409 is a server nothing supervises.
 pub fn restart(server: &str) -> Result<(), String> {
     post(server, "/api/restart", &serde_json::json!({}))

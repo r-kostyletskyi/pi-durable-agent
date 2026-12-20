@@ -33,3 +33,8 @@ included.
   its parent.
 - The unicorn (`web/icon.tsx`) is built with lucide's `createLucideIcon`. Its body is Tabler Icons'
   `horse` (MIT, Copyright (c) 2020-2026 Paweł Kuna, kept in the file); the horn is drawn here.
+
+## Native client
+
+`native/` draws the ponytail chip in the status bar and its popover with the switch, as `web.tsx` does,
+reading and saving through the same `state` and `set` actions.

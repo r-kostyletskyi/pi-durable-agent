@@ -104,7 +104,7 @@ pub fn session(t: &Theme, id: u64, archived: bool, pending: bool, menu: Menu) ->
 
 fn swatch(t: &Theme, color: FolderColor) -> El {
     // A small square of the folder hue, web's `size-2`.
-    el().w(8.0).h(8.0).fill(t.tag(color))
+    el().w(8.0).h(8.0).fill(color.role(t))
 }
 
 /// The colours, then Default.

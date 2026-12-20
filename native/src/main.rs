@@ -31,12 +31,12 @@ mod step_summary;
 mod stream;
 #[cfg(test)]
 mod stub;
-mod theme;
 mod transcript;
 mod turns;
 mod ui;
 mod width;
 
+use pi_durable_agent_native_sdk::theme;
 use rune::{App, AppSpec, Chrome, Tx, WakeKey};
 use state::State;
 use ui::lightbox;
@@ -71,6 +71,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     shell::check_seen(s);
     changed |= shell::sessions::poll(s, tx);
     changed |= composer::notice::expire(s, tx);
+    changed |= extensions::poll(s, tx);
     // A picture that arrived is held under the bound, and the viewer can size the one it shows.
     s.images.trim();
     changed |= lightbox::sized(s);

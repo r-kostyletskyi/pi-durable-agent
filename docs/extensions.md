@@ -76,10 +76,12 @@ Rules:
   both halves; not before.
 - **A native half is a crate the app links.** `native/Cargo.toml` names the package
   `pi-durable-agent-<name>`, sets `package.workspace = "../../../native"` and depends on
-  `pi-durable-agent-native-sdk` only; its code adds itself to the SDK's lists with `register!`
-  (`STATUS_ITEMS`, `TOOL_VIEWS`, `TOOL_ICONS`). `native/build.rs` stops the app's build with the line
-  `native/Cargo.toml` is missing, and the app draws a half's items only while `GET /api/extensions`
-  lists its folder as on. It goes live by a rebuild, never by a reload.
+  `pi-durable-agent-native-sdk` only. Its `pub fn half<S: Host>() -> Half<S>` returns what it adds
+  (status items, tool views, tool icons, a poll), generic over the app's state so Rune's typed handlers
+  work; it reaches the theme, the open session, the server's actions and its own state through `Host`.
+  `native/build.rs` stops the app's build with the line `native/Cargo.toml` is missing, and the app
+  draws a half and runs its poll only while `GET /api/extensions` lists its folder as on. It goes live by
+  a rebuild, never by a reload.
 - **The README says what the native client does with it**, under `## Native client`: what `native/`
   draws, that there is nothing to port, or what is missing. A README without the section has not been
   checked against the native client yet.

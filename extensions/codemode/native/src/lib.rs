@@ -2,14 +2,22 @@
 
 use pi_durable_agent_native_sdk::rune::El;
 use pi_durable_agent_native_sdk::serde_json::Value;
-use pi_durable_agent_native_sdk::{TOOL_VIEWS, ToolCx, ToolView, register};
+use pi_durable_agent_native_sdk::{Half, Host, ToolCx, ToolView};
 
 fn args(cx: &ToolCx<'_>, args: &Value) -> Option<El> {
     let code = args.get("code")?.as_str()?;
     Some((cx.code_block)(code, "js"))
 }
 
-register!(TOOL_VIEWS: ToolView = [ToolView { tool: "codemode", args }]);
+pub fn half<S: Host>() -> Half<S> {
+    Half {
+        tool_views: vec![ToolView {
+            tool: "codemode",
+            args,
+        }],
+        ..Half::default()
+    }
+}
 
 #[cfg(test)]
 mod tests {

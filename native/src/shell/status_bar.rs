@@ -3,8 +3,6 @@
 
 use rune::{El, col, row};
 
-use pi_durable_agent_native_sdk::StatusCx;
-
 use super::{sessions_status, settings};
 use crate::protocol::ClientStatus;
 use crate::theme::SM;
@@ -42,21 +40,19 @@ pub fn view(s: &State, window_width: f32, touch: bool) -> El {
     let t = &s.theme;
     let compact = window_width < SM;
     let mut layer = Vec::new();
-    let status = StatusCx { session: s.current };
     // Web's order: the native halves' items, then the server's fields.
-    let fields = |slot: &'static str| {
-        extensions::status_items(s, slot)
-            .into_iter()
-            .filter_map(|(krate, item)| {
-                (item.view)(&status)
-                    .map(|el| el.key(format!("status-bar/{slot}/{krate}:{}", item.id)))
-            })
-            .chain(at(s, slot).map(|field| {
-                let key = format!("status-bar/{slot}/{}", field.source);
-                status_field::view(t, field, key, compact)
-            }))
-            .collect::<Vec<_>>()
+    let fields = |slot: &'static str, layer: &mut Vec<El>| {
+        let mut drawn = extensions::status_views(s, slot, layer);
+        drawn.extend(at(s, slot).map(|field| {
+            let key = format!("status-bar/{slot}/{}", field.source);
+            status_field::view(t, field, key, compact)
+        }));
+        drawn
     };
+    let start = fields("start", &mut layer);
+    let center = fields("center", &mut layer);
+    // A phone keeps the state and the settings: five fields around its cell drew over the state.
+    let end = (!compact).then(|| clipped(fields("end", &mut layer)));
 
     let left = row()
         .key("status-start")
@@ -65,13 +61,12 @@ pub fn view(s: &State, window_width: f32, touch: bool) -> El {
         .gap(12.0)
         .center_y()
         .child(sessions_status::view(s, window_width, &mut layer))
-        .child(clipped(fields("start")));
+        .child(clipped(start));
     let middle = row()
         .key("status-center")
         .gap(12.0)
         .center_y()
-        .children(fields("center"));
-    // A phone keeps the state and the settings: five fields around its cell drew over the state.
+        .children(center);
     let right = row()
         .key("status-end")
         .grow(1.0)
@@ -79,7 +74,7 @@ pub fn view(s: &State, window_width: f32, touch: bool) -> El {
         .gap(12.0)
         .justify_end()
         .center_y()
-        .children((!compact).then(|| clipped(fields("end"))))
+        .children(end)
         .child(
             icon_button::view(
                 t,

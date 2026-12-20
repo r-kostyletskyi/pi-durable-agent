@@ -4,7 +4,6 @@
 use rune::{El, el};
 use rune_kit::headless::Switch;
 
-use crate::State;
 use crate::theme::Theme;
 
 const WIDTH: f32 = 36.0;
@@ -13,12 +12,12 @@ const THUMB: f32 = 16.0;
 const INSET: f32 = 2.0;
 
 /// The switch under `key`, named `label` for assistive technology; `on_toggle` asks for the other state.
-pub fn view(
+pub fn view<S: 'static>(
     t: &Theme,
     key: String,
     label: String,
     on: bool,
-    on_toggle: impl Fn(&mut State) + 'static,
+    on_toggle: impl Fn(&mut S) + 'static,
 ) -> El {
     let x = if on { WIDTH - INSET - THUMB } else { INSET };
     let thumb = el()

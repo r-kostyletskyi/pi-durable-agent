@@ -6,7 +6,19 @@ license = "MIT"
 publish = false
 
 [dependencies]
-# The same rev as the app's: an extension's `El` is drawn by the app's Rune.
+# The app's rev and features: a half's `El` is drawn by the app's Rune, and the theme builds the kit's look.
 rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
-rune-register = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", default-features = false, features = [
+    "extra-widgets",
+    "markdown",
+    "menu",
+    "shell-layout",
+    "syntax",
+] }
 serde_json = "1.0.157"
+
+[dev-dependencies]
+# `Tx::at`, to run a poll in a test.
+rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", features = [
+    "test-support",
+] }

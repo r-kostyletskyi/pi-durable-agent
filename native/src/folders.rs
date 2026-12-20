@@ -22,6 +22,22 @@ pub enum FolderColor {
     Pink,
 }
 
+impl FolderColor {
+    /// The `tag-*` role of the hue.
+    pub fn role(self, t: &crate::theme::Theme) -> rune::Color {
+        match self {
+            Self::Red => t.tag_red,
+            Self::Peach => t.tag_peach,
+            Self::Yellow => t.tag_yellow,
+            Self::Green => t.tag_green,
+            Self::Teal => t.tag_teal,
+            Self::Blue => t.tag_blue,
+            Self::Mauve => t.tag_mauve,
+            Self::Pink => t.tag_pink,
+        }
+    }
+}
+
 pub const FOLDER_COLORS: [FolderColor; 8] = [
     FolderColor::Red,
     FolderColor::Peach,

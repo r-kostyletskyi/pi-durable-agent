@@ -1,29 +1,114 @@
-//! What an extension's native half (`extensions/<name>/native/`) builds against: the lists it adds
-//! itself to with `register!`. The app links every such crate (`native/build.rs`) and draws a list's
-//! items only while the server says their folder is on.
+//! What an extension's native half (`extensions/<name>/native/`) builds against. A half exports
+//! `pub fn half<S: Host>() -> Half<S>`; `native/build.rs` calls it for the app's state, and the app draws
+//! what it returns only while the server says its folder is on. A half's views and handlers are generic over
+//! `S`, so Rune's and `rune-kit`'s typed handlers (`Fn(&mut S, &mut Tx)`) work as they do in the app.
+
+pub mod session_switch;
+pub mod switch;
+pub mod theme;
 
 pub use rune;
-pub use rune_register::{Part, register};
+pub use rune_kit;
 pub use serde_json;
 
-use rune::{El, Icon};
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 
-/// What a status item is drawn for: web's `StatusItemProps`, as far as a native half reads it.
-pub struct StatusCx {
+use rune::{El, Icon, Tx, Waker};
+use serde_json::Value;
+
+/// What the app hands a half: everything a half reads or changes goes through it.
+pub trait Host: 'static {
+    fn theme(&self) -> &theme::Theme;
     /// The open session; `None` on the home page.
-    pub session: Option<u64>,
+    fn session(&self) -> Option<u64>;
+    /// The halves' own state, one value per type.
+    fn store(&self) -> &Store;
+    fn store_mut(&mut self) -> &mut Store;
+    /// The server's actions, to call from a background thread.
+    fn actions(&self) -> Actions;
+    /// Wakes the app's `poll` from another thread; `None` in a test.
+    fn waker(&self) -> Option<Waker>;
 }
 
-/// One item an extension adds to a place of the status bar (web's `StatusItem`).
-#[derive(Clone, Copy)]
-pub struct StatusItem {
+/// The halves' state: each half keeps its own type here, so two halves cannot reach each other's.
+#[derive(Default)]
+pub struct Store(HashMap<TypeId, Box<dyn Any>>);
+
+impl Store {
+    pub fn get<T: 'static>(&self) -> Option<&T> {
+        self.0
+            .get(&TypeId::of::<T>())
+            .and_then(|value| value.downcast_ref())
+    }
+
+    /// The value of `T`, made with `T::default()` the first time.
+    pub fn get_mut<T: Default + 'static>(&mut self) -> &mut T {
+        let value = self
+            .0
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::new(T::default()));
+        match value.downcast_mut() {
+            Some(value) => value,
+            None => unreachable!("a value is kept under its own type's id"),
+        }
+    }
+}
+
+/// `POST /api/extensions/:extension/actions/:name` with `{ session, args }`: the answer's `result`, or the
+/// server's `error`.
+pub type ActionCall = fn(&str, &str, &str, Option<u64>, &Value) -> Result<Value, String>;
+
+/// The server's actions, as web's `callAction`: `Send`, so a half calls them off the UI thread.
+#[derive(Clone)]
+pub struct Actions {
+    pub server: String,
+    pub call: ActionCall,
+}
+
+impl Actions {
+    pub fn call(
+        &self,
+        extension: &str,
+        name: &str,
+        session: Option<u64>,
+        args: &Value,
+    ) -> Result<Value, String> {
+        (self.call)(&self.server, extension, name, session, args)
+    }
+}
+
+/// What one half adds to the app.
+pub struct Half<S> {
+    pub status: Vec<StatusItem<S>>,
+    pub tool_views: Vec<ToolView>,
+    pub tool_icons: Vec<ToolIcon>,
+    /// Runs on each of the app's polls while the folder is on: starts reads, takes their answers. True when
+    /// what the half shows changed.
+    pub poll: Option<fn(&mut S, &mut Tx) -> bool>,
+}
+
+impl<S> Default for Half<S> {
+    fn default() -> Self {
+        Self {
+            status: Vec::new(),
+            tool_views: Vec::new(),
+            tool_icons: Vec::new(),
+            poll: None,
+        }
+    }
+}
+
+/// One item of a place of the status bar (web's `StatusItem`).
+pub struct StatusItem<S> {
     pub id: &'static str,
     /// `start`, `center` or `end`, the places of a server field.
     pub slot: &'static str,
     /// Lower first among the items of a place; the folder decides among equals. Web's unset is `0`.
     pub order: i32,
-    /// `None` draws nothing, as a web item that returns `null`.
-    pub view: fn(&StatusCx) -> Option<El>,
+    /// The item, and its overlays (a popover) pushed to the layer; `None` draws nothing, as a web item that
+    /// returns `null`.
+    pub view: fn(&S, &mut Vec<El>) -> Option<El>,
 }
 
 /// The app's parts a tool view draws with.
@@ -37,7 +122,7 @@ pub struct ToolCx<'a> {
 pub struct ToolView {
     pub tool: &'static str,
     /// The call's arguments, drawn in place of their JSON; `None` keeps the JSON.
-    pub args: fn(&ToolCx<'_>, &serde_json::Value) -> Option<El>,
+    pub args: fn(&ToolCx<'_>, &Value) -> Option<El>,
 }
 
 /// The icon of one tool's mark on the timeline, once its call is done (web's `tools`). A core tool keeps its own.
@@ -46,7 +131,3 @@ pub struct ToolIcon {
     pub tool: &'static str,
     pub icon: &'static Icon,
 }
-
-rune_register::slice!(pub STATUS_ITEMS: StatusItem);
-rune_register::slice!(pub TOOL_VIEWS: ToolView);
-rune_register::slice!(pub TOOL_ICONS: ToolIcon);

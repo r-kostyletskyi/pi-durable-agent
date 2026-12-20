@@ -71,7 +71,7 @@ backends) are for Rune's own internals: do not apply their micro-optimisations t
 
 **This project**
 
-- Colours, sizes and spacing come only from `native/src/theme.rs` (web's Catppuccin roles and
+- Colours, sizes and spacing come only from `native/sdk/src/theme.rs` (web's Catppuccin roles and
   tokens). No colour literal anywhere else. A missing role is copied from
   `web/src/styles/styles.css` into `theme.rs` first.
 - Each screen follows its web counterpart: read the web component and use the same role, size and

@@ -95,7 +95,7 @@ pub fn view(s: &State, group: &Group<'_>, touch: bool, holding: Option<u64>) -> 
 fn title_button(s: &State, group: &Group<'_>) -> El {
     let t = &s.theme;
     let cwd = group.cwd.clone();
-    let folder_ink = group.color.map_or(t.faint, |color| t.tag(color));
+    let folder_ink = group.color.map_or(t.faint, |color| color.role(t));
     let mut line = row()
         .key(format!("folder/{cwd}/fold"))
         .role("button")

@@ -1,5 +1,6 @@
 //! The app's one state: what the shell, the transcript and the composer each read and handlers change.
 
+use pi_durable_agent_native_sdk::{Half, Store};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -102,6 +103,9 @@ pub struct State {
     pub outbox: Sender<Frame>,
     /// Wakes `poll` from another thread; absent in a headless test, which then opens no stream.
     pub waker: Option<Waker>,
+    /// The extensions' native halves, by folder, and the state they keep.
+    pub halves: Vec<(&'static str, Half<State>)>,
+    pub store: Store,
     /// What is being typed to the open session; the sessions left keep theirs in `drafts`.
     pub draft: TextEdit,
     pub drafts: Drafts,
@@ -192,6 +196,8 @@ impl State {
             inbox,
             outbox,
             waker: None,
+            halves: crate::extensions::halves(),
+            store: Store::default(),
             draft: TextEdit::default(),
             drafts: Drafts::default(),
             mode: SendMode::default(),

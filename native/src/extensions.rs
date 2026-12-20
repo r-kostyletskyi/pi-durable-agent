@@ -1,106 +1,146 @@
-//! The extensions' native halves: crates `build.rs` links, whose items are drawn while the server lists their
-//! folder as on. The core names none of them; a part knows its folder by its crate, `pi_durable_agent_<name>`.
+//! The extensions' native halves: crates `build.rs` links, drawn while the server lists their folder as on. The
+//! core names none of them; `halves` is generated from the folders.
 
-use pi_durable_agent_native_sdk::{
-    Part, STATUS_ITEMS, StatusItem, TOOL_ICONS, TOOL_VIEWS, ToolView,
-};
-use rune::Icon;
+use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, Store, ToolView};
+use rune::{El, Icon, Tx, Waker, row};
 
 use crate::State;
+use crate::api;
+use crate::theme::Theme;
 
-include!(concat!(env!("OUT_DIR"), "/extensions.rs"));
+include!(concat!(env!("OUT_DIR"), "/halves.rs"));
 
-/// The crate a part was registered from: `pi_durable_agent_<name>`, the folder's `-` as `_`.
-fn crate_of(module: &str) -> &str {
-    module.split("::").next().unwrap_or(module)
+impl Host for State {
+    fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    fn session(&self) -> Option<u64> {
+        self.current
+    }
+
+    fn store(&self) -> &Store {
+        &self.store
+    }
+
+    fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
+    }
+
+    fn actions(&self) -> Actions {
+        Actions {
+            server: self.servers.current(),
+            call: api::action,
+        }
+    }
+
+    fn waker(&self) -> Option<Waker> {
+        self.waker.clone()
+    }
 }
 
-/// Whether the folder of crate `krate` is on. Off until the list is read: a half the server does not have
-/// would call actions that are not there.
-fn on(s: &State, krate: &str) -> bool {
-    s.settings.extensions.rows.iter().flatten().any(|row| {
-        row.enabled
-            && krate.strip_prefix("pi_durable_agent_") == Some(row.name.replace('-', "_").as_str())
-    })
-}
-
-/// The items of the folders that are on, with their crate, by folder, each folder's in its own order.
-fn items<T: Copy>(s: &State, parts: &'static [Part<T>]) -> Vec<(&'static str, T)> {
-    let mut on: Vec<&Part<T>> = parts
+/// Whether `folder` is on. Off until the list is read: a half the server does not have would call actions that
+/// are not there.
+fn on(s: &State, folder: &str) -> bool {
+    s.settings
+        .extensions
+        .rows
         .iter()
-        .filter(|part| on(s, crate_of(part.module)))
-        .collect();
-    on.sort_by_key(|part| part.module);
-    on.iter()
-        .flat_map(|part| part.items.iter().map(|item| (crate_of(part.module), *item)))
-        .collect()
+        .flatten()
+        .any(|row| row.enabled && row.name == folder)
 }
 
-/// The status items of a place, each with its crate for a key: lower `order` first, the folder deciding among
+/// The halves of the folders that are on, in the folders' order.
+fn halves_on(s: &State) -> impl Iterator<Item = (&'static str, &Half<State>)> + '_ {
+    s.halves
+        .iter()
+        .filter(|(folder, _)| on(s, folder))
+        .map(|(folder, half)| (*folder, half))
+}
+
+/// The status items of a place, each with its folder for a key: lower `order` first, the folder deciding among
 /// equals.
-pub fn status_items(s: &State, slot: &str) -> Vec<(&'static str, StatusItem)> {
-    place(s, &STATUS_ITEMS, slot)
-}
-
-fn place(
-    s: &State,
-    parts: &'static [Part<StatusItem>],
-    slot: &str,
-) -> Vec<(&'static str, StatusItem)> {
-    let mut found: Vec<_> = items(s, parts)
-        .into_iter()
+pub fn status_items<'a>(s: &'a State, slot: &str) -> Vec<(&'static str, &'a StatusItem<State>)> {
+    let mut found: Vec<_> = halves_on(s)
+        .flat_map(|(folder, half)| half.status.iter().map(move |item| (folder, item)))
         .filter(|(_, item)| item.slot == slot)
         .collect();
     found.sort_by_key(|(_, item)| item.order);
     found
 }
 
+/// The items of a place drawn, keyed by place, folder and id.
+pub fn status_views(s: &State, slot: &str, layer: &mut Vec<El>) -> Vec<El> {
+    status_items(s, slot)
+        .into_iter()
+        .filter_map(|(folder, item)| {
+            // A wrapper takes the key: the item's own may anchor its popover.
+            (item.view)(s, layer).map(|drawn| {
+                row()
+                    .key(format!("status-bar/{slot}/{folder}:{}", item.id))
+                    .child(drawn)
+            })
+        })
+        .collect()
+}
+
 /// How a folder that is on draws `tool`'s calls; the first folder wins.
 pub fn tool_view(s: &State, tool: &str) -> Option<ToolView> {
-    items(s, &TOOL_VIEWS)
-        .into_iter()
-        .map(|(_, view)| view)
+    halves_on(s)
+        .flat_map(|(_, half)| half.tool_views.iter())
         .find(|view| view.tool == tool)
+        .copied()
 }
 
 /// The icon a folder that is on gives `tool`'s mark; the first folder wins.
 pub fn tool_icon(s: &State, tool: &str) -> Option<&'static Icon> {
-    items(s, &TOOL_ICONS)
-        .into_iter()
-        .find(|(_, each)| each.tool == tool)
-        .map(|(_, each)| each.icon)
+    halves_on(s)
+        .flat_map(|(_, half)| half.tool_icons.iter())
+        .find(|each| each.tool == tool)
+        .map(|each| each.icon)
+}
+
+/// Runs the polls of the halves that are on.
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let polls: Vec<_> = halves_on(s).filter_map(|(_, half)| half.poll).collect();
+    let mut changed = false;
+    for poll in polls {
+        changed |= poll(s, tx);
+    }
+    changed
 }
 
 #[cfg(test)]
 mod tests {
+    use pi_durable_agent_native_sdk::StatusItem;
     use rune::text;
 
     use super::*;
     use crate::prefs::Prefs;
     use crate::protocol::ExtensionInfo;
 
-    // What `register!` adds from a crate `auto-session-name/native` would build: the core forbids the unsafe
-    // code the macro needs.
-    static PARTS: [Part<StatusItem>; 1] = [Part {
-        module: "pi_durable_agent_auto_session_name::status",
-        items: &[
-            StatusItem {
-                id: "late",
-                slot: "end",
-                order: 1,
-                view: |_| Some(text("late")),
-            },
-            StatusItem {
-                id: "early",
-                slot: "end",
-                order: -1,
-                view: |_| None,
-            },
-        ],
-    }];
-
     fn listed(enabled: bool) -> State {
         let mut s = State::with(Prefs::memory());
+        s.halves = vec![(
+            "auto-session-name",
+            Half {
+                status: vec![
+                    StatusItem {
+                        id: "late",
+                        slot: "end",
+                        order: 1,
+                        view: |_, _| Some(text("late")),
+                    },
+                    StatusItem {
+                        id: "early",
+                        slot: "end",
+                        order: -1,
+                        view: |_, _| None,
+                    },
+                ],
+                ..Half::default()
+            },
+        )];
         s.settings.extensions.rows = Some(vec![ExtensionInfo {
             name: "auto-session-name".to_owned(),
             title: "Auto session name".to_owned(),
@@ -114,7 +154,7 @@ mod tests {
     }
 
     fn ids(s: &State, slot: &str) -> Vec<&'static str> {
-        place(s, &PARTS, slot)
+        status_items(s, slot)
             .into_iter()
             .map(|(_, item)| item.id)
             .collect()
@@ -123,7 +163,9 @@ mod tests {
     #[test]
     fn a_folder_draws_its_items_only_while_the_list_says_it_is_on() {
         let none: [&str; 0] = [];
-        assert_eq!(ids(&State::with(Prefs::memory()), "end"), none);
+        let mut unread = listed(true);
+        unread.settings.extensions.rows = None;
+        assert_eq!(ids(&unread, "end"), none);
         assert_eq!(ids(&listed(false), "end"), none);
         assert_eq!(ids(&listed(true), "end"), ["early", "late"]);
         assert_eq!(ids(&listed(true), "start"), none);

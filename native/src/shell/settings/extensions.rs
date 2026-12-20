@@ -10,8 +10,8 @@ use crate::composer::notice::{self, Tone};
 use crate::protocol::ExtensionInfo;
 use crate::stream::background;
 use crate::theme::text as type_;
-use crate::ui::switch;
 use crate::{api, shell::settings::content};
+use pi_durable_agent_native_sdk::switch;
 
 #[derive(Default)]
 pub struct Extensions {

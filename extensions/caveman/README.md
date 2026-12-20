@@ -33,3 +33,8 @@ never a subagent.
   `SessionRef.owner`) and from the record (`host.sessionOwner`). Commits alone are not enough: a new
   conversation's first commit is published after an asynchronous chain, while the harness builds a
   child's first request earlier. Answers from the record are cached, including "no owner".
+
+## Native client
+
+`native/` draws the caveman chip in the status bar and its popover with the switch, as `web.tsx` does,
+reading and saving through the same `state` and `set` actions.

@@ -407,7 +407,7 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   last value; reads are of the copy made as the app started. `App::on_close` flushes (and waits for the layout
   and favourites writers), so a quit does not lose the last write; on iOS that hook runs only when the app terminates (`WillTerminate`), so when it is put in
   the background a write is only as safe as its having started at once, which queuing it does. Tests use `Prefs::memory()`, never the real file.
-- **The theme is Catppuccin, copied by hand** into `src/theme.rs` from `web/src/styles/`: the four
+- **The theme is Catppuccin, copied by hand** into `sdk/src/theme.rs` from `web/src/styles/`: the four
   flavours' palettes, the `--role-*` names mapped to the same palette entries, and the type sizes and
   spacing (`stripe`, `header`). Views name a role (`s.theme.panel`), never a colour: no colour literal
   exists outside that file, as in web. `flavour` in prefs picks one (default Mocha); Latte is light and
@@ -459,13 +459,13 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
 - **Extensions' native halves are crates the app links** (`extensions/<name>/native/`, package
   `pi-durable-agent-<name>`, on `native/sdk/`). Rust links statically, so each half is a line in
   `Cargo.toml`'s dependencies; Cargo cannot take one from a folder scan, so `build.rs` stops the build with
-  the missing line, and writes the `use <crate> as _;` that keeps a crate nobody calls linked. A half adds
-  itself to the SDK's `STATUS_ITEMS`, `TOOL_VIEWS` and `TOOL_ICONS` with `register!` (Rune's `rune-register`, a linker
-  section that works on macOS and iOS), and `src/extensions.rs` reads them, knowing a part's folder only by
-  its crate's name: the core names no extension. A part is drawn while `GET /api/extensions` (read at start
-  and by Settings) lists its folder as on, so a switch in Settings hides it at once. The app forbids unsafe
-  code, which `register!` needs, so it registers nothing itself. A new or changed half needs a rebuild; there
-  is no live reload.
+  the missing line and writes `halves::<S>()`, which calls each half's `half::<S>()`: the core names no
+  extension. A half is generic over the app's state (`S: Host`), as `rune-kit`'s components are, because
+  Rune's handlers and the kit's (`Popover::on_close`) take `Fn(&mut S)` for the app's own `S`; `Host` gives it
+  the theme (`native/sdk/src/theme.rs`, which the app uses too), the open session, the server's actions
+  (`api::action`, web's `callAction`) and its own state in a `Store` keyed by type. A half is drawn and its
+  poll runs while `GET /api/extensions` (read at start and by Settings) lists its folder as on, so a switch
+  in Settings hides it at once. A new or changed half needs a rebuild; there is no live reload.
 
 ## Platforms
 
@@ -532,7 +532,7 @@ Web is no longer the pixel reference: where `rune-kit` has a component, its defa
 and the colours are the Catppuccin roles. What follows is what a component does not allow, or what is hand-built on
 purpose:
 
-- **Kept by hand, on purpose**: the extension switch (`ui/switch.rs`, web's square 36 by 20 with a 16-point thumb on `rune-kit`'s headless `Switch`; the user prefers it to the kit's capsule), the Appearance flavour cards (see Settings), the settings sheet and the session list's sheet (`modal` over a panel, with
+- **Kept by hand, on purpose**: the extension switch (`sdk/src/switch.rs`, web's square 36 by 20 with a 16-point thumb on `rune-kit`'s headless `Switch`; the user prefers it to the kit's capsule), the Appearance flavour cards (see Settings), the settings sheet and the session list's sheet (`modal` over a panel, with
   `edge_swipe.rs`; `rune-kit`'s `Drawer` has its own state and swipe, which would replace tested behaviour), the model
   list and the folder picker's two lists (rows with a double press, a scope button and their own arrow keys from the
   search field; `PopupList` is a popup that takes the keys itself), the code block's copy button (`CopyButton` wants one
@@ -576,10 +576,8 @@ Left for later, on purpose:
 - **Settings left out**: web's Rebuild button (it builds web's `dist/`), the extensions' details pages and their
   own sections of the sheet (React components). The sheet and its dialogs above a phone's keyboard are not tried on a
   device.
-- **What the extensions' native halves can reach.** The plumbing is in (below); what a half is
-  handed is not: a status item gets the session id and a tool view the app's code block, and nothing of
-  the theme, the server or the app's state, so it cannot yet take a theme colour, call its actions or keep
-  state between frames. The first half
-  that needs one adds it to `native/sdk/`.
+- **What the extensions' native halves can reach** grows with the halves: `Host` and `native/sdk/` hold what
+  the ported ones need and nothing more. A slot web has and the SDK does not (the composer's row, the
+  session menu, panels, pages, details pages) is added by the first half that needs it.
 - **Protocol types.** `shared/protocol.ts` is mirrored by hand in Rust as the client needs each
   type; generate them only when the copies start to drift.
