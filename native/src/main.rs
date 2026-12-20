@@ -1,14 +1,15 @@
-//! The native client: the server's session list, fetched once when the window opens.
-//! `cargo run` opens it; `cargo run -- --snap target/window.png --scene sample` renders it headless.
+//! The native client: the server's session list beside the conversation, as the web shell lays them out.
+//! `cargo run` opens it; `cargo run -- --snap target/window.png --scene sample` renders it headless
+//! (`--size 390x844` for a phone's width, `--scene drawer` for its open session list).
 
 #![forbid(unsafe_code)]
 
 mod api;
 mod protocol;
+mod shell;
 
 use protocol::SessionSummary;
-use rune::tok::{self, type_};
-use rune::{App, AppSpec, Cx, El, GrowthSpec, Latest, ScrollSpec, Tx, col, row, text};
+use rune::{App, AppSpec, Latest, Tx};
 
 enum Status {
     Loading,
@@ -21,6 +22,10 @@ struct State {
     rows: Vec<SessionSummary>,
     status: Status,
     latest: Latest<Result<Vec<SessionSummary>, String>>,
+    /// The open session, by id: rows come and go under it.
+    current: Option<u64>,
+    /// Whether the session list is open over the conversation, on a narrow window.
+    drawer: bool,
 }
 
 impl State {
@@ -30,6 +35,8 @@ impl State {
             rows: Vec::new(),
             status: Status::Loading,
             latest: Latest::default(),
+            current: None,
+            drawer: false,
         }
     }
 }
@@ -41,87 +48,6 @@ fn load(s: &mut State) {
     });
 }
 
-fn session_row(s: &State, i: usize) -> El {
-    let t = tok::theme(true);
-    let session = &s.rows[i];
-    let meta = if session.busy {
-        Some("working")
-    } else if session.unseen {
-        Some("new answer")
-    } else {
-        None
-    };
-    col()
-        .w_full()
-        .px(16.0)
-        .py(10.0)
-        .gap(2.0)
-        .child(
-            text(session.title.as_deref().unwrap_or("New session"))
-                .font(type_::BODY)
-                .color(t.text)
-                .max_lines(1),
-        )
-        .children(meta.map(|meta| text(meta).font(type_::LABEL).color(t.text_secondary)))
-}
-
-fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let [top, right, bottom, left] = cx.safe_area();
-    // On macOS the content runs under the titlebar: the header is the titlebar, clear of the traffic lights.
-    let header = row()
-        .w_full()
-        .h(28.0)
-        .pl(16.0_f32.max(cx.titlebar_inset() + 8.0))
-        .center_y()
-        .window_drag()
-        .child(text("Sessions").font(type_::TITLE).color(t.text));
-    let body = match &s.status {
-        Status::Loading => text("Loading sessions…")
-            .font(type_::BODY)
-            .color(t.text_secondary)
-            .px(16.0),
-        Status::Failed(error) => text(format!("{}: {error}. Tap to try again.", s.server))
-            .font(type_::BODY)
-            .color(t.text_secondary)
-            .px(16.0)
-            .key("retry")
-            .on_press(load),
-        Status::Ready => col()
-            .key("sessions")
-            .w_full()
-            .grow(1.0)
-            .shrink()
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(
-                col()
-                    .key("rows")
-                    .w_full()
-                    .growth(GrowthSpec::default())
-                    .virtual_rows(
-                        s.rows.len(),
-                        52.0,
-                        |s: &State, i| s.rows[i].id.to_string().into(),
-                        session_row,
-                    ),
-            ),
-    };
-    col()
-        .w_full()
-        .h_full()
-        .pt(top)
-        .pr(right)
-        .pb(bottom)
-        .pl(left)
-        .gap(8.0)
-        .fill(t.bg)
-        .child(header)
-        .child(body)
-}
-
 fn sample(s: &mut State) {
     let rows = r#"[
         {"id":1,"title":"Fix the composer on the phone","busy":true,"archived":false,"activeAt":3,"unseen":false},
@@ -130,11 +56,17 @@ fn sample(s: &mut State) {
     ]"#;
     s.rows = serde_json::from_str(rows).unwrap_or_default();
     s.status = Status::Ready;
+    s.current = Some(1);
+}
+
+fn sample_drawer(s: &mut State) {
+    sample(s);
+    s.drawer = true;
 }
 
 fn main() {
-    let mut spec = AppSpec::new("pi-durable-agent", (480.0, 640.0), State::new, view);
-    spec.scenes = &[("sample", sample)];
+    let mut spec = AppSpec::new("pi-durable-agent", (1100.0, 720.0), State::new, shell::view);
+    spec.scenes = &[("sample", sample), ("drawer", sample_drawer)];
     spec.setup = Some(|s: &mut State, waker| s.latest.set_waker(waker));
     spec.poll = Some(|s: &mut State, _, _: &mut Tx| {
         let Some(answer) = s.latest.take() else {
@@ -149,4 +81,56 @@ fn main() {
     let app = App::new(spec);
     let handle = app.handle();
     app.on_ready(move |_| handle.update(|s, _| load(s))).run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
+        let mut state = State::new();
+        sample(&mut state);
+        let mut rt = Runtime::new(
+            state,
+            shell::view,
+            (390.0, 844.0),
+            Env {
+                system_dark: true,
+                scale: 3.0,
+            },
+        );
+        rt.frame(0.0);
+
+        rt.click("open-drawer");
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.drawer);
+
+        rt.click("2");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.current, Some(2));
+        assert!(!rt.state.drawer);
+    }
+
+    #[test]
+    fn a_wide_window_keeps_the_list_beside_the_conversation() {
+        let mut state = State::new();
+        sample(&mut state);
+        let mut rt = Runtime::new(
+            state,
+            shell::view,
+            (1100.0, 720.0),
+            Env {
+                system_dark: true,
+                scale: 2.0,
+            },
+        );
+        rt.frame(0.0);
+
+        assert!(rt.find("open-drawer").is_none());
+        rt.click("3");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.current, Some(3));
+    }
 }

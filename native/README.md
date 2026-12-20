@@ -2,7 +2,8 @@
 
 A second client of the server's HTTP API, beside `web/`, written in Rust on
 [Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
-an iPhone. It is a prototype: today it shows the server's session list, fetched once at start.
+an iPhone. It is a prototype: today it lays out the web shell's frame (the session list beside the
+conversation, or over it as a drawer on a phone) and fills the list from the server once at start.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 
 ## Running it
@@ -12,6 +13,7 @@ cd native
 cargo run                               # a window on this Mac, reading http://127.0.0.1:8788
 PI_DURABLE_URL=https://… cargo run     # another server
 cargo run -- --snap target/window.png --scene sample   # headless PNG of sample rows
+cargo run -- --snap target/phone.png --scene drawer --size 390x844   # the phone's drawer
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
@@ -25,6 +27,8 @@ The first build takes about 40 s; `ios-device.sh` after that about 10 s.
 
 - The same `src/main.rs`, with no platform code, builds and runs on macOS (arm64) and on an
   iPhone 15 Pro Max (iPhone16,2), installed from this Mac over the cable.
+- The iPhone reads the session list from `https://<Mac>:5192` (`pnpm preview:phone` with mkcert's
+  certificate) through the OS's TLS.
 - `--snap` renders the window headless; Rune's `--tree`, `--script` and `--scene` work the same way
   and are how an agent checks a screen without opening it.
 - `cargo fmt --check` and `cargo clippy -- -D warnings` pass. `pnpm check` and `pnpm test` do not
@@ -55,7 +59,10 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   `dyld: Library not loaded: @rpath/libswiftCoreMedia.dylib ... no LC_RPATH's found`. To see why an
   iPhone launch fails: `xcrun devicectl device process launch --console --device <UDID> dev.vantuh`.
 - **The UI is one `view(&State)`** for every screen size: phone, tablet and desktop differ by width,
-  not by code path.
+  not by code path. `src/shell.rs` follows `web/src/app.tsx`: from web's `lg` breakpoint (1024 pt)
+  the 264 pt sidebar sits beside the conversation; below it the conversation fills the window and
+  its header's Sessions button opens the list as a modal drawer, which a tap outside or a picked
+  session closes. The open session is kept by id, never by row index.
 - **The server address** is `PI_DURABLE_URL` at start, else the one built in, else
   `http://127.0.0.1:8788`. An iPhone app has no environment, so `ios-device.sh` builds it in:
   `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of `docs/running.md`,
