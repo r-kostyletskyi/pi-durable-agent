@@ -4,6 +4,8 @@
 //! (`--size 390x844` for a phone's width, `--scene drawer` for its open session list).
 
 #![forbid(unsafe_code)]
+// A GUI app on Windows: without it the .exe also opens an empty console window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod api;
 mod composer;
