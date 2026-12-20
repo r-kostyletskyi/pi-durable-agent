@@ -4,7 +4,7 @@
 use pi_durable_agent_native_sdk::{
     Actions, Half, Host, SessionMenuItem, StatusItem, Store, ToolView,
 };
-use rune::{El, Icon, Tx, Waker, row};
+use rune::{El, Icon, Tx, Waker, el, row};
 
 use crate::State;
 use crate::api;
@@ -147,6 +147,21 @@ pub fn tool_icon(s: &State, tool: &str) -> Option<&'static Icon> {
         .flat_map(|(_, half)| half.tool_icons.iter())
         .find(|each| each.tool == tool)
         .map(|each| each.icon)
+}
+
+/// The halves' layers over the whole window.
+pub fn overlays(s: &State) -> Option<El> {
+    let mut layer = Vec::new();
+    for overlay in halves_on(s).filter_map(|(_, half)| half.overlay) {
+        overlay(s, &mut layer);
+    }
+    (!layer.is_empty()).then(|| {
+        el().key("extensions-layer")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .children(layer)
+    })
 }
 
 /// Runs the polls of the halves that are on.

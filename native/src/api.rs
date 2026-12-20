@@ -628,7 +628,11 @@ pub fn action(
     session: Option<u64>,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let mut body = serde_json::json!({ "args": args });
+    // Web's `JSON.stringify` leaves out `args: undefined`; an action may refuse a `null` it did not ask for.
+    let mut body = serde_json::json!({});
+    if !args.is_null() {
+        body["args"] = args.clone();
+    }
     if let Some(session) = session {
         body["session"] = session.into();
     }

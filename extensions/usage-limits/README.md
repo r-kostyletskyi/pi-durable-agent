@@ -46,3 +46,9 @@ all providers.
 
 The usage endpoints are undocumented; the Kiro reader depends on a CLI output format, so a change
 there shows as an error row.
+
+## Native client
+
+`native/` draws the open session's limit in the status bar, every provider's limits in its popover and the
+limit resets dialog, as `web.tsx` does. The Extensions dialog's settings (which providers are asked) are not
+there: the native client has no extension details pages yet.

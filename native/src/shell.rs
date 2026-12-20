@@ -103,6 +103,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(composer::model_dialog(s, cx))
         .children(composer::drop_overlay(s))
         .children(sessions::dialogs(s))
+        .children(crate::extensions::overlays(s))
         .children(folder_picker::layer(s, cx))
         .children(settings::view(s, cx))
         .children(composer::notice::view(s, window, top, bottom))

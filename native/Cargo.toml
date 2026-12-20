@@ -31,6 +31,7 @@ ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no
 pi-durable-agent-caveman = { path = "../extensions/caveman/native" }
 pi-durable-agent-mcp = { path = "../extensions/mcp/native" }
 pi-durable-agent-pause = { path = "../extensions/pause/native" }
+pi-durable-agent-usage-limits = { path = "../extensions/usage-limits/native" }
 pi-durable-agent-ponytail = { path = "../extensions/ponytail/native" }
 pi-durable-agent-context-meter = { path = "../extensions/context-meter/native" }
 pi-durable-agent-codemode = { path = "../extensions/codemode/native" }

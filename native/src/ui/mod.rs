@@ -11,7 +11,6 @@ pub mod match_text;
 pub mod quote;
 pub mod state_mark;
 pub mod status_field;
-pub mod text_button;
 
-// Moved to the SDK, so the extensions' native halves draw the same buttons.
-pub use pi_durable_agent_native_sdk::icon_button;
+// In the SDK, so the extensions' native halves draw the same buttons.
+pub use pi_durable_agent_native_sdk::{icon_button, text_button};

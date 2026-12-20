@@ -331,6 +331,7 @@ dependencies = [
  "pi-durable-agent-native-sdk",
  "pi-durable-agent-pause",
  "pi-durable-agent-ponytail",
+ "pi-durable-agent-usage-limits",
  "pi-durable-agent-web-fetch",
  "pi-durable-agent-web-search",
  "rune",
@@ -361,6 +362,14 @@ name = "pi-durable-agent-ponytail"
 version = "0.0.1"
 dependencies = [
  "pi-durable-agent-native-sdk",
+]
+
+[[package]]
+name = "pi-durable-agent-usage-limits"
+version = "0.0.1"
+dependencies = [
+ "pi-durable-agent-native-sdk",
+ "serde",
 ]
 
 [[package]]

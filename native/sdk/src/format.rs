@@ -107,6 +107,11 @@ fn ago_in(at: f64, now: f64, zone: impl Fn(i64) -> LocalTime) -> String {
     }
 }
 
+/// "Jun 15": the day Unix milliseconds `at` fall on, in the OS's time zone (web's `month: "short", day: "numeric"`).
+pub fn day(at: f64) -> String {
+    short_date(&LocalTime::at(at as i64))
+}
+
 /// "Jun 15": the month and day of a local time.
 fn short_date(local: &LocalTime) -> String {
     const MONTHS: [&str; 12] = [

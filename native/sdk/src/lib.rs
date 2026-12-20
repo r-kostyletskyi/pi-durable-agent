@@ -9,6 +9,7 @@ pub mod icon_button;
 pub mod progress;
 pub mod session_switch;
 pub mod switch;
+pub mod text_button;
 pub mod theme;
 
 pub use rune;
@@ -98,6 +99,9 @@ pub struct Half<S> {
     pub session_menu: Vec<SessionMenuItem<S>>,
     pub tool_views: Vec<ToolView>,
     pub tool_icons: Vec<ToolIcon>,
+    /// What it draws over the whole window, a dialog for instance: a layer an item pushes is laid out inside
+    /// the item's place.
+    pub overlay: Option<fn(&S, &mut Vec<El>)>,
     /// Runs on each of the app's polls while the folder is on: starts reads, takes their answers. True when
     /// what the half shows changed.
     pub poll: Option<fn(&mut S, &mut Tx) -> bool>,
@@ -111,6 +115,7 @@ impl<S> Default for Half<S> {
             session_menu: Vec::new(),
             tool_views: Vec::new(),
             tool_icons: Vec::new(),
+            overlay: None,
             poll: None,
         }
     }
