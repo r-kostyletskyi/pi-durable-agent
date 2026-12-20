@@ -33,6 +33,12 @@ pub fn switch(drafts: &mut Drafts, field: &mut TextEdit, from: Option<u64>, to: 
     field.set_caret(field.text.len());
 }
 
+/// The field leaves `from` for no session, as the home page: its text is kept for when `from` opens again.
+pub fn leave(drafts: &mut Drafts, field: &mut TextEdit, from: u64) {
+    drafts.set(from, &field.text);
+    field.clear();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

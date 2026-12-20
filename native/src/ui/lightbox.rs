@@ -111,6 +111,7 @@ pub fn layer(s: &State, cx: &Cx<State>) -> Option<El> {
             .center()
             .opacity(if off { 0.3 } else { 1.0 })
             .hover_fill(t.raised)
+            .focusable(true)
             .press_on_return()
             .on_press(move |s: &mut State| step(s, by))
             .child(

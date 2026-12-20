@@ -282,6 +282,9 @@ impl Theme {
             // with a soft edge.
             kit.radius = Radius::square();
             kit.c.scrim = self.sunken.alpha(0.7);
+            // The hairline `SplitView` draws between the sidebar and the conversation: web's soft edge. The same
+            // colour also draws `Menu` separators and `rune-kit`'s scroll bars, which web draws in it too.
+            kit.c.border_muted = self.edge_soft;
             kit.metrics.dialog = Some(DialogMetrics {
                 fill: Some(self.panel),
                 border_width: 1.0,
@@ -444,6 +447,12 @@ pub mod text {
         }
     }
 }
+
+/// Tailwind's `sm` breakpoint: under it a dialog or a sheet fills the window, the status bar drops its right
+/// side and a toast is centred.
+pub const SM: f32 = 640.0;
+/// Tailwind's `lg` breakpoint: from it the session list stays beside the conversation.
+pub const LG: f32 = 1024.0;
 
 /// The accent stripe's thickness.
 pub const STRIPE: f32 = 3.0;

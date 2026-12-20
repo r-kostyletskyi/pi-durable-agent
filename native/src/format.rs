@@ -62,9 +62,80 @@ pub fn duration(ms: f64) -> String {
     format!("{}h {}m", minutes / 60, minutes % 60)
 }
 
+/// The last part of a folder's path, as web's `folderName`; "no folder" for a session that has none.
+pub fn folder_name(cwd: Option<&str>) -> &str {
+    match cwd {
+        None | Some("") => "no folder",
+        Some(cwd) => cwd.rsplit('/').next().unwrap_or(cwd),
+    }
+}
+
+/// Elapsed time as one short unit, web's `ago`: "now", "5m", "2h", "3d", and a date such as "Jun 15" past a week.
+/// Both times are Unix milliseconds. The date is in UTC, where web's is in the reader's time zone.
+// shortcut: UTC and English month names, until the shell reads the locale.
+pub fn ago(at: f64, now: f64) -> String {
+    const MINUTE: f64 = 60_000.0;
+    const HOUR: f64 = 60.0 * MINUTE;
+    const DAY: f64 = 24.0 * HOUR;
+    let elapsed = (now - at).max(0.0);
+    if elapsed < MINUTE {
+        "now".to_owned()
+    } else if elapsed < HOUR {
+        format!("{}m", (elapsed / MINUTE).floor())
+    } else if elapsed < DAY {
+        format!("{}h", (elapsed / HOUR).floor())
+    } else if elapsed < 7.0 * DAY {
+        format!("{}d", (elapsed / DAY).floor())
+    } else {
+        short_date(at)
+    }
+}
+
+/// "Jun 15": the month and day of a Unix time in milliseconds, in UTC (Hinnant's civil-from-days).
+fn short_date(at: f64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let days = (at / 86_400_000.0).floor() as i64 + 719_468;
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    format!("{} {day}", MONTHS[(month - 1) as usize])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_since_is_one_short_unit_and_a_date_after_a_week() {
+        let now = 1_750_000_800_000.0; // 2025-06-15 15:20:00 UTC
+        for (ago_ms, said) in [
+            (0.0, "now"),
+            (59_000.0, "now"),
+            (60_000.0, "1m"),
+            (59.0 * 60_000.0, "59m"),
+            (3_600_000.0, "1h"),
+            (23.0 * 3_600_000.0, "23h"),
+            (86_400_000.0, "1d"),
+            (6.0 * 86_400_000.0, "6d"),
+            (7.0 * 86_400_000.0, "Jun 8"),
+            (167.0 * 86_400_000.0, "Dec 30"),
+        ] {
+            assert_eq!(ago(now - ago_ms, now), said, "{ago_ms}");
+        }
+        // A time ahead of the clock is now, not a negative age.
+        assert_eq!(ago(now + 5_000.0, now), "now");
+        assert_eq!(short_date(951_782_400_000.0), "Feb 29", "a leap day");
+    }
 
     #[test]
     fn a_token_count_is_exact_under_a_thousand_and_rounds_into_the_next_unit() {

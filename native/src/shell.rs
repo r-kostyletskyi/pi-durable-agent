@@ -1,21 +1,37 @@
-//! The frame every screen draws into, laid out as `web/src/app.tsx` does: the session list beside
-//! the conversation on a wide window, and over it as a drawer on a narrow one.
+//! The frame every screen draws into, laid out as `web/src/app.tsx` does: the session list beside the
+//! conversation on a wide window (`rune-kit`'s `SplitView`, which resizes it), and over it as a drawer on a
+//! narrow one, the status bar under both, and the home page where no session is open.
 
+pub mod alert;
 mod conversation;
+mod edge_swipe;
+mod home;
+mod sessions_status;
+mod settings;
 mod sidebar;
+mod sidebar_header;
+mod sidebar_width;
+mod state;
+mod status_bar;
+#[cfg(test)]
+mod tests;
 
-use rune::{Cx, El, Transition, col, el, row};
+use rune::{Cx, El, SwipeEdge, Transition, col, el, row};
+use rune_kit::SplitView;
 
+use crate::State;
+use crate::composer;
+use crate::theme::LG;
 use crate::transcript::selection_quote;
 use crate::ui::lightbox;
-use crate::{State, composer};
+use sidebar_header::Place;
 
-/// Web's `lg` breakpoint: from this width on the sidebar stays beside the conversation.
-const WIDE: f32 = 1024.0;
+pub use state::Shell;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = &s.theme;
-    let wide = cx.window_size().0 >= WIDE;
+    let window = cx.window_size().0;
+    let wide = window >= LG;
     let [top, right, bottom, left] = cx.safe_area();
     // The software keyboard covers the bottom: the composer rides above it.
     let bottom = bottom.max(cx.keyboard_inset());
@@ -23,30 +39,29 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // edge starts after the traffic lights.
     let lights = cx.titlebar_inset();
     let frame = if wide {
-        row()
-            .w_full()
-            .h_full()
-            .child(sidebar::view(s, lights, sidebar::WIDTH, true))
-            .child(conversation::view(s, cx, false, 0.0))
+        split(s, cx, window, lights)
     } else {
-        row()
-            .w_full()
-            .h_full()
-            .child(conversation::view(s, cx, true, lights))
+        conversation::view(s, cx, true, lights)
     };
-    let drawer = (!wide && s.drawer).then(|| {
+    // Web's `<SheetContent side="full">`: the whole window below `lg`, the status bar under it too. A layer
+    // is placed in the window, not in the root's padding, so the safe area is padded here.
+    let drawer = (!wide && s.shell.drawer).then(|| {
         el().key("drawer")
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .fill(t.sunken.alpha(0.7))
+            .fill(t.panel)
+            .pt(top)
+            .pr(right)
+            .pb(bottom)
+            .pl(left)
             .child(
-                sidebar::view(s, lights, sidebar::DRAWER_WIDTH, false)
+                sidebar::view(s, lights, window, Place::Drawer)
                     .transition(Transition::slide())
-                    .modal(true, |s: &mut State| s.drawer = false),
+                    .modal(true, |s: &mut State| s.shell.drawer = false),
             )
     });
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .pt(top)
@@ -57,11 +72,69 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Files dropped anywhere in the window join the open conversation, as web's window-wide drop does.
         .on_drop_files(|s: &mut State, files, _| composer::dropped(s, files.to_vec()))
         .on_drop_hover(|s: &mut State, over, _| s.dropping = over)
-        .child(frame)
-        .children(drawer)
+        .child(col().w_full().grow(1.0).min_h(0.0).child(frame))
+        .child(status_bar::view(s, window, cx.touch_controls()));
+    if !wide {
+        root = root.on_edge_drag(
+            SwipeEdge::Left,
+            edge_swipe::EDGE,
+            |s: &mut State, drag, _| {
+                edge_swipe::swiped(s, drag);
+            },
+        );
+    }
+    root.children(drawer)
         .children(selection_quote::bar(s, cx))
         .children(composer::model_dialog(s, cx))
         .children(composer::drop_overlay(s))
-        .children(composer::notice::view(s, cx.window_size().0, bottom))
+        .children(settings::view(s, cx))
+        .children(composer::notice::view(s, window, top, bottom))
         .children(lightbox::layer(s, cx))
+}
+
+/// The wide window: the sidebar, with a grip on its edge, or its rail once folded, beside the conversation.
+fn split(s: &State, cx: &mut Cx<State>, window: f32, lights: f32) -> El {
+    if s.shell.collapsed {
+        // Web draws no resize handle on the rail: no grip, no Tab stop and no cursor, so it is no `SplitView`.
+        // The window's own buttons are over the rail, and over the conversation's header once it is narrower
+        // than they are.
+        let past_rail = (lights - sidebar_width::RAIL).max(0.0);
+        return row()
+            .w_full()
+            .h_full()
+            .child(sidebar::rail(s, lights))
+            .child(conversation::view(s, cx, false, past_rail));
+    }
+    let main = conversation::view(s, cx, false, 0.0);
+    let cap = sidebar_width::cap(window);
+    let split = SplitView::new(main)
+        .key("shell")
+        // Web has no title bar band and no toggle of its own on the frame: the header carries them.
+        .titlebar(false)
+        .hide_sidebar_toggle()
+        .flat_main(true)
+        .no_background()
+        .reduced_motion(cx.is_reduced_motion())
+        .grip_tab_stop(true)
+        .grip_step(sidebar_width::KEY_STEP, sidebar_width::KEY_STEP)
+        .grip_labels("Resize sidebar", "")
+        .region_labels("Sessions", "")
+        .on_sidebar_width_change(move |s: &mut State, width| sidebar_width::changed(s, width, cap));
+    let split = split
+        .sidebar(
+            &s.shell.sidebar,
+            |s: &mut State| &mut s.shell.sidebar,
+            sidebar::view(s, lights, s.shell.sidebar.width(), Place::Column),
+        )
+        .build(s.theme.kit());
+    // A window that gets smaller brings the sidebar down with it, and a bigger one gives its width back.
+    col()
+        .w_full()
+        .h_full()
+        .on_layout_tx(|s: &mut State, rect, tx| {
+            if !sidebar_width::fit(s, rect[2]) {
+                tx.live_only();
+            }
+        })
+        .child(split)
 }

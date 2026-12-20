@@ -2,11 +2,12 @@
 
 use rune::{Color, TextEdit};
 
+use crate::State;
 use crate::images::{Size, Source};
 use crate::protocol::ClientAttachment;
+use crate::state::Status;
 use crate::theme::{Flavour, Theme};
 use crate::ui::diff;
-use crate::{State, Status};
 
 /// The unix milliseconds the scenes' clock starts at, so a capture is the same on every run.
 const EPOCH: f64 = 1_750_000_800_000.0;
@@ -40,6 +41,7 @@ pub fn sample_list(s: &mut State) {
     ]"#;
     s.rows = serde_json::from_str(rows).unwrap_or_default();
     s.status = Status::Ready;
+    s.connected = true;
     s.current = Some(1);
 }
 
@@ -106,7 +108,94 @@ pub fn sample_loading(s: &mut State) {
 
 pub fn sample_drawer(s: &mut State) {
     sample(s);
-    s.drawer = true;
+    s.shell.drawer = true;
+}
+
+/// The home page: sessions at work, one that finished unseen, and the recent ones, each in its folder.
+pub fn home(s: &mut State) {
+    sample_list(s);
+    s.epoch = EPOCH;
+    s.now = EPOCH;
+    let at = |ago: f64| EPOCH - ago * 1000.0;
+    let rows = format!(
+        r#"[
+        {{"id":1,"title":"Fix the composer on the phone","busy":true,"archived":false,"activeAt":{a1},"unseen":false,"cwd":"/home/me/pi"}},
+        {{"id":4,"title":"Port the shell frame to Rune","busy":true,"archived":false,"activeAt":{a4},"unseen":true,"cwd":"/home/me/pi-durable-agent"}},
+        {{"id":2,"title":"A session whose title is far too long to fit on one line of the home page, so it is cut","busy":false,"archived":false,"activeAt":{a2},"unseen":true,"cwd":"/home/me/pi"}},
+        {{"id":5,"title":"Why does the stream reconnect twice?","busy":false,"archived":false,"activeAt":{a5},"unseen":false,"cwd":"/home/me/pi-durable-agent"}},
+        {{"id":6,"title":"Rename the folder tones","busy":false,"archived":false,"activeAt":{a6},"unseen":false,"cwd":"/home/me/notes"}},
+        {{"id":7,"title":"Draft the release notes","busy":false,"archived":false,"activeAt":{a7},"unseen":false,"cwd":"/home/me/notes"}},
+        {{"id":3,"title":null,"busy":false,"archived":false,"activeAt":null,"unseen":false}}
+    ]"#,
+        a1 = at(30.0),
+        a4 = at(240.0),
+        a2 = at(3.0 * 3600.0),
+        a5 = at(26.0 * 3600.0),
+        a6 = at(4.0 * 86_400.0),
+        a7 = at(12.0 * 86_400.0),
+    );
+    s.rows = crate::protocol::shown(serde_json::from_str(&rows).unwrap_or_default());
+    s.current = None;
+}
+
+/// A session with the fields extensions send to the status bar's three places and under the title.
+pub fn status(s: &mut State) {
+    busy_session(s);
+    let fields = r#"[
+        {"source":"context","slot":"start","text":"61%","label":"ctx","meter":{"fill":0.61},"title":"Context used"},
+        {"source":"git","slot":"center","text":"feat/shell-frame","label":"branch"},
+        {"source":"budget","slot":"end","text":"$4.10","meter":{"fill":0.92,"tone":"danger"}},
+        {"source":"clock","slot":"end","text":"15:20","label":"time"},
+        {"source":"worktree","slot":"title","text":"worktree: native-prototype"},
+        {"source":"elsewhere","slot":"composer","text":"in the composer's line"}
+    ]"#;
+    let live = format!(r#"{{"type":"live","session":1,"live":{{"busy":true,"status":{fields}}}}}"#);
+    if let Ok(event) = serde_json::from_str(&live) {
+        s.conversation.apply(event);
+    }
+}
+
+/// The menu under the state of the app, open over sessions at work and one finished unseen, while this one works.
+pub fn working(s: &mut State) {
+    let rows = {
+        home(s);
+        std::mem::take(&mut s.rows)
+    };
+    sample(s);
+    s.rows = rows;
+    s.shell.working.open();
+}
+
+/// The sidebar folded to its rail.
+pub fn collapsed(s: &mut State) {
+    sample(s);
+    s.shell.collapsed = true;
+}
+
+/// The sidebar dragged wider than its default.
+pub fn resized(s: &mut State) {
+    sample(s);
+    s.shell.sidebar.set_width(360.0);
+}
+
+/// Another session's notice, at the top right: pressing it opens that session.
+pub fn alert(s: &mut State) {
+    use crate::composer::notice::{Tone, say_session};
+    sample(s);
+    say_session(
+        s,
+        &mut rune::Tx::default(),
+        Tone::Success,
+        2,
+        "Port the shell frame to Rune".to_owned(),
+        Some("Finished: 14 files changed, checks pass".to_owned()),
+    );
+}
+
+/// The settings sheet, which a later step fills.
+pub fn settings(s: &mut State) {
+    sample(s);
+    s.shell.settings = true;
 }
 
 pub fn sample_latte(s: &mut State) {

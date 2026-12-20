@@ -33,6 +33,7 @@ pub fn view(t: &Theme, key: &str, words: &str, remove: Option<Remove>) -> El {
             .h(28.0)
             .center()
             .hover_fill(t.raised)
+            .focusable(true)
             .press_on_return()
             .on_press(move |s: &mut State| remove(s))
             .child(icon(&X, 14.0).color(t.faint))

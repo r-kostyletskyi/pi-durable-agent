@@ -66,7 +66,7 @@ impl Conversation {
                     ..live
                 };
             }
-            ServerEvent::Other => {}
+            ServerEvent::ExtensionNotice { .. } | ServerEvent::Other => {}
         }
     }
 

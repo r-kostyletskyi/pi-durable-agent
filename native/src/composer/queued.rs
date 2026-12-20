@@ -7,12 +7,9 @@ use super::queued_actions;
 use crate::State;
 use crate::protocol::{ClientQueued, QueuedMode};
 use crate::quote::split_quote;
-use crate::theme::{STRIPE, Theme, text as type_, text::medium};
+use crate::theme::{SM, STRIPE, Theme, text as type_, text::medium};
 use crate::ui::icons::{BOT, CLOCK, PAPERCLIP, PENCIL, X, ZAP};
 use crate::ui::quote as quote_card;
-
-/// Web's `sm` breakpoint: from this width a card also says when its message is read.
-const SM: f32 = 640.0;
 
 /// What a mode means, told on the card itself: the icon, the colour of the stripe and the words.
 struct Look {
@@ -97,6 +94,7 @@ fn card(s: &State, session: u64, item: &ClientQueued, wide: bool) -> El {
             .label("Read the whole message")
             .mt(2.0)
             .w_full()
+            .focusable(true)
             .press_on_return()
             .on_press(move |s: &mut State| {
                 s.queue_open = if s.queue_open == Some(id) {
@@ -206,6 +204,7 @@ fn action(
         .h(28.0)
         .center()
         .hover_fill(t.raised)
+        .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
         .on_press(move |s: &mut State, tx: &mut rune::Tx| on_press(s, tx))

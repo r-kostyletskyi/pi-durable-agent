@@ -51,6 +51,7 @@ pub fn header(t: &Theme, id: &str, title: &str, code: &str, copied: bool) -> El 
         .h(28.0)
         .center()
         .hover_fill(t.raised)
+        .focusable(true)
         .press_on_return()
         .on_press(move |s: &mut State, tx: &mut Tx| copy(s, tx, &id, &code))
         .child(icon(glyph, 14.0).color(ink));

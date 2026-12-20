@@ -40,6 +40,7 @@ pub fn view(s: &State) -> El {
         })
         .hover_fill(t.raised)
         // Focus stays in the message, as the other buttons beside it.
+        .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
         .on_press(model_menu::toggle)

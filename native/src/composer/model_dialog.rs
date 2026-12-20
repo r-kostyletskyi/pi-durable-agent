@@ -14,11 +14,9 @@ use super::model_menu::{self, Menu, Tab};
 use crate::State;
 use crate::format::tokens;
 use crate::protocol::ModelChoice;
-use crate::theme::{Theme, text as type_, text::medium};
+use crate::theme::{SM, Theme, text as type_, text::medium};
 use crate::ui::icons::{CHECK, MINUS, PLUS, X};
 
-/// Web's `sm` breakpoint: below it the dialog fills the window.
-pub const SM: f32 = 640.0;
 /// `sm:max-w-xl`, and `min(36rem, 80dvh)` as its height.
 const WIDTH: f32 = 576.0;
 const HEIGHT: f32 = 576.0;

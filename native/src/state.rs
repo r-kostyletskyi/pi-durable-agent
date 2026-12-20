@@ -1,0 +1,197 @@
+//! The app's one state: what the shell, the transcript and the composer each read and handlers change.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use crate::api::Servers;
+use crate::composer::attachments::Files;
+use crate::composer::completion::Completion;
+use crate::composer::model_menu::Picker;
+use crate::composer::notice::Notice;
+use crate::composer::send_modes::SendMode;
+use crate::composer::{self, Drafts, Sent, Walk};
+use crate::conversation::Conversation;
+use crate::diff::DiffLayout;
+use crate::images::Images;
+use crate::prefs::Prefs;
+use crate::protocol::{ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo};
+use crate::quote::Quotes;
+use crate::shell::Shell;
+use crate::stream::Frame;
+use crate::theme::Theme;
+use crate::transcript::selection_quote::Picked;
+use crate::ui::code_block::Copied;
+use crate::ui::lightbox::Lightbox;
+use rune::machine::Attempt;
+use rune::{Latest, TextEdit, Waker};
+use rune_kit::diff::DiffState;
+use rune_kit::{ImageZoom, MenuState};
+
+pub enum Status {
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+pub struct State {
+    pub theme: Theme,
+    pub prefs: Prefs,
+    /// The two servers, and the one the streams and sends use.
+    pub servers: Servers,
+    pub rows: Vec<SessionSummary>,
+    pub status: Status,
+    /// The open session, by id: rows come and go under it.
+    pub current: Option<u64>,
+    /// The session of the last run, opened once the first list shows it still exists.
+    pub restore: Option<u64>,
+    /// Whether the session-list stream is up: web's `connected`, which the status bar's word comes from.
+    pub connected: bool,
+    /// The frame around the conversation: drawer, sidebar, status bar and settings.
+    pub shell: Shell,
+    /// The open session's transcript, fed by its event stream.
+    pub conversation: Conversation,
+    /// The transcript's width and height, as its scroll viewport last reported them.
+    pub viewport: (f32, f32),
+    /// The page of older entries asked for, with the attempt that asked.
+    pub older: Latest<(Attempt, Result<ClientHistory, String>)>,
+    /// The folds the reader opened, by key: groups, thoughts, compaction summaries. Keys name the
+    /// open session's turns, so they are dropped when another session opens.
+    pub opened: HashSet<String>,
+    /// How an edit's diff is laid out, from the prefs.
+    pub diff_layout: DiffLayout,
+    /// The cards of the edits the reader has opened, by the result entry that holds the diff: what
+    /// `DiffView` draws from.
+    pub diffs: HashMap<u64, DiffState>,
+    /// Edits opened before their result came, by call id, with the path they edit.
+    pub awaiting: HashMap<String, Option<String>>,
+    /// The pictures the transcript shows, fetched and decoded off the UI thread, a bounded number kept.
+    pub images: Images,
+    /// The picture open full size, and how it is zoomed.
+    pub lightbox: Option<Lightbox>,
+    pub zoom: ImageZoom,
+    /// Words quoted from answers, waiting above each session's composer.
+    pub quotes: Quotes,
+    /// Words selected in an answer now, offered to quote.
+    pub picked: Option<Picked>,
+    /// The copy button pressed last, until its check mark goes.
+    pub copied: Option<Copied>,
+    /// Unix milliseconds, as the clocks of a run that goes on show it; ticks once a second while busy.
+    pub now: f64,
+    /// Unix milliseconds when the window's clock (`Tx::clock`) read 0, so `now` is the epoch plus the clock.
+    pub epoch: f64,
+    /// Set to stop the open session's stream.
+    pub stream: Option<Arc<AtomicBool>>,
+    /// Frames from the streams: a session's frame from a stream already stopped is dropped.
+    pub inbox: Receiver<Frame>,
+    pub outbox: Sender<Frame>,
+    /// Wakes `poll` from another thread; absent in a headless test, which then opens no stream.
+    pub waker: Option<Waker>,
+    /// What is being typed to the open session; the sessions left keep theirs in `drafts`.
+    pub draft: TextEdit,
+    pub drafts: Drafts,
+    /// How the next message joins a run that is going; it matters only while one is.
+    pub mode: SendMode,
+    /// Whether the menu of modes is open.
+    pub modes_menu: MenuState,
+    /// Files waiting to go with each session's next message.
+    pub files: Files,
+    /// Where ArrowUp has walked in the open session's sent messages.
+    pub walk: Option<Walk>,
+    /// The queued message opened to read in full, by id: one at a time.
+    pub queue_open: Option<u64>,
+    /// What the composer says outside the transcript, for a few seconds.
+    pub notice: Option<Notice>,
+    /// Files are being dragged over the window.
+    pub dropping: bool,
+    /// The answer to the last send: what it carried.
+    pub sent: Latest<Result<Sent, String>>,
+    /// The answer to the last Stop, apart from `sent` so neither takes the other's.
+    pub stopped: Latest<Result<(), String>>,
+    /// What `/` and `@` offer in the open session, and where the mark is; its lists come from the server.
+    pub completion: Completion,
+    pub skills: Latest<(u64, Result<Vec<SkillInfo>, String>)>,
+    pub project_files: Latest<(u64, Result<Vec<String>, String>)>,
+    /// The model picker, and the answers it waits for: the models, and the rows after a change of model.
+    pub picker: Picker,
+    pub models: Latest<Result<Models, String>>,
+    pub agent: Latest<Result<Vec<SessionSummary>, String>>,
+    /// The answers to `/compact` and to `/new`.
+    pub commanded: Latest<Result<CommandStatus, String>>,
+    pub created: Latest<Result<u64, String>>,
+    /// What was sent to each session, for ArrowUp: its own file, `history.json`.
+    pub history: composer::History,
+    /// Why the last send or stop failed; cleared by the next send.
+    pub composer_error: Option<String>,
+}
+
+impl State {
+    pub fn new() -> Self {
+        Self::with(Prefs::open())
+    }
+
+    /// A headless test passes `Prefs::memory()`, so it never reads or writes the real file.
+    pub fn with(prefs: Prefs) -> Self {
+        let (outbox, inbox) = channel();
+        let history = composer::History::new(prefs.sibling("history.json"));
+        let shell = Shell::new(&prefs);
+        Self {
+            theme: Theme::new(prefs.flavour()),
+            servers: Servers::from_prefs(&prefs),
+            restore: prefs.last_session(),
+            diff_layout: prefs.diff_layout(),
+            prefs,
+            rows: Vec::new(),
+            status: Status::Loading,
+            current: None,
+            connected: false,
+            shell,
+            conversation: Conversation::default(),
+            viewport: (0.0, 0.0),
+            diffs: HashMap::new(),
+            awaiting: HashMap::new(),
+            images: Images::new(),
+            lightbox: None,
+            zoom: ImageZoom::new(),
+            quotes: Quotes::default(),
+            picked: None,
+            copied: None,
+            older: Latest::default(),
+            opened: HashSet::new(),
+            now: unix_ms(),
+            epoch: unix_ms(),
+            stream: None,
+            inbox,
+            outbox,
+            waker: None,
+            draft: TextEdit::default(),
+            drafts: Drafts::default(),
+            mode: SendMode::default(),
+            modes_menu: MenuState::default(),
+            files: Files::default(),
+            walk: None,
+            queue_open: None,
+            notice: None,
+            dropping: false,
+            sent: Latest::default(),
+            stopped: Latest::default(),
+            completion: Completion::default(),
+            skills: Latest::default(),
+            project_files: Latest::default(),
+            picker: Picker::default(),
+            models: Latest::default(),
+            agent: Latest::default(),
+            commanded: Latest::default(),
+            created: Latest::default(),
+            history,
+            composer_error: None,
+        }
+    }
+}
+
+pub fn unix_ms() -> f64 {
+    rune::time::system_now()
+        .duration_since(rune::time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}

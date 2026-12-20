@@ -1,58 +1,81 @@
-//! The conversation's place: its header, its transcript and the composer under it.
+//! The conversation's place: its header, its transcript and the composer under it; the home page when no
+//! session is open.
 
-use rune::{Cx, El, col, row, text};
+use rune::{Cx, El, col, el, row, text};
 
+use super::home;
 use crate::theme::{HEADER, text as type_, text::medium};
+use crate::ui::icon_button::{self, ICON_SM};
+use crate::ui::icons::PANEL_LEFT;
+use crate::ui::status_field;
 use crate::{State, composer, transcript};
+
+/// The place on the screen these fields are for: a small line under the title.
+const BELOW: &str = "title";
+
+/// The button that opens the session list over the conversation, on a narrow window (web's `lg:hidden`).
+pub fn sessions_button(s: &State) -> El {
+    icon_button::view(
+        &s.theme,
+        "open-drawer",
+        "Sessions",
+        &PANEL_LEFT,
+        ICON_SM,
+        None,
+    )
+    .on_press(|s: &mut State| s.shell.drawer = true)
+}
 
 /// `narrow`: the session list is a drawer, opened from this header.
 pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
-    let t = &s.theme;
-    let open = s
-        .current
-        .and_then(|id| s.rows.iter().find(|row| row.id == id));
-    let title = match open {
-        Some(session) => session.title.as_deref().unwrap_or("New session"),
-        None => "Pi",
+    let Some(id) = s.current else {
+        return home::view(s, narrow, lights);
     };
-    // Web's ghost button: muted text, raised under the pointer.
-    let sessions = narrow.then(|| {
-        text("Sessions")
-            .key("open-drawer")
-            .role("button")
-            .label("Sessions")
-            .font(type_::UI)
-            .color(t.muted)
-            .px(12.0)
-            .py(4.0)
-            .hover_fill(t.raised)
-            .on_press(|s: &mut State| s.drawer = true)
-    });
+    // Until the list streams its row the session is a new one, as web's `title ?? "New session"`.
+    let title = s
+        .rows
+        .iter()
+        .find(|row| row.id == id)
+        .and_then(|row| row.title.as_deref());
+    let t = &s.theme;
+    let below: Vec<El> = s
+        .conversation
+        .live
+        .status()
+        .iter()
+        .filter(|field| field.slot == BELOW)
+        .map(|field| {
+            let key = format!("title-status/{}", field.source);
+            status_field::view(t, field, key, false)
+        })
+        .collect();
     let header = row()
+        .key("conversation-header")
         .w_full()
-        .h(HEADER)
+        .min_h(HEADER)
+        .px(12.0)
+        .py(2.0)
         .pl(12.0_f32.max(lights + 8.0))
-        .pr(12.0)
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
         .window_drag()
-        .children(sessions)
+        .children(narrow.then(|| sessions_button(s)))
         .child(
-            text(title)
-                .font(medium(type_::INTERFACE))
-                .color(t.ink)
-                .max_lines(1)
-                .shrink(),
-        );
-    let body = match open {
-        Some(_) => transcript::view(s),
-        None => col().w_full().grow(1.0).center().child(
-            text("Pick a session.")
-                .font(type_::INTERFACE)
-                .color(t.muted),
-        ),
-    };
+            col()
+                .gap(2.0)
+                .min_w(0.0)
+                .shrink()
+                .child(
+                    text(title.unwrap_or("New session"))
+                        .font(medium(type_::INTERFACE))
+                        .color(t.ink)
+                        .max_lines(1)
+                        .shrink(),
+                )
+                .children((!below.is_empty()).then(|| row().gap(8.0).center_y().children(below))),
+        )
+        .child(el().grow(1.0));
     col()
         .key("conversation")
         .grow(1.0)
@@ -61,6 +84,6 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
         .h_full()
         .fill(t.canvas)
         .child(header)
-        .child(body)
-        .children(open.map(|session| composer::view(s, cx, session.id)))
+        .child(transcript::view(s))
+        .child(composer::view(s, cx, id))
 }

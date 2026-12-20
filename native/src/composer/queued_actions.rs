@@ -6,7 +6,8 @@ use super::notice::{self, Tone};
 use super::send_modes::SendMode;
 use crate::protocol::ClientQueued;
 use crate::quote::split_quote;
-use crate::{Frame, State, api};
+use crate::stream::Frame;
+use crate::{State, api};
 
 /// Where a withdrawal got to, from the server's answer.
 #[derive(Debug, PartialEq, Eq)]

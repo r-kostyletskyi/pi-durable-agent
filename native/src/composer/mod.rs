@@ -29,14 +29,23 @@ use crate::theme::{CHAT_WIDTH, text as type_, text::medium};
 use crate::ui::attachments as chips;
 use crate::ui::icons::{PAPERCLIP, SQUARE};
 use crate::ui::quote as quote_card;
-use crate::{Sent, State, api};
+use crate::{State, api};
 use attachments::Source;
 use completion::{KeyStep, Pick};
 use history::{Arrow, Step};
 use send_button::SQUARE as BUTTON;
 
-pub use drafts::{Drafts, switch};
+pub use drafts::{Drafts, leave, switch};
 pub use history::{History, Walk};
+
+/// What a send that went through carried: the draft it was written as, the quotes in front of it, and the
+/// files it went with (by their keys in the composer).
+pub struct Sent {
+    session: u64,
+    written: String,
+    quotes: Vec<String>,
+    files: Vec<u64>,
+}
 
 /// The open session's draft: the field's text, or the text a session left behind.
 pub fn draft_of(s: &State, session: u64) -> &str {
@@ -95,6 +104,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
         .h(BUTTON)
         .center()
         .hover_fill(t.raised)
+        .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
         .on_press(pick_files)
@@ -109,6 +119,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
             .center()
             .fill(t.danger.alpha(0.2))
             .hover_fill(t.danger.alpha(0.3))
+            .focusable(true)
             .keyboard_focus_only()
             .press_on_return()
             .on_press(stop)
@@ -189,7 +200,7 @@ pub fn model_dialog(s: &State, cx: &Cx<State>) -> Option<El> {
     model_dialog::view(s, cx, &mut layer);
     // On a phone the layer ends where the keyboard begins, so the full-screen dialog does too.
     let (width, height) = cx.window_size();
-    let keyboard = if width < model_dialog::SM {
+    let keyboard = if width < crate::theme::SM {
         cx.keyboard_inset()
     } else {
         0.0

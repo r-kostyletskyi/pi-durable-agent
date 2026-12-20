@@ -10,7 +10,8 @@ use super::*;
 use crate::api::Servers;
 use crate::prefs::Prefs;
 use crate::protocol::{ClientAttachment, ClientQueued, QueuedMode};
-use crate::{Frame, answers, open, protocol, scenes, shell, stub};
+use crate::stream::{Frame, answers, open};
+use crate::{protocol, scenes, shell, stub};
 
 /// The sample session (a run going) with its server at `url`, and a prefs store that stays in memory.
 fn state(url: &str) -> State {

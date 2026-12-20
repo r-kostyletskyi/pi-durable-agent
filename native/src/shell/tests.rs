@@ -1,0 +1,447 @@
+use std::time::{Duration, Instant};
+
+use rune::{Env, Key, KeyEvent, Mods, Runtime, TouchPhase, Tx};
+
+use super::*;
+use crate::api::Servers;
+use crate::composer::notice::Tone;
+use crate::prefs::Prefs;
+use crate::protocol::{self, ExtensionNotice, NoticeLevel};
+use crate::stream::{Frame, answers};
+use crate::{scenes, stub};
+
+fn runtime(state: State, size: (f32, f32)) -> Runtime<State> {
+    let mut rt = Runtime::new(
+        state,
+        view,
+        size,
+        Env {
+            system_dark: true,
+            scale: 2.0,
+        },
+    );
+    rt.frame(0.0);
+    rt
+}
+
+fn sample(size: (f32, f32)) -> Runtime<State> {
+    let mut state = State::with(Prefs::memory());
+    scenes::sample(&mut state);
+    runtime(state, size)
+}
+
+const PHONE: (f32, f32) = (390.0, 844.0);
+const DESKTOP: (f32, f32) = (1100.0, 720.0);
+const FRAME: f64 = 1.0 / 60.0;
+
+fn press(rt: &mut Runtime<State>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    rt.frame(FRAME);
+}
+
+/// A prefs file of its own in a folder of its own, which a test reads back to see what was kept.
+fn file(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("pi-durable-shell-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("prefs.json")
+}
+
+fn until(s: &mut State, done: impl Fn(&State) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done(s) && Instant::now() < deadline {
+        answers(s, &mut Tx::default());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(done(s), "the answer did not arrive");
+}
+
+#[test]
+fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
+    let mut rt = sample(PHONE);
+
+    rt.click("open-drawer");
+    rt.frame(FRAME);
+    assert!(rt.state.shell.drawer);
+
+    rt.click("2");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, Some(2));
+    assert!(!rt.state.shell.drawer);
+}
+
+#[test]
+fn a_wide_window_keeps_the_list_beside_the_conversation() {
+    let mut rt = sample(DESKTOP);
+
+    assert!(rt.find("open-drawer").is_none());
+    assert!(rt.find("close-drawer").is_none());
+    rt.click("3");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, Some(3));
+}
+
+#[test]
+fn escape_closes_the_drawer_and_the_settings_sheet() {
+    let mut rt = sample(PHONE);
+    rt.click("open-drawer");
+    rt.frame(FRAME);
+    assert!(rt.state.shell.drawer);
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.shell.drawer);
+
+    rt.click("settings");
+    rt.frame(FRAME);
+    assert!(rt.state.shell.settings);
+    assert!(rt.find("settings-sheet").is_some());
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.shell.settings);
+}
+
+#[test]
+fn a_swipe_from_the_left_edge_opens_the_drawer_on_a_phone_and_nothing_else_does() {
+    let swipe = |from: (f32, f32), to: (f32, f32)| {
+        let mut rt = sample(PHONE);
+        rt.touch(1, TouchPhase::Started, from.0, from.1, 0.0);
+        for step in 1..=6 {
+            let at = step as f32 / 6.0;
+            let (x, y) = (from.0 + (to.0 - from.0) * at, from.1 + (to.1 - from.1) * at);
+            rt.touch(1, TouchPhase::Moved, x, y, f64::from(step) * 0.02);
+        }
+        rt.touch(1, TouchPhase::Ended, to.0, to.1, 0.14);
+        rt.frame(FRAME);
+        rt.state.shell.drawer
+    };
+    assert!(
+        swipe((6.0, 400.0), (90.0, 410.0)),
+        "far enough from the edge"
+    );
+    assert!(!swipe((6.0, 400.0), (40.0, 400.0)), "not far enough");
+    assert!(!swipe((100.0, 400.0), (200.0, 400.0)), "not from the edge");
+    assert!(
+        !swipe((6.0, 400.0), (30.0, 520.0)),
+        "mostly down, not across"
+    );
+
+    // Down first, then across: given up at the turn, so the long way across later does not open it.
+    let mut rt = sample(PHONE);
+    for (step, (x, y)) in [(6.0, 400.0), (14.0, 470.0), (60.0, 480.0), (100.0, 480.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let phase = if step == 0 {
+            TouchPhase::Started
+        } else {
+            TouchPhase::Moved
+        };
+        rt.touch(1, phase, x, y, step as f64 * 0.03);
+    }
+    rt.touch(1, TouchPhase::Ended, 100.0, 480.0, 0.15);
+    rt.frame(FRAME);
+    assert!(!rt.state.shell.drawer);
+}
+
+#[test]
+fn the_sidebar_is_dragged_wider_within_its_bounds_and_the_width_is_kept_for_the_next_run() {
+    let prefs = file("width");
+    let mut state = State::with(Prefs::at(&prefs));
+    scenes::sample(&mut state);
+    let mut rt = runtime(state, DESKTOP);
+    assert_eq!(rt.state.shell.sidebar.width(), 264.0);
+
+    let (x, y) = rt.find("sidebar-grip").expect("the grip is on the edge");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.02);
+    for step in 1..=10 {
+        rt.pointer_move(x + step as f32 * 10.0, y);
+        rt.frame(0.02);
+    }
+    rt.pointer_up(x + 100.0, y);
+    rt.frame(0.02);
+    assert_eq!(rt.state.shell.sidebar.width(), 364.0);
+
+    // Past what a 1100-point window allows (40%), it stops.
+    let (x, y) = rt.find("sidebar-grip").unwrap();
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(0.02);
+    for step in 1..=10 {
+        rt.pointer_move(x + step as f32 * 20.0, y);
+        rt.frame(0.02);
+    }
+    rt.pointer_up(x + 200.0, y);
+    rt.frame(0.02);
+    assert_eq!(rt.state.shell.sidebar.width(), 440.0);
+
+    rt.state.prefs.flush();
+    assert_eq!(Prefs::at(&prefs).sidebar_width(), Some(440.0));
+    assert_eq!(Shell::new(&Prefs::at(&prefs)).sidebar.width(), 440.0);
+    std::fs::remove_dir_all(prefs.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_arrow_keys_step_the_sidebar_by_16_and_the_grip_is_a_tab_stop() {
+    let mut rt = sample(DESKTOP);
+    rt.click("sidebar-grip");
+    rt.frame(FRAME);
+    assert_eq!(rt.presented_focus_key(), Some("sidebar-grip"));
+    press(&mut rt, Key::Right);
+    assert_eq!(rt.state.shell.sidebar.width(), 280.0);
+    press(&mut rt, Key::Left);
+    press(&mut rt, Key::Left);
+    assert_eq!(rt.state.shell.sidebar.width(), 248.0);
+    // Home puts it back to the default, as a double press does.
+    press(&mut rt, Key::Home);
+    assert_eq!(rt.state.shell.sidebar.width(), 264.0);
+}
+
+#[test]
+fn collapsing_folds_the_sidebar_to_its_rail_and_the_choice_is_kept() {
+    let prefs = file("collapse");
+    let mut state = State::with(Prefs::at(&prefs));
+    scenes::sample(&mut state);
+    let mut rt = runtime(state, DESKTOP);
+    assert!(rt.find("collapse").is_some() && rt.find("expand").is_none());
+
+    rt.click("collapse");
+    rt.settle_all();
+    assert!(rt.state.shell.collapsed);
+    assert!(rt.find("expand").is_some() && rt.find("collapse").is_none());
+    rt.state.prefs.flush();
+    assert!(Prefs::at(&prefs).sidebar_collapsed());
+    assert!(Shell::new(&Prefs::at(&prefs)).collapsed);
+
+    // A mark of the rail still opens its session.
+    rt.click("3");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, Some(3));
+
+    rt.click("expand");
+    rt.settle_all();
+    assert!(!rt.state.shell.collapsed);
+    rt.state.prefs.flush();
+    assert!(!Prefs::at(&prefs).sidebar_collapsed());
+    std::fs::remove_dir_all(prefs.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_home_page_lists_every_session_and_the_home_button_gets_there_from_a_conversation() {
+    let mut rt = sample(DESKTOP);
+    rt.state.draft = rune::TextEdit::new("not sent yet");
+    assert!(rt.find("home").is_some());
+    rt.click("home");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, None);
+    assert!(rt.find("home-header").is_some());
+    assert!(rt.find("composer").is_none());
+    assert_eq!(rt.state.drafts.of(1), "not sent yet", "kept for its return");
+
+    rt.click("home/Not viewed/2");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, Some(2));
+    assert_eq!(rt.state.draft.text, "");
+    rt.click("home");
+    rt.click("home/Working/1");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.draft.text, "not sent yet");
+}
+
+#[test]
+fn a_new_session_starts_in_the_open_ones_folder_or_the_last_worked_in_from_home_and_opens() {
+    let (url, requests) = stub::routed(&[
+        ("/api/health", 200, "{}"),
+        ("POST /api/sessions", 201, r#"{"session":9}"#),
+    ]);
+    let mut rt = sample(DESKTOP);
+    rt.state.servers = Servers::new(&url, None);
+    rt.click("new-session");
+    rt.frame(FRAME);
+    let request = stub::next(&requests);
+    assert_eq!(request.line, "POST /api/sessions HTTP/1.1");
+    assert_eq!(request.json(), serde_json::json!({"cwd": "/home/me/pi"}));
+    until(&mut rt.state, |s| s.current == Some(9));
+
+    // From the home page, with nothing open: the newest row's folder.
+    rt.click("home");
+    rt.frame(FRAME);
+    rt.state.created.cancel();
+    rt.click("home-new");
+    rt.frame(FRAME);
+    assert_eq!(
+        stub::next(&requests).json(),
+        serde_json::json!({"cwd": "/home/me/pi"})
+    );
+}
+
+fn notice(session: Option<u64>) -> ExtensionNotice {
+    ExtensionNotice {
+        level: NoticeLevel::Success,
+        message: "Finished".into(),
+        session,
+        description: Some("14 files changed".into()),
+    }
+}
+
+#[test]
+fn a_notice_about_another_session_is_a_toast_that_opens_it_and_one_about_the_open_one_is_silent() {
+    use alert::{Target, target};
+    let mut s = State::with(Prefs::memory());
+    scenes::sample(&mut s);
+
+    assert_eq!(
+        target(&notice(Some(2)), s.current),
+        Target::Session {
+            tone: Tone::Success,
+            session: 2,
+            title: "Finished".into(),
+            description: Some("14 files changed".into()),
+        }
+    );
+    assert_eq!(target(&notice(Some(1)), s.current), Target::Silent);
+    assert_eq!(
+        target(&notice(None), s.current),
+        Target::Plain {
+            tone: Tone::Success,
+            message: "Finished".into()
+        }
+    );
+    // With no session open, the same notice is the other session's too.
+    assert!(matches!(
+        target(&notice(Some(1)), None),
+        Target::Session { session: 1, .. }
+    ));
+
+    // As frames: the list stream's, and the open session's own.
+    let frame = |s: &State, notice: ExtensionNotice| {
+        s.outbox
+            .send(Frame::List(Ok(protocol::SessionsEvent::ExtensionNotice {
+                notice,
+            })))
+            .unwrap();
+    };
+    frame(&s, notice(Some(1)));
+    assert!(!answers(&mut s, &mut Tx::default()));
+    assert!(s.notice.is_none(), "the open session shows it itself");
+
+    // A notice about no session is not said from the list.
+    s.connected = false;
+    frame(&s, notice(None));
+    assert!(
+        answers(&mut s, &mut Tx::default()),
+        "the first frame after a drop changes the bar's word"
+    );
+    assert!(s.connected && s.notice.is_none());
+    frame(&s, notice(None));
+    assert!(!answers(&mut s, &mut Tx::default()));
+
+    frame(&s, notice(Some(2)));
+    assert!(answers(&mut s, &mut Tx::default()));
+    let said = s.notice.as_ref().unwrap();
+    assert_eq!(
+        (said.said(), said.opens()),
+        ((Tone::Success, "Finished"), Some(2))
+    );
+    s.notice = None;
+
+    let session_frame = |s: &State, id: u64, notice: ExtensionNotice| {
+        s.outbox
+            .send(Frame::Session(
+                id,
+                protocol::ServerEvent::ExtensionNotice { notice },
+            ))
+            .unwrap();
+    };
+    session_frame(&s, 1, notice(None));
+    assert!(answers(&mut s, &mut Tx::default()));
+    let said = s.notice.as_ref().unwrap();
+    assert_eq!(
+        (said.said(), said.opens()),
+        ((Tone::Success, "Finished"), None)
+    );
+    s.notice = None;
+    // A frame of a stream that is no longer the open one says nothing.
+    session_frame(&s, 2, notice(None));
+    assert!(!answers(&mut s, &mut Tx::default()));
+    assert!(s.notice.is_none());
+}
+
+#[test]
+fn pressing_a_session_toast_opens_its_session_and_takes_the_toast_away() {
+    let mut state = State::with(Prefs::memory());
+    scenes::alert(&mut state);
+    let mut rt = runtime(state, DESKTOP);
+    assert_eq!(rt.state.current, Some(1));
+    rt.click("notice");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, Some(2));
+    assert!(rt.state.notice.is_none());
+}
+
+#[test]
+fn the_composers_buttons_are_reached_by_tab_from_the_field() {
+    let mut rt = sample(DESKTOP);
+    // Send is dimmed, and out of the ring, while there is nothing to send.
+    rt.state.draft = rune::TextEdit::new("a message");
+    rt.click("draft");
+    rt.frame(FRAME);
+    let mut reached = Vec::new();
+    for _ in 0..8 {
+        press(&mut rt, Key::Tab);
+        reached.extend(rt.presented_focus_key().map(str::to_owned));
+    }
+    for button in ["attach", "model-chip", "stop", "send", "modes"] {
+        assert!(
+            reached.iter().any(|key| key == button),
+            "{button} is a tab stop: {reached:?}"
+        );
+    }
+}
+
+#[test]
+fn the_status_bar_and_its_menu_name_the_sessions_at_work() {
+    let mut rt = sample(DESKTOP);
+    assert!(rt.find("sessions-status").is_some());
+    rt.click("sessions-status");
+    rt.frame(FRAME);
+    assert!(rt.state.shell.working.is_open());
+    // The only other session that needs a look is the unseen one; "All sessions" goes home.
+    assert!(rt.find("working/2").is_some());
+    rt.click("working/home");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.current, None);
+    assert!(!rt.state.shell.working.is_open());
+}
+
+#[test]
+fn on_a_phone_the_session_list_is_the_whole_window_and_an_issue_stays_with_its_session() {
+    let mut rt = sample(PHONE);
+    rt.state.composer_error = Some("the server refused the message".into());
+    rt.click("open-drawer");
+    // Slid in.
+    for _ in 0..20 {
+        rt.frame(0.05);
+    }
+    let (x, y) = rt.find("sidebar").unwrap();
+    assert_eq!(
+        (x, y > 400.0),
+        (195.0, true),
+        "centred on a 390-point window: it fills it"
+    );
+
+    rt.click("2");
+    rt.frame(FRAME);
+    assert_eq!(rt.state.composer_error, None);
+}
+
+#[test]
+fn the_collapsed_rail_has_no_grip_to_drag_or_tab_to() {
+    let mut rt = sample(DESKTOP);
+    assert!(rt.find("sidebar-grip").is_some());
+    rt.click("collapse");
+    rt.settle_all();
+    assert!(rt.find("sidebar-grip").is_none());
+    assert!(rt.find("expand").is_some());
+}

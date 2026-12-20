@@ -6,9 +6,10 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::State;
 use crate::api::{self, Servers};
 use crate::protocol::{ClientAttachment, UploadedFile};
-use crate::{Frame, State};
+use crate::stream::Frame;
 
 /// The most the server takes in one body (`MAX_BODY` in `server/http.ts`): a bigger file is refused at once
 /// rather than sent to be refused.

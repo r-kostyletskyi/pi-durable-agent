@@ -22,6 +22,26 @@ pub struct SessionSummary {
     pub thinking_level: Option<String>,
 }
 
+/// How an extension's notice is told (`ExtensionNotice.level`): web's toast kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeLevel {
+    Success,
+    Error,
+}
+
+/// Something an extension says outside any transcript (`ExtensionNotice`): a toast. With `session` it is that
+/// session's own, `message` its title and `description` the line under it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ExtensionNotice {
+    pub level: NoticeLevel,
+    pub message: String,
+    #[serde(default)]
+    pub session: Option<u64>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
 /// One frame of `GET /api/sessions/events` (`SessionsEvent`): the whole list on connect, then the
 /// rows that changed and the ids that are gone.
 #[derive(Debug, Deserialize)]
@@ -34,7 +54,11 @@ pub enum SessionsEvent {
         rows: Vec<SessionSummary>,
         gone: Vec<u64>,
     },
-    /// `extension-notice`, and any type a newer server adds: nothing for the list.
+    #[serde(rename = "extension-notice")]
+    ExtensionNotice {
+        notice: ExtensionNotice,
+    },
+    /// Any type a newer server adds: nothing for the list.
     #[serde(other)]
     Other,
 }
@@ -56,7 +80,7 @@ pub fn with_sessions_event(
             });
             rows.extend(changed);
         }
-        SessionsEvent::Other => {}
+        SessionsEvent::ExtensionNotice { .. } | SessionsEvent::Other => {}
     }
     shown(rows)
 }
@@ -372,7 +396,11 @@ pub enum ServerEvent {
     Live {
         live: ClientLive,
     },
-    /// `extension-notice`, and any type a newer server adds: nothing for the transcript.
+    #[serde(rename = "extension-notice")]
+    ExtensionNotice {
+        notice: ExtensionNotice,
+    },
+    /// Any type a newer server adds: nothing for the transcript.
     #[serde(other)]
     Other,
 }
@@ -447,5 +475,37 @@ mod tests {
         assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [1, 5]);
         assert_eq!(rows[0].title.as_deref(), Some("a, renamed"));
         assert!(rows[0].busy);
+    }
+
+    #[test]
+    fn an_extension_notice_is_read_from_either_stream_with_or_without_its_session() {
+        let own: ServerEvent = serde_json::from_str(
+            r#"{"type":"extension-notice","session":4,"notice":{"level":"error","message":"m"}}"#,
+        )
+        .unwrap();
+        let ServerEvent::ExtensionNotice { notice } = own else {
+            panic!("{own:?}")
+        };
+        assert_eq!(
+            notice,
+            ExtensionNotice {
+                level: NoticeLevel::Error,
+                message: "m".into(),
+                session: None,
+                description: None
+            }
+        );
+
+        let about: SessionsEvent = serde_json::from_str(
+            r#"{"type":"extension-notice","notice":{"level":"success","message":"Done","session":7,"description":"d"}}"#,
+        )
+        .unwrap();
+        let SessionsEvent::ExtensionNotice { notice } = about else {
+            panic!("{about:?}")
+        };
+        assert_eq!(
+            (notice.level, notice.session, notice.description.as_deref()),
+            (NoticeLevel::Success, Some(7), Some("d"))
+        );
     }
 }

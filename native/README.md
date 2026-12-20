@@ -3,8 +3,8 @@
 A second client of the server's HTTP API, beside `web/`, written in Rust on
 [Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
 an iPhone. It is a prototype: today it lays out the web shell's frame (the session list beside the
-conversation, or over it as a drawer on a phone), keeps the session list live from the server,
-follows the open session's transcript live, and sends to it from a composer.
+conversation, or over it as a full-window sheet on a phone, a status bar, a home page), keeps the session list live
+from the server, follows the open session's transcript live, and sends to it from a composer.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 
 ## Running it
@@ -14,7 +14,14 @@ cd native
 cargo run                               # a window on this Mac, reading http://127.0.0.1:8788
 PI_DURABLE_REMOTE_URL=https://… cargo run   # also a second server, used when the local one is down
 cargo run -- --snap target/window.png --scene sample   # headless PNG of sample rows
-cargo run -- --snap target/phone.png --scene drawer --size 390x844   # the phone's drawer
+cargo run -- --snap target/phone.png --scene drawer --size 390x844   # the phone's session list
+cargo run -- --snap target/home.png --scene home       # the home page: working, not viewed, recent
+cargo run -- --snap target/status.png --scene status   # the status bar's fields, and the one under the title
+cargo run -- --snap target/working.png --scene working # the menu under the status bar's state
+cargo run -- --snap target/collapsed.png --scene collapsed   # the sidebar folded to its rail
+cargo run -- --snap target/resized.png --scene resized # the sidebar dragged wider
+cargo run -- --snap target/alert.png --scene alert     # another session's notice, at the top right
+cargo run -- --snap target/settings.png --scene settings   # the settings sheet, empty until its step
 cargo run -- --snap target/latte.png --scene latte     # the light flavour
 cargo run -- --snap target/older.png --scene older     # the room above a transcript with older entries
 cargo run -- --snap target/loading.png --scene loading # a session whose stream has not answered yet
@@ -77,9 +84,45 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   iPhone launch fails: `xcrun devicectl device process launch --console --device <UDID> dev.vantuh`.
 - **The UI is one `view(&State)`** for every screen size: phone, tablet and desktop differ by width,
   not by code path. `src/shell.rs` follows `web/src/app.tsx`: from web's `lg` breakpoint (1024 pt)
-  the 264 pt sidebar sits beside the conversation; below it the conversation fills the window and
-  its header's Sessions button opens the list as a modal drawer, which a tap outside or a picked
-  session closes. The open session is kept by id, never by row index.
+  the sidebar sits beside the conversation; below it the conversation fills the window and
+  its header's Sessions button opens the list as web's full-window sheet (`side="full"`: the whole window,
+  the status bar under it, padded by the safe area), which its X, Escape or a picked session closes. The open session is kept by id, never by row index. The one state is split by
+  owner: `src/state.rs` is `State`, `src/stream.rs` the streams and what the threads answer (`Frame`,
+  `answers`, `open`), `src/shell/state.rs` the frame's own (sheet, sidebar, menu), and `main.rs` only wires
+  them to Rune.
+- **The shell** (`src/shell/`, a file per web component):
+  - **Sidebar** is `rune-kit`'s `SplitView` on a wide window, which is the resize grip: drag, the arrow keys
+    (the grip is a Tab stop, 16 points a step, Home resets), and a double press that resets, all web's.
+    The width is 264 by default, 204 to 464 and never past 40% of the window (`sidebar_width.rs`), kept
+    in prefs as `sidebar_width`; a smaller window holds the pane under the cap and a bigger one gives the
+    saved width back (`Shell::wanted`). Folded (`sidebar_collapsed`) it is a 37-point rail of state marks and
+    the button that opens it, built as a plain row: web draws no resize handle there. `SplitView` has no title bar band and no toggle here (`titlebar(false)`,
+    `hide_sidebar_toggle()`), and its one hairline is the soft edge (`Kit::c.border_muted`, set in
+    `Theme::kit`). Its header is web's: Home, Search (a flag, the search is a later step), New session,
+    Collapse in the column or Close in the sheet; the heading shows from 288 points, as web's `@max-2xs`.
+  - **Status bar** (`status_bar.rs`, `sessions_status.rs`): 28 points (44 under a finger) with the state of the
+    app (working, ready or offline from the list stream, an issue in the danger tone) and, in `Menu`, the
+    sessions at work and the ones finished unseen; the server's `start`, `center` and `end` fields drawn
+    as data by the code the composer's line uses (`ui/status_field.rs`; under `sm` the `end` ones go and a
+    `center` one loses its label); the settings gear, which opens a sheet that is empty until its step.
+    The menu's rows are web's `SessionRowContent` (mark, title over folder in mono, age), pressable and
+    Tab stops; the arrow keys do not move between them (`Menu` takes only its own items for that).
+    "All sessions" is Home, as web's. A field of the `title` slot is a small line under the conversation's
+    title.
+  - **Home** (`home.rs`) is the page when no session is open: what is working, what is not viewed, and the 20
+    most recent, then New session (in the folder of the open session, or of the newest row from here).
+  - **Notices** (`alert.rs`): `extension-notice` frames on both streams. The list's are web's `noticeTarget`: one
+    about another session is a toast at the top right whose press opens that session, one about the open session
+    is not said (its own stream says it, as a plain toast at the bottom); a notice about no session is not said
+    from the list, as web's `app.tsx`. One toast at a time.
+  - **Times** (`main.rs`): the clocks of a run tick each second; the ages ("5m") on the home page and in the
+    status menu each minute, at the minute's boundary, and nothing wakes while neither is shown.
+  - **A swipe from the left edge** opens the sheet below `lg` (`edge_swipe.rs`: 32 points from the edge, 60
+    across; a swipe that turns more down than across is given up for good), on Rune's `on_edge_drag`, which only a
+    finger starts.
+  - **Buttons are focusable**, as web's are: `focusable(true)` with `keyboard_focus_only()` (a press does not
+    take the caret from the message). Icon-only buttons are built by `ui/icon_button.rs`; text buttons and rows
+    set the same properties by hand.
 - **Both lists are event streams on `api::follow`**: `/api/sessions/events` for as long as the app
   runs, `/api/events?session=<id>` for the open session. Each runs on a thread of its own: it reads
   the SSE with `src/sse.rs`, sends each frame through one channel and wakes `poll` with Rune's
@@ -233,7 +276,8 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   `Library/Application Support` on iOS and `%APPDATA%\pi-durable-agent` on Windows, writes it
   atomically, and starts empty (keeping `prefs.json.bad`) when the file is corrupt. `RUNE_PREFS_DIR`
   moves the folder. The keys are `flavour`, `last_session` (reopened once the first list shows it
-  still exists, as web's `localStorage` `session`), `local_url` and `remote_url`. What was sent to each session
+  still exists, as web's `localStorage` `session`), `sidebar_width` and `sidebar_collapsed` (web's
+  `sidebarWidth` and `sidebarCollapsed`), `local_url` and `remote_url`. What was sent to each session
   is not here but in `history.json` beside it (`composer/history.rs`: the 50 sessions used last, 100 messages
   each), so a send does not rewrite `prefs.json`. **Nothing writes on the UI thread**: Rune's `Prefs::set`
   reloads, parses and `fsync`s the file (5 ms warm, 16 ms cold), which Rune's own warning caught in `poll`
@@ -259,8 +303,8 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
 - **Cargo features** are each there for one thing: `rune`'s `native-file-dialog` is the desktop's open and save
   dialogs, which the attach button's `Tx::open_files` needs (without it a Mac says "file dialogs need Rune's
   native-file-dialog feature"; iOS has its own document picker); `woff2` decodes web's mono font;
-  `rune-kit`'s `menu` is the send modes' `Menu`, `extra-widgets` the picker's `SegmentedControl`, and
-  `markdown` and `syntax` the transcript's.
+  `rune-kit`'s `menu` is the send modes' and the status bar's `Menu`, `extra-widgets` the picker's
+  `SegmentedControl`, `shell-layout` the sidebar's `SplitView`, and `markdown` and `syntax` the transcript's.
 - **Web builds some components by hand only because a browser lacks them**: the route and history
   stack, visual-viewport pinning, the service worker, the shell rebuild (`/api/build`), hand-made
   dialogs, menus, sheets and toasts, and the clipboard and drop plumbing. Native does not port those;
@@ -305,8 +349,12 @@ depends on it:
   shows once the server has it), the "Attaching…" card after a drop, a hit area around Send for a fingertip,
   the thinking levels coloured when they are not the selected one, and extensions' own items in the composer's
   row (they wait for the extensions' native halves);
-- the shell and the session list: folders, search, archive, rename, new session;
-- settings;
+- the shell and the session list: folders, search (the button is there, the field is not), archive, rename,
+  the folder picker `New session` asks in web (here the new session starts in the open one's folder), the
+  shortcuts of web's commands (`sidebar.toggle`, `session.search`), the working-state mark's motion (the
+  mark is web's reduced-motion look), the favicon on Home, extensions' status items, header items and home
+  groups, and a toast stack (one shows at a time);
+- settings: the sheet and its gear are there, its content is not;
 - platforms: iPad, a macOS `.app`, a Windows cross-build.
 
 Left for later, on purpose:

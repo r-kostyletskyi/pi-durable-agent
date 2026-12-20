@@ -30,6 +30,7 @@ pub fn view(s: &State, busy: bool, disabled: bool, layer: &mut Vec<El>) -> El {
         .fill(t.accent)
         // Web keeps the caret in the field (and a phone's keyboard up) when Send is pressed.
         .preserve_focus_on_press(true)
+        .focusable(true)
         .press_on_return()
         .child(
             row()
@@ -69,6 +70,7 @@ fn menu(s: &State, layer: &mut Vec<El>) -> El {
         .center()
         .fill(t.accent)
         .border_sides([0.0, 0.0, 0.0, 1.0], t.on_accent.alpha(0.3))
+        .focusable(true)
         .keyboard_focus_only()
         .hover_fill(t.accent.alpha(0.9))
         .child(icon(&CHEVRON_DOWN, 14.0).color(t.on_accent));

@@ -39,20 +39,34 @@ pub fn parse(written: &str, has_quotes: bool, has_files: bool) -> Option<Command
     }
 }
 
+/// The folder `session` works in; without one the server starts in its own, as web falls back to the server's.
+fn cwd_of(s: &State, session: u64) -> Option<String> {
+    s.rows
+        .iter()
+        .find(|row| row.id == session)
+        .and_then(|row| row.cwd.clone())
+}
+
+/// Where a new session starts when nothing asked for a folder: the open session's, and on the home page
+/// that of the one worked in last, which is the newest row.
+pub fn folder_to_start(s: &State) -> Option<String> {
+    let session = s.current.or_else(|| s.rows.first().map(|row| row.id))?;
+    cwd_of(s, session)
+}
+
+/// Starts a session in `cwd` (`POST /api/sessions`); `answers` opens it once the server has made it.
+pub fn new_session(s: &mut State, cwd: Option<String>) {
+    s.created.request(s.servers.clone(), move |servers| {
+        api::create_session(&servers.current(), cwd.as_deref())
+    });
+}
+
 /// Runs `command` for the open `session`; its answers come back through `answers`.
 pub fn run(s: &mut State, session: u64, command: Command) {
     match command {
         Command::New => {
-            // The folder this session works in; without one the server starts in its own, as web falls back
-            // to the server's.
-            let cwd = s
-                .rows
-                .iter()
-                .find(|row| row.id == session)
-                .and_then(|row| row.cwd.clone());
-            s.created.request(s.servers.clone(), move |servers| {
-                api::create_session(&servers.current(), cwd.as_deref())
-            });
+            let cwd = cwd_of(s, session);
+            new_session(s, cwd);
         }
         Command::Model => super::model_menu::toggle(s),
         Command::Compact(args) => {

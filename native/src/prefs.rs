@@ -76,8 +76,29 @@ impl Prefs {
     }
 
     /// Queued for the writer thread: `Prefs::set` fsyncs, which a frame must not wait for.
-    pub fn set_last_session(&mut self, id: u64) {
+    pub fn set_last_session(&self, id: u64) {
         self.writer.set("last_session", id);
+    }
+
+    /// The sidebar's width in points as the person last dragged it, web's `localStorage` `sidebarWidth`.
+    pub fn sidebar_width(&self) -> Option<f32> {
+        self.read
+            .get::<u64>("sidebar_width")
+            .map(|width| width as f32)
+    }
+
+    /// Whole points, as web stores them; queued like the rest.
+    pub fn set_sidebar_width(&self, width: f32) {
+        self.writer.set("sidebar_width", width.round() as u64);
+    }
+
+    /// Whether the sidebar is folded to its rail, web's `sidebarCollapsed`.
+    pub fn sidebar_collapsed(&self) -> bool {
+        self.read.get("sidebar_collapsed").unwrap_or(false)
+    }
+
+    pub fn set_sidebar_collapsed(&self, collapsed: bool) {
+        self.writer.set("sidebar_collapsed", collapsed);
     }
 
     /// Another store in the same folder, for what grows (`history.json`): rewriting `prefs.json` on every

@@ -74,6 +74,7 @@ fn chip(t: &Theme, card: Card) -> El {
             .h(20.0)
             .center()
             .hover_fill(t.edge_soft)
+            .focusable(true)
             .keyboard_focus_only()
             .press_on_return()
             .on_press(move |s: &mut State, tx: &mut rune::Tx| remove(s, tx))
@@ -96,6 +97,7 @@ fn chip(t: &Theme, card: Card) -> El {
             .label(format!("Preview {name}"))
             .help("Preview")
             .hover_fill(t.edge_soft)
+            .focusable(true)
             .press_on_return()
             .on_press(move |s: &mut State, tx: &mut rune::Tx| open(s, tx)),
         None => card,

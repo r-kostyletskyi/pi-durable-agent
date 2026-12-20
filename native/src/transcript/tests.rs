@@ -9,7 +9,8 @@ use rune::{Env, Runtime, Tx};
 use crate::api::Servers;
 use crate::prefs::Prefs;
 use crate::protocol::ServerEvent;
-use crate::{State, answers, land, shell};
+use crate::stream::{answers, land};
+use crate::{State, shell};
 
 const WINDOW: (f32, f32) = (700.0, 700.0);
 
@@ -333,7 +334,7 @@ fn opening_an_edit_makes_its_card_and_draws_its_lines() {
     assert!(rt.find("t1:a0:0/lines").is_some(), "the lines are drawn");
 
     // A card is the session's: another one starts without it.
-    crate::open(&mut rt.state, 2);
+    crate::stream::open(&mut rt.state, 2);
     assert!(rt.state.diffs.is_empty() && rt.state.opened.is_empty());
 }
 

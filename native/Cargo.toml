@@ -13,12 +13,13 @@ publish = false
 # does not need it.
 rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", features = ["native-file-dialog", "woff2"] }
 # Rune's components: streaming Markdown, `Spinner`, `Skeleton` and the headless `Disclosure` the transcript's folds
-# are made of, `Menu` for the composer's send modes, `SegmentedControl` (`extra-widgets`) for the model picker's tabs;
-# the same rev as `rune`.
+# are made of, `Menu` for the composer's send modes, `SegmentedControl` (`extra-widgets`) for the model picker's tabs,
+# `SplitView` (`shell-layout`) for the sidebar's resize grip; the same rev as `rune`.
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", default-features = false, features = [
     "extra-widgets",
     "markdown",
     "menu",
+    "shell-layout",
     "syntax",
 ] }
 serde = { version = "1.0.230", features = ["derive"] }
