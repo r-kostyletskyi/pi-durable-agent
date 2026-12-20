@@ -4,6 +4,7 @@
 use rune::{El, col, el, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
+use crate::folders::{holding_row, sidebar_sessions};
 use crate::protocol::SessionSummary;
 use crate::stream::{leave, open};
 use crate::theme::{SM, Theme, text as type_};
@@ -41,8 +42,8 @@ pub fn others(
     rows: &[SessionSummary],
     current: Option<u64>,
 ) -> (Vec<&SessionSummary>, Vec<&SessionSummary>) {
-    let listed = rows
-        .iter()
+    let listed = sidebar_sessions(rows)
+        .into_iter()
         .filter(|row| !row.archived && Some(row.id) != current);
     let working = listed.clone().filter(|row| row.busy).collect();
     let unseen = listed.filter(|row| row.unseen && !row.busy).collect();
@@ -55,10 +56,12 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
     let t = &s.theme;
     let busy = s.conversation.live.busy;
     let (tone, label) = state_of(s.connected, busy, s.composer_error.as_deref());
-    let (working, unseen) = others(&s.rows, s.current);
+    // A session started from another has no row: the row that holds it stands in for it.
+    let holder = holding_row(s.current, &s.rows);
+    let focus = holder.or(s.current);
+    let (working, unseen) = others(&s.rows, focus);
     // The open session is listed only while it is at work, like the others.
-    let active = s
-        .current
+    let active = focus
         .and_then(|id| s.rows.iter().find(|row| row.id == id))
         .filter(|row| row.busy);
 
@@ -128,7 +131,7 @@ pub fn view(s: &State, window: f32, layer: &mut Vec<El>) -> El {
         .selected_fill(t.raised);
     if let Some(open_row) = active {
         // Pressing the open one only closes the menu.
-        menu = menu.custom(item(t, open_row, s.now, true));
+        menu = menu.custom(item(t, open_row, s.now, holder.is_none()));
     }
     for each in working.iter().chain(&unseen) {
         menu = menu.custom(item(t, each, s.now, false));

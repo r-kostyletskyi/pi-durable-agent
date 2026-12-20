@@ -18,7 +18,8 @@ use crate::images::Images;
 use crate::prefs::Prefs;
 use crate::protocol::{ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo};
 use crate::quote::Quotes;
-use crate::shell::Shell;
+use crate::shell::folder_picker::FolderPicker;
+use crate::shell::{Sessions, Shell};
 use crate::stream::Frame;
 use crate::theme::Theme;
 use crate::transcript::selection_quote::Picked;
@@ -46,10 +47,16 @@ pub struct State {
     pub current: Option<u64>,
     /// The session of the last run, opened once the first list shows it still exists.
     pub restore: Option<u64>,
+    /// The session opened last, in this run or the one before: where a new session's folder is asked from.
+    pub last_session: Option<u64>,
     /// Whether the session-list stream is up: web's `connected`, which the status bar's word comes from.
     pub connected: bool,
     /// The frame around the conversation: drawer, sidebar, status bar and settings.
     pub shell: Shell,
+    /// The session list's own: its layout, search, menus and the actions on a session.
+    pub sessions: Sessions,
+    /// New session: pick a folder.
+    pub folder_picker: FolderPicker,
     /// The open session's transcript, fed by its event stream.
     pub conversation: Conversation,
     /// The transcript's width and height, as its scroll viewport last reported them.
@@ -136,10 +143,18 @@ impl State {
         let (outbox, inbox) = channel();
         let history = composer::History::new(prefs.sibling("history.json"));
         let shell = Shell::new(&prefs);
+        let counts = prefs.folder_shown();
         Self {
             theme: Theme::new(prefs.flavour()),
-            servers: Servers::from_prefs(&prefs),
+            // A test never reaches a real server: nothing listens on the discard port, and one that needs a server
+            // sets its own.
+            servers: if cfg!(test) {
+                Servers::new("http://127.0.0.1:9", None)
+            } else {
+                Servers::from_prefs(&prefs)
+            },
             restore: prefs.last_session(),
+            last_session: prefs.last_session(),
             diff_layout: prefs.diff_layout(),
             prefs,
             rows: Vec::new(),
@@ -147,6 +162,8 @@ impl State {
             current: None,
             connected: false,
             shell,
+            sessions: Sessions::new(counts),
+            folder_picker: FolderPicker::default(),
             conversation: Conversation::default(),
             viewport: (0.0, 0.0),
             diffs: HashMap::new(),

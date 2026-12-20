@@ -22,6 +22,11 @@ cargo run -- --snap target/collapsed.png --scene collapsed   # the sidebar folde
 cargo run -- --snap target/resized.png --scene resized # the sidebar dragged wider
 cargo run -- --snap target/alert.png --scene alert     # another session's notice, at the top right
 cargo run -- --snap target/settings.png --scene settings   # the settings sheet, empty until its step
+cargo run -- --snap target/folders.png --scene folders # folders and sections, a hue, "4 more", a worktree, marks
+cargo run -- --snap target/row-menu.png --scene row-menu   # a session's menu (also folder-menu)
+cargo run -- --snap target/rename.png --scene rename   # the rename form (also delete, undo)
+cargo run -- --snap target/search.png --scene search   # a search, with what matched picked out
+cargo run -- --snap target/folder-picker.png --scene folder-picker   # New session: pick a folder
 cargo run -- --snap target/latte.png --scene latte     # the light flavour
 cargo run -- --snap target/older.png --scene older     # the room above a transcript with older entries
 cargo run -- --snap target/loading.png --scene loading # a session whose stream has not answered yet
@@ -96,10 +101,11 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
     The width is 264 by default, 204 to 464 and never past 40% of the window (`sidebar_width.rs`), kept
     in prefs as `sidebar_width`; a smaller window holds the pane under the cap and a bigger one gives the
     saved width back (`Shell::wanted`). Folded (`sidebar_collapsed`) it is a 37-point rail of state marks and
-    the button that opens it, built as a plain row: web draws no resize handle there. `SplitView` has no title bar band and no toggle here (`titlebar(false)`,
+    the button that opens it, built as a plain row (web draws no resize handle there) whose marks are the list's own
+    rows, grouped and paged as the list has them with the headers hidden, in a `virtual_rows` (`sessions::rail_rows`). `SplitView` has no title bar band and no toggle here (`titlebar(false)`,
     `hide_sidebar_toggle()`), and its one hairline is the soft edge (`Kit::c.border_muted`, set in
-    `Theme::kit`). Its header is web's: Home, Search (a flag, the search is a later step), New session,
-    Collapse in the column or Close in the sheet; the heading shows from 288 points, as web's `@max-2xs`.
+    `Theme::kit`). Its header is web's: Home, the archive switch, Search, New session
+    (which asks for the folder), Collapse in the column or Close in the sheet; the heading shows from 288 points, as web's `@max-2xs`.
   - **Status bar** (`status_bar.rs`, `sessions_status.rs`): 28 points (44 under a finger) with the state of the
     app (working, ready or offline from the list stream, an issue in the danger tone) and, in `Menu`, the
     sessions at work and the ones finished unseen; the server's `start`, `center` and `end` fields drawn
@@ -110,7 +116,50 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
     "All sessions" is Home, as web's. A field of the `title` slot is a small line under the conversation's
     title.
   - **Home** (`home.rs`) is the page when no session is open: what is working, what is not viewed, and the 20
-    most recent, then New session (in the folder of the open session, or of the newest row from here).
+    most recent, and New session, which asks for the folder as the sidebar's plus does. A session started from
+    another has no row anywhere (`folders::sidebar_sessions`); the one that started it shows it at work.
+  - **The session list** (`src/shell/sessions/`, over `src/folders.rs`, web's `session-folders.ts`, `session-order.ts`
+    and `session-nesting.ts` on the cases of `test/session-*.test.ts`): folders by `cwd`, a worktree under its
+    repository, newest run first, five sessions a folder then "N more" in steps and "Less", a fold per folder, and
+    sections that fold their folders. `listing.rs` works the whole list out from the rows, the saved layout and the
+    filter, so the grouping, the paging, the folds and the search ranking are tested without a window. The layout (order,
+    folds, names, the eight `tag-*` hues, sections) is `GET`/`PUT /api/folder-layout`: `layout.rs` is a state machine
+    (`Waiting`, `Held`) that refuses an edit before the stored layout has come, as web does. Writes go through
+    `saver.rs`, one thread per kind of write (the layout, the picker's favourites): in the order made, a pile of edits
+    as one write of the last, a failure as a toast, and a quit waits for them up to 2 s each (`Sessions::close`, from
+    `on_close`). The layout is read at start, when the list stream comes back and when the window comes back to the
+    front; an answer is dropped when an edit was made since the read began or a write is still on its way, since what
+    it holds is older than what is shown.
+    How many sessions a folder opened is kept in prefs (`folder_shown`, web's `sidebarFolderShown`). A row is web's:
+    mark (an extension's `mark` held, working, working through the sessions it started in the agent colour, fresh,
+    idle), title with the search's hits, age; a mouse shows its `⋯` in the age's place on hover, a finger always has
+    it. The rows are a `memo` (its version is the rows' fields hashed, the layout, the query, the archive switch, the
+    page counts, the open session, the minute, the flavour and whose menu is open), so a streamed token does not
+    build them again (a heading's name being typed is built plainly: a live field inside a kept subtree loses the
+    keyboard; and the field opens 0.35 s after Rename or New section is chosen, since a closing menu gives the keyboard
+    back to its button and would take it from a field opened at once). Menus are `rune-kit`'s `Menu` sharing one `MenuState`: the list holds only each `⋯`'s anchor
+    (`Menu::build_trigger`) and the open menu is mounted at the window's root (`build_overlay`, from
+    `sessions::dialogs`), so the clipped, kept list neither cuts it nor paints over it. A session's menu (Rename in a
+    `Popover` under the row's `⋯`, which takes the keyboard back; Archive or Restore with an Undo on its toast that
+    says "Undoing…" meanwhile; Delete after an `AlertDialog`-style question; each a request that holds the others
+    meanwhile; a right press opens it too, which is native only, web has no such gesture), a folder's (New session here, Rename inline with Enter and Escape, Colour, Section, Move up and down)
+    and a section's (Rename, Move up and down, Remove section).
+  - **Search** is the header's field: fuzzy (`fuzzy.rs`) over a session's title and its folder's name, best first, a
+    folded folder opens for its hit, no "more" while something is typed (an open field with nothing in it is not a search, as
+    web's `filtering` has it); Escape or the X ends it and the keyboard goes back to the
+    button.
+  - **Seen**: the open session, when it is unseen and the window has the keyboard focus, is marked
+    (`POST /api/sessions/seen`) once, and again when it is unseen again or the window is looked at again.
+  - **New session: pick a folder** (`folder_picker.rs`, `folder_picker/view.rs`): the server's disk through `GET
+    /api/fs` (the sessions run there; the device's own dialog is not what web does), `GET`/`PUT /api/favourites`
+    (a star pressed before the stored list is here does nothing, as web's test has it), `GET /api/health` for where
+    a first session starts. `Browse` is the listing machine: `land` drops an answer for a path no longer asked for and
+    sends a parent that cannot be read back to the folder it opened on; the rows on screen name the folder before
+    until the new one is read (`fresh`), and keys answer nothing meanwhile. Keys, on each row: Up and Down walk the
+    list and wrap, Right opens the folder, Left goes up, Tab crosses to the other list and Shift+Tab comes back to the
+    row it left, Enter starts a session at the row under the caret (the caret is the selection); the pane takes the
+    same keys itself, so an empty folder answers them too. The right list is a `virtual_rows`; the keys of a list
+    are worked out when one is pressed. It opens on the folder of the open session, or of the one opened last.
   - **Notices** (`alert.rs`): `extension-notice` frames on both streams. The list's are web's `noticeTarget`: one
     about another session is a toast at the top right whose press opens that session, one about the open session
     is not said (its own stream says it, as a plain toast at the bottom); a notice about no session is not said
@@ -283,8 +332,8 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   reloads, parses and `fsync`s the file (5 ms warm, 16 ms cold), which Rune's own warning caught in `poll`
   when the last session was reopened (`poll blocked 16 ms (CPU 1 ms)`). `persist::Writer` owns the store on a
   thread, `set` only queues, writes to a key are applied in order and a burst of them is written once as its
-  last value; reads are of the copy made as the app started. `App::on_close` flushes, so a quit does not lose
-  the last write; on iOS that hook runs only when the app terminates (`WillTerminate`), so when it is put in
+  last value; reads are of the copy made as the app started. `App::on_close` flushes (and waits for the layout
+  and favourites writers), so a quit does not lose the last write; on iOS that hook runs only when the app terminates (`WillTerminate`), so when it is put in
   the background a write is only as safe as its having started at once, which queuing it does. Tests use `Prefs::memory()`, never the real file.
 - **The theme is Catppuccin, copied by hand** into `src/theme.rs` from `web/src/styles/`: the four
   flavours' palettes, the `--role-*` names mapped to the same palette entries, and the type sizes and
@@ -303,7 +352,7 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
 - **Cargo features** are each there for one thing: `rune`'s `native-file-dialog` is the desktop's open and save
   dialogs, which the attach button's `Tx::open_files` needs (without it a Mac says "file dialogs need Rune's
   native-file-dialog feature"; iOS has its own document picker); `woff2` decodes web's mono font;
-  `rune-kit`'s `menu` is the send modes' and the status bar's `Menu`, `extra-widgets` the picker's
+  `rune-kit`'s `menu` is the send modes', the status bar's and the session list's `Menu`, `extra-widgets` the picker's
   `SegmentedControl`, `shell-layout` the sidebar's `SplitView`, and `markdown` and `syntax` the transcript's.
 - **Web builds some components by hand only because a browser lacks them**: the route and history
   stack, visual-viewport pinning, the service worker, the shell rebuild (`/api/build`), hand-made
@@ -349,11 +398,12 @@ depends on it:
   shows once the server has it), the "Attaching…" card after a drop, a hit area around Send for a fingertip,
   the thinking levels coloured when they are not the selected one, and extensions' own items in the composer's
   row (they wait for the extensions' native halves);
-- the shell and the session list: folders, search (the button is there, the field is not), archive, rename,
-  the folder picker `New session` asks in web (here the new session starts in the open one's folder), the
-  shortcuts of web's commands (`sidebar.toggle`, `session.search`), the working-state mark's motion (the
-  mark is web's reduced-motion look), the favicon on Home, extensions' status items, header items and home
-  groups, and a toast stack (one shows at a time);
+- the shell and the session list: dragging a folder to a section or to a new place (web's dnd-kit; here the folder's
+  menu moves it, which web's has too), the fold and the page opening with motion, the extensions' menu items, row
+  marks, folder items and filters, the shortcuts of web's commands (`sidebar.toggle`, `session.search`,
+  `session.new`, `session.prev`, `session.next`, `session.rename`), the working-state mark's motion (the mark is
+  web's reduced-motion look), the favicon on Home, extensions' status items, header items and home groups, the
+  folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);
 - settings: the sheet and its gear are there, its content is not;
 - platforms: iPad, a macOS `.app`, a Windows cross-build.
 

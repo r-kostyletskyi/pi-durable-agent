@@ -192,6 +192,234 @@ pub fn alert(s: &mut State) {
     );
 }
 
+/// Folders and sections as the sidebar groups them: a folder with a name, a hue and more sessions than a page, a worktree
+/// under its repository, one folded folder showing what waits in it, an extension's mark, a session that works through
+/// the ones it started, and the sessions that have no folder.
+pub fn folders(s: &mut State) {
+    use crate::folders::{FolderColor, FolderLayout, FolderLook, FolderSection};
+    use crate::shell::sessions::Layout;
+    sample_list(s);
+    s.epoch = EPOCH;
+    s.now = EPOCH;
+    let at = |ago: f64| EPOCH - ago * 1000.0;
+    let pi = "/home/me/pi-durable-agent";
+    let tree = "/home/me/worktrees/pi-durable-agent/native";
+    let titles = [
+        "Port the shell frame to Rune",
+        "Fix the composer on the phone",
+        "Why does the stream reconnect twice?",
+        "Rename the folder tones",
+        "Draft the release notes",
+        "Tidy the extension loader",
+        "Explain the status bar",
+    ];
+    let mut rows: Vec<serde_json::Value> = titles
+        .iter()
+        .enumerate()
+        .map(|(n, title)| {
+            serde_json::json!({
+                "id": 10 + n, "title": title, "cwd": pi, "busy": n == 0, "archived": false,
+                "activeAt": at(60.0 * (n as f64 + 1.0) * 7.0), "unseen": n == 2,
+            })
+        })
+        .collect();
+    let mut more = |id: u64, title: &str, cwd: Option<&str>, ago: f64, extra: serde_json::Value| {
+        let mut row = serde_json::json!({
+            "id": id, "title": title, "cwd": cwd, "busy": false, "archived": false,
+            "activeAt": at(ago), "unseen": false,
+        });
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        rows.push(row);
+    };
+    more(
+        20,
+        "Native client, milestone two",
+        Some(tree),
+        90.0,
+        serde_json::json!({"under": pi}),
+    );
+    more(
+        21,
+        "Spike the swipe back",
+        Some(tree),
+        3.0 * 3600.0,
+        serde_json::json!({"under": pi}),
+    );
+    more(
+        30,
+        "Sort the reading list",
+        Some("/home/me/notes"),
+        26.0 * 3600.0,
+        serde_json::json!({}),
+    );
+    more(
+        31,
+        "Meeting notes",
+        Some("/home/me/notes"),
+        5.0 * 86_400.0,
+        serde_json::json!({"unseen": true}),
+    );
+    more(
+        40,
+        "Deploy the status page",
+        Some("/home/me/ops"),
+        2.0 * 86_400.0,
+        serde_json::json!({"mark": "Waiting for a review"}),
+    );
+    more(
+        50,
+        "A question with no folder",
+        None,
+        10.0 * 86_400.0,
+        serde_json::json!({}),
+    );
+    more(
+        11_000,
+        "Subagent: read the rune docs",
+        Some(pi),
+        20.0,
+        serde_json::json!({"parent": 11, "busy": true}),
+    );
+    s.rows = crate::protocol::shown(
+        serde_json::from_value(serde_json::Value::Array(rows)).unwrap_or_default(),
+    );
+    s.current = Some(11);
+    // On a phone the list is the sheet; a wide window ignores this.
+    s.shell.drawer = true;
+    let mut layout = FolderLayout {
+        order: [
+            "section:work",
+            pi,
+            "/home/me/ops",
+            "section:later",
+            "/home/me/notes",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        collapsed: vec!["/home/me/ops".to_owned()],
+        ..FolderLayout::default()
+    };
+    layout.folders.insert(
+        pi.to_owned(),
+        FolderLook {
+            name: Some("Pi agent".to_owned()),
+            color: Some(FolderColor::Teal),
+        },
+    );
+    layout.folders.insert(
+        "/home/me/notes".to_owned(),
+        FolderLook {
+            name: None,
+            color: Some(FolderColor::Yellow),
+        },
+    );
+    layout.sections.insert(
+        "section:work".into(),
+        FolderSection {
+            name: "Work".into(),
+        },
+    );
+    layout.sections.insert(
+        "section:later".into(),
+        FolderSection {
+            name: "Later".into(),
+        },
+    );
+    s.sessions.layout = Layout::Held(layout);
+}
+
+/// A session's menu open.
+pub fn row_menu(s: &mut State) {
+    use crate::shell::sessions::Target;
+    folders(s);
+    s.sessions.menu_for = Some(Target::Session(11));
+    s.sessions.menu.open();
+}
+
+/// A folder's menu open, its colours submenu not.
+pub fn folder_menu(s: &mut State) {
+    use crate::shell::sessions::Target;
+    folders(s);
+    s.sessions.menu_for = Some(Target::Folder("/home/me/pi-durable-agent".into()));
+    s.sessions.menu.open();
+}
+
+/// The rename form of a session.
+pub fn rename(s: &mut State) {
+    folders(s);
+    crate::shell::sessions::start_rename(s, 11);
+}
+
+/// The question before a delete.
+pub fn delete(s: &mut State) {
+    folders(s);
+    crate::shell::sessions::ask_delete(s, 11);
+}
+
+/// The search for "sid": the sessions and folders it found, with what matched picked out.
+pub fn search(s: &mut State) {
+    folders(s);
+    s.sessions.search.open = true;
+    s.sessions.search.query = TextEdit::new("pi fix");
+}
+
+/// The archive's toast, with its Undo.
+pub fn undo(s: &mut State) {
+    use crate::composer::notice::{Tone, say_with_action};
+    folders(s);
+    say_with_action(
+        s,
+        &mut rune::Tx::default(),
+        Tone::Success,
+        "Session archived",
+        4.0,
+        "Undo",
+        |_, _| {},
+    );
+}
+
+/// New session: the picker over the server's folders, a favourite and the recent ones on the left.
+pub fn folder_picker(s: &mut State) {
+    use crate::api::{Dir, FolderPage};
+    use crate::shell::folder_picker::{Browse, FolderPicker};
+    folders(s);
+    let dirs = [
+        "Documents",
+        "notes",
+        "ops",
+        "pi-durable-agent",
+        "projects",
+        "worktrees",
+    ]
+    .map(|name| Dir {
+        name: name.to_owned(),
+        path: format!("/home/me/{name}"),
+    })
+    .to_vec();
+    let mut browse = Browse::new(
+        "/home/me/pi-durable-agent",
+        vec![
+            "/home/me/pi-durable-agent".to_owned(),
+            "/home/me/notes".to_owned(),
+            "/home/me/ops".to_owned(),
+        ],
+    );
+    browse.favourites = vec!["/home/me/projects".to_owned()];
+    browse.favourites_loaded = true;
+    browse.page = Some(FolderPage {
+        path: "/home/me".to_owned(),
+        parent: Some("/home".to_owned()),
+        home: "/home/me".to_owned(),
+        dirs,
+    });
+    browse.listed = Some("/home/me".to_owned());
+    browse.selected = Some("/home/me/pi-durable-agent".to_owned());
+    browse.refocus = false;
+    s.folder_picker = FolderPicker::Open(Box::new(browse));
+}
+
 /// The settings sheet, which a later step fills.
 pub fn settings(s: &mut State) {
     sample(s);

@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use crate::folders::FolderLayout;
 use crate::prefs::Prefs;
 use crate::protocol::{
     ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo, UploadedFile,
@@ -359,6 +360,119 @@ pub fn sessions(server: &str) -> Result<Vec<SessionSummary>, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Archives a session, or brings it back (`POST /api/sessions/archive`).
+pub fn set_archived(server: &str, session: u64, archived: bool) -> Result<(), String> {
+    post(
+        server,
+        "/api/sessions/archive",
+        &serde_json::json!({ "session": session, "archived": archived }),
+    )
+}
+
+/// Names a session by hand; an empty `title` returns it to its automatic name (`POST /api/sessions/title`).
+pub fn set_title(server: &str, session: u64, title: &str) -> Result<(), String> {
+    post(
+        server,
+        "/api/sessions/title",
+        &serde_json::json!({ "session": session, "title": title }),
+    )
+}
+
+/// Takes a session out of the list for good (`POST /api/sessions/delete`).
+pub fn delete_session(server: &str, session: u64) -> Result<(), String> {
+    post(
+        server,
+        "/api/sessions/delete",
+        &serde_json::json!({ "session": session }),
+    )
+}
+
+/// Tells the server the person has seen what the session finished (`POST /api/sessions/seen`).
+pub fn mark_seen(server: &str, session: u64) -> Result<(), String> {
+    post(
+        server,
+        "/api/sessions/seen",
+        &serde_json::json!({ "session": session }),
+    )
+}
+
+/// The sidebar's folder order, sections, folds, names and colours (`GET /api/folder-layout`).
+pub fn folder_layout(server: &str) -> Result<FolderLayout, String> {
+    let mut response = AGENT
+        .get(format!("{server}/api/folder-layout"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    json_of(&mut response)
+}
+
+pub fn save_folder_layout(server: &str, layout: &FolderLayout) -> Result<(), String> {
+    put(server, "/api/folder-layout", &serde_json::json!(layout))
+}
+
+/// The folders the picker stars (`GET /api/favourites`).
+pub fn favourites(server: &str) -> Result<Vec<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        folders: Vec<String>,
+    }
+    let mut response = AGENT
+        .get(format!("{server}/api/favourites"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    Ok(json_of::<Answer>(&mut response)?.folders)
+}
+
+pub fn save_favourites(server: &str, folders: &[String]) -> Result<(), String> {
+    put(
+        server,
+        "/api/favourites",
+        &serde_json::json!({ "folders": folders }),
+    )
+}
+
+/// One folder of the server's disk and the folders in it (`GET /api/fs`): what the picker browses.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct FolderPage {
+    pub path: String,
+    pub parent: Option<String>,
+    pub home: String,
+    pub dirs: Vec<Dir>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Dir {
+    pub name: String,
+    pub path: String,
+}
+
+/// `path` of `None` is the server's home folder; `hidden` lists the folders that start with a dot.
+pub fn list_folders(server: &str, path: Option<&str>, hidden: bool) -> Result<FolderPage, String> {
+    let wanted = path.map_or_else(String::new, |path| format!("path={}&", query_value(path)));
+    let mut response = AGENT
+        .get(format!(
+            "{server}/api/fs?{wanted}hidden={}",
+            if hidden { 1 } else { 0 }
+        ))
+        .call()
+        .map_err(|error| error.to_string())?;
+    json_of(&mut response)
+}
+
+/// Where the server runs (`GET /api/health`): its working folder and its home, where a first session starts.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Health {
+    pub cwd: String,
+    pub home: String,
+}
+
+pub fn health(server: &str) -> Result<Health, String> {
+    let mut response = AGENT
+        .get(format!("{server}/api/health"))
+        .call()
+        .map_err(|error| error.to_string())?;
+    json_of(&mut response)
+}
+
 /// The models the picker offers and the default (`GET /api/models`).
 pub fn models(server: &str) -> Result<Models, String> {
     let mut response = AGENT
@@ -428,6 +542,15 @@ pub fn set_agent(
         "/api/agent",
         &agent_body(session, provider, id, level),
     )
+}
+
+fn put(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String> {
+    AGENT
+        .put(format!("{server}{path}"))
+        .header("content-type", "application/json")
+        .send(body.to_string())
+        .map(drop)
+        .map_err(|error| error.to_string())
 }
 
 fn post(server: &str, path: &str, body: &serde_json::Value) -> Result<(), String> {

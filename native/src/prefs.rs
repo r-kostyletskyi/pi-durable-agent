@@ -97,6 +97,21 @@ impl Prefs {
         self.read.get("sidebar_collapsed").unwrap_or(false)
     }
 
+    /// How many sessions each folder was opened to, web's `sidebarFolderShown`; a value that is not a map of
+    /// numbers is no reason to lose the sidebar.
+    pub fn folder_shown(&self) -> std::collections::HashMap<String, usize> {
+        self.read
+            .get::<String>("folder_shown")
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn set_folder_shown(&self, shown: &std::collections::HashMap<String, usize>) {
+        if let Ok(json) = serde_json::to_string(shown) {
+            self.writer.set("folder_shown", json);
+        }
+    }
+
     pub fn set_sidebar_collapsed(&self, collapsed: bool) {
         self.writer.set("sidebar_collapsed", collapsed);
     }

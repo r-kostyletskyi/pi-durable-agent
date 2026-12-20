@@ -47,13 +47,6 @@ fn cwd_of(s: &State, session: u64) -> Option<String> {
         .and_then(|row| row.cwd.clone())
 }
 
-/// Where a new session starts when nothing asked for a folder: the open session's, and on the home page
-/// that of the one worked in last, which is the newest row.
-pub fn folder_to_start(s: &State) -> Option<String> {
-    let session = s.current.or_else(|| s.rows.first().map(|row| row.id))?;
-    cwd_of(s, session)
-}
-
 /// Starts a session in `cwd` (`POST /api/sessions`); `answers` opens it once the server has made it.
 pub fn new_session(s: &mut State, cwd: Option<String>) {
     s.created.request(s.servers.clone(), move |servers| {

@@ -4,8 +4,9 @@
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 
 use super::conversation::sessions_button;
+use super::folder_picker;
 use crate::State;
-use crate::composer::commands;
+use crate::folders::sidebar_sessions;
 use crate::format;
 use crate::protocol::SessionSummary;
 use crate::stream::open;
@@ -24,10 +25,16 @@ struct Group<'a> {
     rows: Vec<&'a SessionSummary>,
 }
 
-/// Web's groups, from the rows as the sidebar lists them (newest first, archived left out). A session that
-/// works and has an unseen answer is in both of the first two.
-fn groups(rows: &[SessionSummary]) -> Vec<Group<'_>> {
-    let of = |keep: &dyn Fn(&SessionSummary) -> bool| rows.iter().filter(|row| keep(row)).collect();
+/// Web's groups, from the rows as the sidebar lists them (the ones it has a row for, newest first, archived left
+/// out). A session that works and has an unseen answer is in both of the first two.
+fn groups(all: &[SessionSummary]) -> Vec<Group<'_>> {
+    let rows: Vec<&SessionSummary> = sidebar_sessions(all)
+        .into_iter()
+        .filter(|row| !row.archived)
+        .collect();
+    let of = |keep: &dyn Fn(&SessionSummary) -> bool| {
+        rows.iter().copied().filter(|row| keep(row)).collect()
+    };
     vec![
         Group {
             name: "Working",
@@ -41,6 +48,7 @@ fn groups(rows: &[SessionSummary]) -> Vec<Group<'_>> {
             name: "Recent",
             rows: rows
                 .iter()
+                .copied()
                 .filter(|row| !row.busy && !row.unseen)
                 .take(RECENT)
                 .collect(),
@@ -65,7 +73,7 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
         .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
-        .on_press(|s: &mut State| commands::new_session(s, commands::folder_to_start(s)))
+        .on_press(|s: &mut State| folder_picker::open(s))
         .child(icon(&PLUS, 14.0).color(t.muted))
         .child(text("New session").font(type_::META).color(t.muted));
     let header = row()

@@ -7,6 +7,8 @@ pub mod icon_button;
 pub mod icons;
 pub mod lightbox;
 pub mod markdown;
+pub mod match_text;
 pub mod quote;
 pub mod state_mark;
 pub mod status_field;
+pub mod text_button;

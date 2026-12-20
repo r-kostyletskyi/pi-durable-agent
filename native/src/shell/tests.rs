@@ -1,14 +1,11 @@
-use std::time::{Duration, Instant};
-
 use rune::{Env, Key, KeyEvent, Mods, Runtime, TouchPhase, Tx};
 
 use super::*;
-use crate::api::Servers;
 use crate::composer::notice::Tone;
 use crate::prefs::Prefs;
 use crate::protocol::{self, ExtensionNotice, NoticeLevel};
+use crate::scenes;
 use crate::stream::{Frame, answers};
-use crate::{scenes, stub};
 
 fn runtime(state: State, size: (f32, f32)) -> Runtime<State> {
     let mut rt = Runtime::new(
@@ -49,15 +46,6 @@ fn file(name: &str) -> std::path::PathBuf {
     dir.join("prefs.json")
 }
 
-fn until(s: &mut State, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !done(s) && Instant::now() < deadline {
-        answers(s, &mut Tx::default());
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(done(s), "the answer did not arrive");
-}
-
 #[test]
 fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
     let mut rt = sample(PHONE);
@@ -66,7 +54,7 @@ fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
     rt.frame(FRAME);
     assert!(rt.state.shell.drawer);
 
-    rt.click("2");
+    rt.click("row/2/open");
     rt.frame(FRAME);
     assert_eq!(rt.state.current, Some(2));
     assert!(!rt.state.shell.drawer);
@@ -78,7 +66,7 @@ fn a_wide_window_keeps_the_list_beside_the_conversation() {
 
     assert!(rt.find("open-drawer").is_none());
     assert!(rt.find("close-drawer").is_none());
-    rt.click("3");
+    rt.click("row/3/open");
     rt.frame(FRAME);
     assert_eq!(rt.state.current, Some(3));
 }
@@ -215,7 +203,7 @@ fn collapsing_folds_the_sidebar_to_its_rail_and_the_choice_is_kept() {
     assert!(Shell::new(&Prefs::at(&prefs)).collapsed);
 
     // A mark of the rail still opens its session.
-    rt.click("3");
+    rt.click("rail/3");
     rt.frame(FRAME);
     assert_eq!(rt.state.current, Some(3));
 
@@ -247,33 +235,6 @@ fn the_home_page_lists_every_session_and_the_home_button_gets_there_from_a_conve
     rt.click("home/Working/1");
     rt.frame(FRAME);
     assert_eq!(rt.state.draft.text, "not sent yet");
-}
-
-#[test]
-fn a_new_session_starts_in_the_open_ones_folder_or_the_last_worked_in_from_home_and_opens() {
-    let (url, requests) = stub::routed(&[
-        ("/api/health", 200, "{}"),
-        ("POST /api/sessions", 201, r#"{"session":9}"#),
-    ]);
-    let mut rt = sample(DESKTOP);
-    rt.state.servers = Servers::new(&url, None);
-    rt.click("new-session");
-    rt.frame(FRAME);
-    let request = stub::next(&requests);
-    assert_eq!(request.line, "POST /api/sessions HTTP/1.1");
-    assert_eq!(request.json(), serde_json::json!({"cwd": "/home/me/pi"}));
-    until(&mut rt.state, |s| s.current == Some(9));
-
-    // From the home page, with nothing open: the newest row's folder.
-    rt.click("home");
-    rt.frame(FRAME);
-    rt.state.created.cancel();
-    rt.click("home-new");
-    rt.frame(FRAME);
-    assert_eq!(
-        stub::next(&requests).json(),
-        serde_json::json!({"cwd": "/home/me/pi"})
-    );
 }
 
 fn notice(session: Option<u64>) -> ExtensionNotice {
@@ -431,7 +392,7 @@ fn on_a_phone_the_session_list_is_the_whole_window_and_an_issue_stays_with_its_s
         "centred on a 390-point window: it fills it"
     );
 
-    rt.click("2");
+    rt.click("row/2/open");
     rt.frame(FRAME);
     assert_eq!(rt.state.composer_error, None);
 }

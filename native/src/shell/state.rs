@@ -16,8 +16,8 @@ pub struct Shell {
     pub wanted: f32,
     /// Whether the sidebar is folded to its rail, from a window wide enough to show it.
     pub collapsed: bool,
-    /// The sidebar's search is asked for; the search itself is a later step.
-    pub searching: bool,
+    /// The window has the keyboard focus: what "looking" means for marking a session seen.
+    pub focused: bool,
     /// The settings sheet is open; what it holds is a later step.
     pub settings: bool,
     /// The menu under the status bar's state, listing the sessions at work.
@@ -31,7 +31,7 @@ impl Shell {
             sidebar: sidebar_width::pane(prefs.sidebar_width()),
             wanted: sidebar_width::pane(prefs.sidebar_width()).width(),
             collapsed: prefs.sidebar_collapsed(),
-            searching: false,
+            focused: true,
             settings: false,
             working: MenuState::default(),
         }

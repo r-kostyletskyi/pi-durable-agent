@@ -311,6 +311,21 @@ impl Theme {
         })
     }
 
+    /// The `tag-*` role of a folder's hue.
+    pub fn tag(&self, color: crate::folders::FolderColor) -> Color {
+        use crate::folders::FolderColor::*;
+        match color {
+            Red => self.tag_red,
+            Peach => self.tag_peach,
+            Yellow => self.tag_yellow,
+            Green => self.tag_green,
+            Teal => self.tag_teal,
+            Blue => self.tag_blue,
+            Mauve => self.tag_mauve,
+            Pink => self.tag_pink,
+        }
+    }
+
     /// Web's `thinkingText`: one colour per thinking level, so the chip and the picker agree; a level the
     /// theme has no colour for is faint.
     pub fn thinking(&self, level: &str) -> Color {

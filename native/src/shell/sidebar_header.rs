@@ -1,15 +1,17 @@
 //! The head of the session list (web's `sidebar-header.tsx`): Home, the title, Search, New session, and
 //! Collapse in the column or Close in the drawer. Folded to the rail it is the one button that opens it again.
 
-use rune::{Current, El, el, row, text};
+use rune::{Current, El, Tx, el, row, text};
 
-use super::state;
+use super::sessions::search;
+use super::{folder_picker, state};
 use crate::State;
-use crate::composer::commands;
 use crate::stream::leave;
 use crate::theme::{HEADER, text as type_, text::medium};
 use crate::ui::icon_button::{self, ICON_SM};
-use crate::ui::icons::{HOUSE, PANEL_LEFT_CLOSE, PANEL_LEFT_OPEN, PLUS, SEARCH, X};
+use crate::ui::icons::{
+    ARCHIVE, ARROW_LEFT, HOUSE, PANEL_LEFT_CLOSE, PANEL_LEFT_OPEN, PLUS, SEARCH, X,
+};
 
 /// Under web's `18rem` the header's icons leave no room for the word, and a clipped one reads worse than none.
 const HEADING_FROM: f32 = 288.0;
@@ -61,24 +63,41 @@ pub fn view(s: &State, lights: f32, width: f32, place: Place) -> El {
             .color(t.ink)
             .max_lines(1)
     });
+    let archived = s.sessions.archived;
+    let archive_label = if archived {
+        "Back to sessions"
+    } else {
+        "Show archived sessions"
+    };
     let controls = row()
         .gap(4.0)
         .center_y()
         .child(
             icon_button::view(
                 t,
-                "search",
+                "archived",
+                archive_label,
+                if archived { &ARROW_LEFT } else { &ARCHIVE },
+                ICON_SM,
+                Some(archived),
+            )
+            .on_press(|s: &mut State| s.sessions.archived = !s.sessions.archived),
+        )
+        .child(
+            icon_button::view(
+                t,
+                search::BUTTON,
                 "Search",
                 &SEARCH,
                 ICON_SM,
-                Some(s.shell.searching),
+                Some(s.sessions.search.open),
             )
-            .on_press(|s: &mut State| s.shell.searching = !s.shell.searching),
+            .on_press(|s: &mut State, tx: &mut Tx| search::start(s, tx)),
         )
         .child(el().w(1.0).h(16.0).mx(4.0).fill(t.edge_soft).a11y_hidden())
         .child(
             icon_button::view(t, "new-session", "New session", &PLUS, ICON_SM, None)
-                .on_press(|s: &mut State| commands::new_session(s, commands::folder_to_start(s))),
+                .on_press(|s: &mut State| folder_picker::open(s)),
         )
         .child(match place {
             Place::Column => icon_button::view(
@@ -100,6 +119,7 @@ pub fn view(s: &State, lights: f32, width: f32, place: Place) -> El {
         .children(heading)
         .child(el().grow(1.0))
         .child(controls)
+        .children(search::overlay(s))
 }
 
 /// The rail's head: the button that opens the list again, over a rule. The window's own buttons take the

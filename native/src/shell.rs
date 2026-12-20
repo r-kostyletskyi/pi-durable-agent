@@ -5,7 +5,9 @@
 pub mod alert;
 mod conversation;
 mod edge_swipe;
+pub mod folder_picker;
 mod home;
+pub mod sessions;
 mod sessions_status;
 mod settings;
 mod sidebar;
@@ -26,9 +28,11 @@ use crate::transcript::selection_quote;
 use crate::ui::lightbox;
 use sidebar_header::Place;
 
+pub use sessions::{Sessions, check_seen, read_layout};
 pub use state::Shell;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let touch = cx.touch_controls();
     let t = &s.theme;
     let window = cx.window_size().0;
     let wide = window >= LG;
@@ -56,7 +60,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pb(bottom)
             .pl(left)
             .child(
-                sidebar::view(s, lights, window, Place::Drawer)
+                sidebar::view(s, lights, window, Place::Drawer, touch)
                     .transition(Transition::slide())
                     .modal(true, |s: &mut State| s.shell.drawer = false),
             )
@@ -72,6 +76,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Files dropped anywhere in the window join the open conversation, as web's window-wide drop does.
         .on_drop_files(|s: &mut State, files, _| composer::dropped(s, files.to_vec()))
         .on_drop_hover(|s: &mut State, over, _| s.dropping = over)
+        // What "looking" means for marking a session seen; coming back to the front reads the layout again, so a
+        // change made on the phone shows on the computer.
+        .on_window_focus(|s: &mut State, focused, _| {
+            s.shell.focused = focused;
+            if focused {
+                sessions::read_layout(s);
+            }
+        })
         .child(col().w_full().grow(1.0).min_h(0.0).child(frame))
         .child(status_bar::view(s, window, cx.touch_controls()));
     if !wide {
@@ -87,6 +99,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(selection_quote::bar(s, cx))
         .children(composer::model_dialog(s, cx))
         .children(composer::drop_overlay(s))
+        .children(sessions::dialogs(s))
+        .children(folder_picker::layer(s, cx))
         .children(settings::view(s, cx))
         .children(composer::notice::view(s, window, top, bottom))
         .children(lightbox::layer(s, cx))
@@ -124,7 +138,13 @@ fn split(s: &State, cx: &mut Cx<State>, window: f32, lights: f32) -> El {
         .sidebar(
             &s.shell.sidebar,
             |s: &mut State| &mut s.shell.sidebar,
-            sidebar::view(s, lights, s.shell.sidebar.width(), Place::Column),
+            sidebar::view(
+                s,
+                lights,
+                s.shell.sidebar.width(),
+                Place::Column,
+                cx.touch_controls(),
+            ),
         )
         .build(s.theme.kit());
     // A window that gets smaller brings the sidebar down with it, and a bigger one gives its width back.

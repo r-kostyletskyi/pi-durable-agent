@@ -8,6 +8,9 @@ use serde::Deserialize;
 pub struct SessionSummary {
     pub id: u64,
     pub archived: bool,
+    /// The name set by hand; `None` while the first question still names the session.
+    #[serde(default)]
+    pub name: Option<String>,
     pub title: Option<String>,
     pub busy: bool,
     pub active_at: Option<f64>,
@@ -20,6 +23,15 @@ pub struct SessionSummary {
     pub model: Option<String>,
     #[serde(default)]
     pub thinking_level: Option<String>,
+    /// What an extension that holds the session says instead of the working pulse: drawn as a mark.
+    #[serde(default)]
+    pub mark: Option<String>,
+    /// The folder this row's folder is shown under in the sidebar, as a worktree under its repository.
+    #[serde(default)]
+    pub under: Option<String>,
+    /// The session this one was started from, when something other than a person started it.
+    #[serde(default)]
+    pub parent: Option<u64>,
 }
 
 /// How an extension's notice is told (`ExtensionNotice.level`): web's toast kinds.
@@ -64,7 +76,7 @@ pub enum SessionsEvent {
 }
 
 /// The list after one frame, as `web/src/lib/session-list.ts` applies it: `sessions` replaces it,
-/// `rows` upserts what it carries and drops what is gone. The result is in `shown`'s order.
+/// `rows` upserts what it carries and drops what is gone. The result is in `shown`'s order, archived rows kept.
 pub fn with_sessions_event(
     mut rows: Vec<SessionSummary>,
     event: SessionsEvent,
@@ -405,10 +417,9 @@ pub enum ServerEvent {
     Other,
 }
 
-/// The rows the list shows, as `web/src/lib/session-order.ts` orders them: archived ones left out,
-/// the newest run first, a session never worked in last.
+/// The rows in the order `web/src/lib/session-order.ts` gives every list: the newest run first, a session never
+/// worked in last. Archived rows stay: the archive is a view of them, and each list leaves them out itself.
 pub fn shown(mut rows: Vec<SessionSummary>) -> Vec<SessionSummary> {
-    rows.retain(|row| !row.archived);
     rows.sort_by(|left, right| {
         right
             .active_at
@@ -427,22 +438,27 @@ mod tests {
     }
 
     #[test]
-    fn the_list_reads_the_servers_rows_and_shows_the_newest_unarchived_first() {
+    fn the_list_reads_the_servers_rows_newest_first_and_keeps_the_archived_ones() {
         let rows = with_sessions_event(
             Vec::new(),
             frame(
                 r#"{"type":"sessions","sessions":[
             {"id":1,"name":null,"title":"old","cwd":"/a","model":null,"thinkingLevel":"off","busy":false,"archived":false,"activeAt":100,"unseen":false},
             {"id":2,"name":null,"title":null,"cwd":null,"model":null,"thinkingLevel":null,"busy":false,"archived":false,"activeAt":null,"unseen":false},
-            {"id":3,"name":"n","title":"new","cwd":"/a","model":null,"thinkingLevel":null,"busy":true,"archived":false,"activeAt":300,"unseen":true,"mark":"x","endedAt":250},
+            {"id":3,"name":"n","title":"new","cwd":"/a","model":null,"thinkingLevel":null,"busy":true,"archived":false,"activeAt":300,"unseen":true,"mark":"x","under":"/b","parent":2,"endedAt":250},
             {"id":4,"name":null,"title":"gone","cwd":"/a","model":null,"thinkingLevel":null,"busy":false,"archived":true,"activeAt":400,"unseen":false}
         ]}"#,
             ),
         );
 
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [3, 1, 2]);
-        assert!(rows[0].busy && rows[0].unseen);
-        assert_eq!(rows[2].title, None);
+        assert_eq!(
+            rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+            [4, 3, 1, 2]
+        );
+        assert!(rows[1].busy && rows[1].unseen);
+        assert_eq!(rows[1].mark.as_deref(), Some("x"));
+        assert_eq!(rows[1].name.as_deref(), Some("n"));
+        assert_eq!(rows[3].title, None);
     }
 
     #[test]
@@ -472,7 +488,8 @@ mod tests {
             frame(r#"{"type":"extension-notice","notice":{"level":"success","message":"m"}}"#),
         );
 
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [1, 5]);
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [1, 5, 3]);
+        assert!(rows[2].archived);
         assert_eq!(rows[0].title.as_deref(), Some("a, renamed"));
         assert!(rows[0].busy);
     }

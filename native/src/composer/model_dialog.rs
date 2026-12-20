@@ -16,6 +16,7 @@ use crate::format::tokens;
 use crate::protocol::ModelChoice;
 use crate::theme::{SM, Theme, text as type_, text::medium};
 use crate::ui::icons::{CHECK, MINUS, PLUS, X};
+use crate::ui::text_button::view as text_button;
 
 /// `sm:max-w-xl`, and `min(36rem, 80dvh)` as its height.
 const WIDTH: f32 = 576.0;
@@ -114,20 +115,6 @@ pub fn view(s: &State, cx: &Cx<State>, layer: &mut Vec<El>) {
         .footer(footer)
         .on_close(|s: &mut State| model_menu::close(s))
         .build(t.kit(), layer);
-}
-
-/// A text button of the dialog's footer: web's `Button`, whose weight here is medium.
-fn text_button(t: &Theme, key: &'static str, label: &'static str, ink: rune::Color) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .px(12.0)
-        .py(6.0)
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .child(text(label).font(medium(type_::INTERFACE)).color(ink))
 }
 
 /// The title and the tabs, over a soft rule; the close button sits at the corner.

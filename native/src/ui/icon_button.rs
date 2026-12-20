@@ -5,6 +5,8 @@ use rune::{El, Icon, el, icon};
 
 use crate::theme::Theme;
 
+/// Web's `size-7`.
+pub const ICON: f32 = 28.0;
 /// Web's `size-6`.
 pub const ICON_SM: f32 = 24.0;
 /// The icon inside, web's `size-4`.

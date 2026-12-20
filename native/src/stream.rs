@@ -7,11 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rune::Tx;
 use rune::machine::Attempt;
 
+use crate::api::Servers;
 use crate::composer::completion::Completion;
 use crate::composer::send_modes::{self, SendMode};
 use crate::conversation::Conversation;
 use crate::protocol::{ClientHistory, ServerEvent, SessionsEvent};
-use crate::shell::alert;
+use crate::shell::{self, alert};
 use crate::state::Status;
 use crate::{State, api, composer, protocol, ui};
 
@@ -31,6 +32,29 @@ pub enum Frame {
         edit: bool,
         answer: Result<String, String>,
     },
+    /// What a `background` call answered, to be told to the state: whether it changed what is on screen.
+    Then(Then),
+}
+
+pub type Then = Box<dyn FnOnce(&mut State, &mut Tx) -> bool + Send>;
+
+/// Runs `work` against the server on a thread of its own, then `then` with its answer on the UI thread, whichever
+/// session is open: `then` checks that what it answers for is still what is on screen.
+pub fn background<T: Send + 'static>(
+    s: &State,
+    work: impl FnOnce(&Servers) -> T + Send + 'static,
+    then: impl FnOnce(&mut State, &mut Tx, T) -> bool + Send + 'static,
+) {
+    let (servers, outbox, waker) = (s.servers.clone(), s.outbox.clone(), s.waker.clone());
+    std::thread::spawn(move || {
+        let answer = work(&servers);
+        let frame = Frame::Then(Box::new(move |s, tx| then(s, tx, answer)));
+        if outbox.send(frame).is_ok()
+            && let Some(wake) = waker
+        {
+            wake();
+        }
+    });
 }
 
 /// Opens a session: its transcript replaces the one on screen, from a stream of its own.
@@ -43,6 +67,7 @@ pub fn open(s: &mut State, id: u64) {
     reset_composer(s);
     s.current = Some(id);
     s.prefs.set_last_session(id);
+    s.last_session = Some(id);
     reset_transcript(s);
     let Some(waker) = s.waker.clone() else { return };
     composer::completion::fetch(s, id);
@@ -168,13 +193,20 @@ pub fn answers(s: &mut State, tx: &mut Tx) -> bool {
                 edit,
                 answer,
             } => composer::queued_actions::withdrawn(s, tx, session, &item, edit, &answer),
+            Frame::Then(then) => then(s, tx),
             Frame::List(Ok(SessionsEvent::ExtensionNotice { notice })) => {
                 // The first frame after a drop may be a notice: the bar's word still changes.
                 let reconnected = !std::mem::replace(&mut s.connected, true);
+                if reconnected {
+                    shell::read_layout(s);
+                }
                 alert::of_list(s, tx, &notice) | reconnected
             }
             Frame::List(Ok(event)) => {
-                s.connected = true;
+                // A stream that came back may have missed a layout change, and a first read may have failed.
+                if !std::mem::replace(&mut s.connected, true) {
+                    shell::read_layout(s);
+                }
                 s.rows = protocol::with_sessions_event(std::mem::take(&mut s.rows), event);
                 s.status = Status::Ready;
                 if let Some(id) = s.restore.take()

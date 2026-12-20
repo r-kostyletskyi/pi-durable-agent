@@ -208,3 +208,57 @@ pub static CIRCLE_CHECK: Icon = Icon {
     view: 24.0,
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></g>"#,
 };
+
+pub static CHEVRON_UP: Icon = Icon {
+    name: "lucide-chevron-up",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m18 15-6-6-6 6"/></g>"#,
+};
+
+pub static ELLIPSIS: Icon = Icon {
+    name: "lucide-ellipsis",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></g>"#,
+};
+
+pub static ARROW_DOWN: Icon = Icon {
+    name: "lucide-arrow-down",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></g>"#,
+};
+
+pub static ARCHIVE: Icon = Icon {
+    name: "lucide-archive",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></g>"#,
+};
+
+pub static ARCHIVE_RESTORE: Icon = Icon {
+    name: "lucide-archive-restore",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 13v8"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="m9 16 3-3 3 3"/><rect x="2" y="3" width="20" height="5" rx="1"/></g>"#,
+};
+
+pub static ARROW_LEFT: Icon = Icon {
+    name: "lucide-arrow-left",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></g>"#,
+};
+
+pub static TRASH: Icon = Icon {
+    name: "lucide-trash",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></g>"#,
+};
+
+pub static LAPTOP: Icon = Icon {
+    name: "lucide-laptop",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></g>"#,
+};
+
+pub static STAR: Icon = Icon {
+    name: "lucide-star",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></g>"#,
+};

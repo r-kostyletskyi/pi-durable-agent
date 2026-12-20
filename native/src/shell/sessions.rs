@@ -1,0 +1,345 @@
+//! The session list (web's `shell/sessions/`): folders and sections, five sessions at a time, a row's menu, the
+//! search, and the actions that change a session. `listing` works out what is drawn from the rows and the saved layout;
+//! the other files draw it and answer what is pressed.
+
+mod actions;
+mod dialogs;
+mod folder;
+mod layout;
+mod listing;
+mod menus;
+mod row;
+pub mod search;
+mod section;
+mod seen;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+
+use rune::{El, ScrollSpec, TextEdit, col, el, memo, text};
+use rune_kit::MenuState;
+
+pub use actions::{ask_delete, start_rename};
+pub use layout::{Layout, read as read_layout};
+pub use seen::{Seen, check as check_seen};
+
+use crate::folders::{FolderLayout, holding_row};
+use crate::saver::Saver;
+use crate::theme::text as type_;
+use crate::{State, api};
+use listing::{Filter, listing};
+
+/// What a menu was opened on: the one `Menu` state is shared, and this says whose it is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    Session(u64),
+    Folder(String),
+    Section(String),
+}
+
+/// The rename form of a session.
+pub struct Rename {
+    pub id: u64,
+    pub draft: TextEdit,
+}
+
+/// A deletion waiting for its answer.
+pub struct Deleting {
+    pub id: u64,
+    pub title: String,
+}
+
+pub struct Search {
+    pub open: bool,
+    pub query: TextEdit,
+}
+
+pub struct Sessions {
+    pub layout: Layout,
+    /// The writes of the layout and of the picker's favourites, each in order and each waited for at a quit.
+    pub layout_saver: Saver<FolderLayout>,
+    pub favourites_saver: Saver<Vec<String>>,
+    /// How many edits of the layout were made: a read that started before the last of them is stale.
+    pub edits: u64,
+    /// Whether the archive is shown in place of the sessions.
+    pub archived: bool,
+    pub search: Search,
+    /// How many sessions each folder was opened to; one missing from it shows a page.
+    pub counts: HashMap<String, usize>,
+    /// The one menu that is open, and whose it is.
+    pub menu: MenuState,
+    pub menu_for: Option<Target>,
+    pub renaming: Option<Rename>,
+    pub deleting: Option<Deleting>,
+    /// A folder's or a section's name being typed, in place of its heading.
+    pub naming: Option<Target>,
+    pub name_draft: TextEdit,
+    /// A name field to open once its menu is gone, and when (`Tx::clock`): a menu gives the keyboard back to its
+    /// button as it closes, and a field opened in that moment loses it at once.
+    pub naming_next: Option<(Target, f64)>,
+    /// A rename, archive or delete is on its way; the others wait.
+    pub pending: bool,
+    pub seen: Seen,
+}
+
+impl Sessions {
+    /// Waits for what the writers have sent, up to two seconds each: a quit must not lose the last edit.
+    pub fn close(&mut self) {
+        let wait = std::time::Duration::from_secs(2);
+        self.layout_saver.close(wait);
+        self.favourites_saver.close(wait);
+    }
+
+    pub fn new(counts: HashMap<String, usize>) -> Self {
+        Self {
+            layout: Layout::default(),
+            layout_saver: Saver::new(api::save_folder_layout, "Could not save the folder layout."),
+            favourites_saver: Saver::new(
+                |server, folders| api::save_favourites(server, folders),
+                "Could not save the favourites.",
+            ),
+            edits: 0,
+            archived: false,
+            search: Search {
+                open: false,
+                query: TextEdit::default(),
+            },
+            counts,
+            menu: MenuState::default(),
+            menu_for: None,
+            renaming: None,
+            deleting: None,
+            naming: None,
+            name_draft: TextEdit::default(),
+            naming_next: None,
+            pending: false,
+            seen: Seen::default(),
+        }
+    }
+}
+
+/// Wakes `poll` when a name field is due to open.
+const NAMING: rune::WakeKey = rune::WakeKey::new(4);
+
+/// Opens the name field that a menu's Rename or New section asked for, once the menu is gone; whether it opened.
+pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
+    let Some((target, at)) = s.sessions.naming_next.clone() else {
+        return false;
+    };
+    if tx.clock() < at || s.sessions.menu.is_open() {
+        tx.wake_at_key(NAMING, at.max(tx.clock() + 0.05));
+        return false;
+    }
+    s.sessions.naming_next = None;
+    menus::start_naming(s, tx, target, "");
+    true
+}
+
+/// What the list is worked out from, as `listing` needs it.
+fn listing_of(s: &State) -> listing::Listing<'_> {
+    listing(
+        &s.rows,
+        s.sessions.layout.shown(),
+        &Filter {
+            archived: s.sessions.archived,
+            query: &s.sessions.search.query.text,
+            counts: &s.sessions.counts,
+            current: s.current,
+        },
+    )
+}
+
+/// A hash of everything of the rows the list draws, so the list is built again when one of them changed and not for
+/// the frames of a streamed answer, which change none: the rows are edited in several places, and this cannot miss one.
+fn rows_version(rows: &[crate::protocol::SessionSummary]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for row in rows {
+        (
+            row.id,
+            &row.title,
+            &row.name,
+            &row.cwd,
+            &row.mark,
+            &row.under,
+            row.parent,
+            row.busy,
+            row.archived,
+            row.unseen,
+            row.active_at.map(f64::to_bits),
+        )
+            .hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The scrolling list of folders, sections and sessions; `touch` is a finger, which has no hover to show a row's menu.
+///
+/// The rows are a `memo`: its version is every input they read, and nothing else moves them, so a streamed token
+/// (which rebuilds the view) does not build the list again. A heading's name being typed is built plainly: a live
+/// field inside a kept subtree loses the keyboard as it is kept, and its `TextEdit` is no version.
+pub fn list(s: &State, touch: bool) -> El {
+    let rows = if s.sessions.naming.is_some() {
+        body(s, touch)
+    } else {
+        let version = (
+            rows_version(&s.rows),
+            s.sessions.layout.shown(),
+            &s.sessions.search.query.text,
+            s.sessions.archived,
+            s.sessions
+                .counts
+                .iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+            s.current,
+            // The ages read "5m": a minute is as fine as they are.
+            (s.now / 60_000.0) as u64,
+            s.theme.flavour,
+            touch,
+            // Whose menu is open, which keeps its button showing.
+            s.sessions.menu.is_open().then_some(&s.sessions.menu_for),
+        );
+        memo("rows", version, || body(s, touch))
+    };
+    col()
+        .key("sessions")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(rows)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times the rows were built, for the test that says a streamed frame does not build them.
+    pub static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn body(s: &State, touch: bool) -> El {
+    #[cfg(test)]
+    BUILDS.with(|builds| builds.set(builds.get() + 1));
+    let t = &s.theme;
+    let list = listing_of(s);
+    let holding = holding_row(s.current, &s.rows);
+    let mut body = col().key("rows").w_full().padding(6.0);
+    if let Some(words) = list.empty {
+        body = body.child(
+            text(words)
+                .font(type_::META)
+                .color(t.faint)
+                .role("status")
+                .px(8.0)
+                .py(12.0),
+        );
+    }
+    for block in &list.blocks {
+        if let Some(head) = &block.section {
+            body = body.child(section::view(s, head, touch));
+        }
+        for group in &block.groups {
+            body = body.child(folder::view(s, group, touch, holding));
+        }
+    }
+    body
+}
+
+/// The sessions of the collapsed rail, in the order the list draws them: those of folders that are not folded,
+/// a page of five or what the open session needs, no search and no archive.
+pub fn rail_rows(s: &State) -> Vec<u64> {
+    let list = listing(
+        &s.rows,
+        s.sessions.layout.shown(),
+        &Filter {
+            archived: false,
+            query: "",
+            counts: &s.sessions.counts,
+            current: s.current,
+        },
+    );
+    listing::visible(&list)
+}
+
+/// The rename form and the question before a delete, and the one menu that is open, over the whole window.
+pub fn dialogs(s: &State) -> Option<El> {
+    let mut layer = Vec::new();
+    menu_overlay(s, &mut layer);
+    dialogs::view(s, &mut layer);
+    (!layer.is_empty()).then(|| {
+        el().key("sessions-layer")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .children(layer)
+    })
+}
+
+/// The open menu of a row, a folder or a section, at the window's root and anchored to its `⋯` by key, so the list
+/// that holds the `⋯` is neither clipped nor painted over it.
+fn menu_overlay(s: &State, layer: &mut Vec<El>) {
+    let Some(target) = s
+        .sessions
+        .menu_for
+        .clone()
+        .filter(|_| s.sessions.menu.is_open())
+    else {
+        return;
+    };
+    let t = &s.theme;
+    match &target {
+        Target::Session(id) => {
+            if let Some(row) = s.rows.iter().find(|row| row.id == *id) {
+                let pending = s.sessions.pending;
+                menus::overlay(s, &target, layer, |menu| {
+                    menus::session(t, *id, row.archived, pending, menu)
+                });
+            }
+        }
+        Target::Folder(cwd) => {
+            let list = listing_of(s);
+            if let Some(group) = list
+                .blocks
+                .iter()
+                .flat_map(|block| &block.groups)
+                .find(|group| group.cwd == *cwd)
+            {
+                let info = menus::FolderMenu {
+                    cwd: &group.cwd,
+                    color: group.color,
+                    can_move_up: group.can_move_up,
+                    can_move_down: group.can_move_down,
+                    sections: &list.sections,
+                    section: group.section.as_deref(),
+                    full_order: &list.full_order,
+                    up: group.above.as_deref(),
+                    down: group.below.as_deref(),
+                };
+                menus::overlay(s, &target, layer, |menu| menus::folder(t, &info, menu));
+            }
+        }
+        Target::Section(id) => {
+            let list = listing_of(s);
+            if let Some(section) = list
+                .blocks
+                .iter()
+                .filter_map(|block| block.section.as_ref())
+                .find(|section| section.id == *id)
+            {
+                menus::overlay(s, &target, layer, |menu| {
+                    menus::section(
+                        t,
+                        id,
+                        section.can_move_up,
+                        section.can_move_down,
+                        &list.full_order,
+                        menu,
+                    )
+                });
+            }
+        }
+    }
+}

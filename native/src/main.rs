@@ -9,6 +9,7 @@ mod api;
 mod composer;
 mod conversation;
 mod diff;
+mod folders;
 mod format;
 mod fuzzy;
 mod images;
@@ -17,6 +18,7 @@ mod persist;
 mod prefs;
 mod protocol;
 mod quote;
+mod saver;
 mod scenes;
 mod shell;
 mod sse;
@@ -61,6 +63,8 @@ fn next_boundary(epoch: f64, now: f64, unit: f64) -> f64 {
 
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = stream::answers(s, tx);
+    shell::check_seen(s);
+    changed |= shell::sessions::poll(s, tx);
     changed |= composer::notice::expire(s, tx);
     // A picture that arrived is held under the bound, and the viewer can size the one it shows.
     s.images.trim();
@@ -114,6 +118,14 @@ fn main() {
         ("loading", scenes::sample_loading),
         ("drawer", scenes::sample_drawer),
         ("home", scenes::home),
+        ("folders", scenes::folders),
+        ("row-menu", scenes::row_menu),
+        ("folder-menu", scenes::folder_menu),
+        ("rename", scenes::rename),
+        ("delete", scenes::delete),
+        ("search", scenes::search),
+        ("undo", scenes::undo),
+        ("folder-picker", scenes::folder_picker),
         ("status", scenes::status),
         ("working", scenes::working),
         ("collapsed", scenes::collapsed),
@@ -147,12 +159,15 @@ fn main() {
                 ColorScheme::Light
             });
             stream::follow_list(s);
+            shell::read_layout(s);
         })
     })
-    // Quitting must not lose the last write the writers have queued: this waits for them, once.
+    // Quitting must not lose the last write the writers have queued: this waits for them, once. That is the prefs
+    // and the history, and the layout and the favourites that are on their way to the server.
     .on_close(|s: &mut State, _| {
         s.prefs.flush();
         s.history.flush();
+        s.sessions.close();
     })
     .run();
 }

@@ -3,6 +3,8 @@
 //! One toast at a time; a new one replaces it.
 // shortcut: web stacks them; add a list when two at once matter.
 
+use std::rc::Rc;
+
 use rune::{El, Tx, WakeKey, icon};
 use rune_kit::{Toast, ToastRegion};
 
@@ -33,9 +35,20 @@ pub enum Tone {
     Success,
 }
 
+/// What a toast's button does.
+type Run = Rc<dyn Fn(&mut State, &mut Tx)>;
+
+/// A button on the toast: its label, and what it does.
+pub struct Action {
+    label: String,
+    run: Run,
+}
+
 pub struct Notice {
     tone: Tone,
     text: String,
+    /// Web's sonner `action`: "Undo" on an archived session.
+    action: Option<Action>,
     /// The line under the title, which only a session's toast has.
     description: Option<String>,
     /// The session a press on the toast opens: it is that session's own toast.
@@ -50,6 +63,12 @@ impl Notice {
         (self.tone, &self.text)
     }
 
+    /// What the toast's button does.
+    #[cfg(test)]
+    pub fn action_for_test(&self) -> Option<Run> {
+        self.action.as_ref().map(|action| Rc::clone(&action.run))
+    }
+
     #[cfg(test)]
     pub fn opens(&self) -> Option<u64> {
         self.opens
@@ -59,6 +78,25 @@ impl Notice {
 /// Says `text`, in place of what was said before.
 pub fn say(s: &mut State, tx: &mut Tx, tone: Tone, text: impl Into<String>) {
     set(s, tx, tone, text.into(), None, None, STAYS);
+}
+
+/// Says `text` with a button, for `seconds`: the archive's "Undo".
+pub fn say_with_action(
+    s: &mut State,
+    tx: &mut Tx,
+    tone: Tone,
+    text: impl Into<String>,
+    seconds: f64,
+    label: impl Into<String>,
+    run: impl Fn(&mut State, &mut Tx) + 'static,
+) {
+    set(s, tx, tone, text.into(), None, None, seconds);
+    if let Some(notice) = &mut s.notice {
+        notice.action = Some(Action {
+            label: label.into(),
+            run: Rc::new(run),
+        });
+    }
 }
 
 /// Says one session's own toast: `title` is the session's, `description` the line under it, and a press opens it.
@@ -94,6 +132,7 @@ fn set(
     s.notice = Some(Notice {
         tone,
         text,
+        action: None,
         description,
         opens,
         until,
@@ -138,6 +177,18 @@ pub fn view(s: &State, window_width: f32, top: f32, inset: f32) -> Option<El> {
         .on_close(|s: &mut State| s.notice = None);
     if let Some(description) = &notice.description {
         toast = toast.description(description.clone());
+    }
+    if let Some(action) = &notice.action {
+        let run = Rc::clone(&action.run);
+        toast = toast.action(
+            t.kit(),
+            &action.label,
+            false,
+            move |s: &mut State, tx: &mut Tx| {
+                s.notice = None;
+                run(s, tx);
+            },
+        );
     }
     let mut toast = toast.build(t.kit());
     if let Some(session) = notice.opens {

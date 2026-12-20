@@ -15,28 +15,62 @@ const OUTLINE: f32 = 1.5;
 const IDLE: f32 = 0.55;
 const DIM: f32 = 0.28;
 
-/// The words for a screen reader, and the place a tooltip would go: `None` for an idle session.
-pub fn label(session: &SessionSummary) -> Option<&'static str> {
-    if session.busy {
-        Some("Working")
+/// A session working through `working` sessions it started, while it does nothing itself: web's "delegated".
+fn delegated(session: &SessionSummary, working: usize) -> bool {
+    session.mark.is_none() && !session.busy && working > 0
+}
+
+/// The words for a screen reader, and the place a tooltip would go: `None` for an idle session. An extension's
+/// `mark` is its own words.
+pub fn label(session: &SessionSummary, working: usize) -> Option<String> {
+    if let Some(mark) = &session.mark {
+        Some(mark.clone())
+    } else if session.busy {
+        Some("Working".to_owned())
+    } else if delegated(session, working) {
+        Some(format!(
+            "{working} {} working",
+            if working == 1 { "agent" } else { "agents" }
+        ))
     } else if session.unseen {
-        Some("Finished, not viewed")
+        Some("Finished, not viewed".to_owned())
     } else {
         None
     }
 }
 
 pub fn view(t: &Theme, session: &SessionSummary) -> El {
-    let mark = if session.busy {
-        working(t.accent)
+    view_with(t, session, 0)
+}
+
+/// `working`: how many sessions it started are at work, which gives an idle one the working mark in the agent colour.
+pub fn view_with(t: &Theme, session: &SessionSummary, working: usize) -> El {
+    let mark = if session.mark.is_some() {
+        // Held where it stopped, which only an extension can say.
+        el().w(SIDE).h(SIDE).fill(t.warn)
+    } else if session.busy {
+        self::working(t.accent)
+    } else if delegated(session, working) {
+        self::working(t.agent)
     } else if session.unseen {
         el().w(SIDE).h(SIDE).fill(t.ok)
     } else {
         el().w(SIDE).h(SIDE).border(OUTLINE, t.faint).opacity(IDLE)
     };
-    // A readout, not a control: a tab stop before every row's title would be noise.
-    match label(session) {
-        Some(words) => mark.role("status").label(words),
+    // A readout, not a control: a tab stop before every row's title would be noise. Hovering says what an extension
+    // holds it for, or how many agents work; "Working" and "Finished" are the colour's own words, as web's tooltip has it.
+    match label(session, working) {
+        Some(words) => {
+            let tip = session
+                .mark
+                .clone()
+                .or_else(|| delegated(session, working).then(|| words.clone()));
+            let mark = mark.role("status").label(words);
+            match tip {
+                Some(tip) => mark.help(tip),
+                None => mark,
+            }
+        }
         None => mark.a11y_hidden(),
     }
 }
@@ -50,4 +84,43 @@ fn working(ink: Color) -> El {
     };
     let line = |first: bool| row().gap(1.0).child(cell(first)).child(cell(false));
     rune::col().gap(1.0).child(line(true)).child(line(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(json: serde_json::Value) -> SessionSummary {
+        let mut base = serde_json::json!({"id": 1, "title": "t", "busy": false, "archived": false, "activeAt": 1, "unseen": false});
+        base.as_object_mut()
+            .unwrap()
+            .extend(json.as_object().unwrap().clone());
+        serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn the_mark_says_what_an_extension_holds_then_working_then_agents_then_unseen_then_nothing() {
+        let said = |json, working| label(&session(json), working);
+        assert_eq!(
+            said(serde_json::json!({"mark": "Paused", "busy": true}), 0).as_deref(),
+            Some("Paused")
+        );
+        assert_eq!(
+            said(serde_json::json!({"busy": true}), 3).as_deref(),
+            Some("Working")
+        );
+        assert_eq!(
+            said(serde_json::json!({}), 1).as_deref(),
+            Some("1 agent working")
+        );
+        assert_eq!(
+            said(serde_json::json!({"unseen": true}), 2).as_deref(),
+            Some("2 agents working")
+        );
+        assert_eq!(
+            said(serde_json::json!({"unseen": true}), 0).as_deref(),
+            Some("Finished, not viewed")
+        );
+        assert_eq!(said(serde_json::json!({}), 0), None);
+    }
 }

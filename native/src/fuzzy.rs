@@ -95,6 +95,45 @@ pub fn fuzzy_match(title: &str, query: &str) -> Option<FuzzyMatch> {
     Some(FuzzyMatch { score, ranges })
 }
 
+/// A piece of a title: its text, and whether the search matched it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Segment<'a> {
+    pub text: &'a str,
+    pub hit: bool,
+}
+
+/// The title cut at the matched ranges (offsets in characters), ready to be drawn with the hits picked out.
+pub fn segments<'a>(title: &'a str, ranges: &[(usize, usize)]) -> Vec<Segment<'a>> {
+    let bytes: Vec<usize> = title
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain(std::iter::once(title.len()))
+        .collect();
+    let byte = |char_at: usize| bytes.get(char_at).copied().unwrap_or(title.len());
+    let mut parts = Vec::new();
+    let mut at = 0;
+    for &(start, end) in ranges {
+        if start > at {
+            parts.push(Segment {
+                text: &title[byte(at)..byte(start)],
+                hit: false,
+            });
+        }
+        parts.push(Segment {
+            text: &title[byte(start)..byte(end)],
+            hit: true,
+        });
+        at = end;
+    }
+    if byte(at) < title.len() {
+        parts.push(Segment {
+            text: &title[byte(at)..],
+            hit: false,
+        });
+    }
+    parts
+}
+
 /// The score alone, when the order of the list is all that is wanted.
 pub fn fuzzy_score(title: &str, query: &str) -> Option<f64> {
     fuzzy_match(title, query).map(|found| found.score)
@@ -160,6 +199,29 @@ mod tests {
             [(0, 1), (4, 5), (6, 7), (9, 10)]
         );
         assert_eq!(ranges("Fix login", ""), []);
+    }
+
+    #[test]
+    fn a_title_is_cut_at_its_hits_by_characters_not_bytes() {
+        let cut = |title: &str, ranges: &[(usize, usize)]| {
+            segments(title, ranges)
+                .into_iter()
+                .map(|part| (part.text.to_owned(), part.hit))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            cut("Fix login", &[(4, 9)]),
+            [("Fix ".to_owned(), false), ("login".to_owned(), true)]
+        );
+        assert_eq!(cut("Fix", &[]), [("Fix".to_owned(), false)]);
+        assert_eq!(
+            cut("é-fix-é", &[(2, 5)]),
+            [
+                ("é-".to_owned(), false),
+                ("fix".to_owned(), true),
+                ("-é".to_owned(), false)
+            ]
+        );
     }
 
     #[test]
