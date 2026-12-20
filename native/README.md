@@ -224,6 +224,10 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   local wins when both do. It asks again only when a stream fails to open (`api::follow`, inside the
   reconnect backoff, never per frame), so a stream moves to the other server when the one in use goes
   away. The sidebar's last line names the server in use.
+- **Debug builds optimise their dependencies** (`[profile.dev.package."*"] opt-level = 2`): a session switch is
+  text shaping and layout inside Rune, which an unoptimised build runs 10-50x slower (a switch took 120 ms at the
+  median, 720 at the worst, and 9 and 41 now). A clean build goes from about 50 s to about 2 min, once; this crate's
+  own rebuilds are as fast as before.
 - **Prefs are Rune's `prefs` store** (`src/prefs.rs`), not a serde struct of our own: it already puts
   `prefs.json` in `~/Library/Application Support/pi-durable-agent` on macOS, the app sandbox's
   `Library/Application Support` on iOS and `%APPDATA%\pi-durable-agent` on Windows, writes it

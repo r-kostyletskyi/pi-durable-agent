@@ -25,3 +25,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # The OS's own TLS and trust store: mkcert's CA, trusted on the phone, is how the LAN server is reached.
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
+
+# A debug build shapes and lays out text 10-50x slower than release, and that is where a session switch
+# spends its time (120 ms median to 9 ms, worst 720 to 41). Dependencies are optimised, this crate is not,
+# so its incremental builds stay fast. 2, not 1: Rune's Cargo.toml says rustc 1.99.1 on aarch64 miscompiles at 1.
+[profile.dev.package."*"]
+opt-level = 2
