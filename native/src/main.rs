@@ -34,7 +34,7 @@ mod turns;
 mod ui;
 mod width;
 
-use rune::{App, AppSpec, Tx, WakeKey};
+use rune::{App, AppSpec, Chrome, Tx, WakeKey};
 use state::State;
 use ui::lightbox;
 
@@ -156,7 +156,12 @@ fn main() {
         s.waker = Some(waker);
     });
     spec.poll = Some(poll);
-    let app = App::new(spec);
+    // Only the headers' `.window_drag()` move and zoom the window: with AppKit's titlebar band dragging too, a
+    // double click there zoomed twice, out and straight back.
+    let app = App::new(spec).chrome(Chrome {
+        drag_regions: true,
+        ..Chrome::DEFAULT
+    });
     let handle = app.handle();
     app.on_ready(move |_| {
         handle.update(|s, tx| {
