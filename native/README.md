@@ -2,18 +2,22 @@
 
 A second client of the server's HTTP API, beside `web/`, written in Rust on
 [Rune](https://github.com/anomalyco/rune): one GPU-rendered UI from the same code on macOS and on
-an iPhone. It is a prototype: today it opens one window with the project's name and nothing else.
+an iPhone. It is a prototype: today it shows the server's session list, fetched once at start.
 The server is unchanged; this folder only ever talks to it over HTTP and SSE.
 
 ## Running it
 
 ```bash
 cd native
-cargo run                               # a window on this Mac
-cargo run -- --snap target/window.png   # render it headless to a PNG (debug builds)
+cargo run                               # a window on this Mac, reading http://127.0.0.1:8788
+PI_DURABLE_URL=https://… cargo run     # another server
+cargo run -- --snap target/window.png --scene sample   # headless PNG of sample rows
 ./ios-device.sh                         # build, sign, install and launch on the connected iPhone
 ./ios-device.sh --release
 ```
+
+Headless runs use a virtual clock and do not wait for the network, so a `--snap` without a scene
+shows `Loading sessions…`; the `sample` scene fills the list instead.
 
 The first build takes about 40 s; `ios-device.sh` after that about 10 s.
 
@@ -46,8 +50,25 @@ Not checked yet: the iOS Simulator, a `--release` iPhone build, Android.
   takes the newest unexpired profile for that id from
   `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, signs with the certificate the profile
   names (by SHA-1), and uses the profile's entitlements minus the wildcard `keychain-access-groups`.
+- **iPhone builds put `/usr/lib/swift` on `@rpath`** (`.cargo/config.toml`). The iOS SDK's CoreMedia
+  links `@rpath/libswiftCoreMedia.dylib`; without the rpath the app dies at launch with
+  `dyld: Library not loaded: @rpath/libswiftCoreMedia.dylib ... no LC_RPATH's found`. To see why an
+  iPhone launch fails: `xcrun devicectl device process launch --console --device <UDID> dev.vantuh`.
 - **The UI is one `view(&State)`** for every screen size: phone, tablet and desktop differ by width,
   not by code path.
+- **The server address** is `PI_DURABLE_URL` at start, else the one built in, else
+  `http://127.0.0.1:8788`. An iPhone app has no environment, so `ios-device.sh` builds it in:
+  `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of `docs/running.md`,
+  which proxies `/api` to the server. Rebuild when the Mac's address changes.
+- **HTTP is `ureq` on the OS's own TLS** (`native-tls-no-default`, `RootCerts::PlatformVerifier`):
+  Security.framework on macOS and iOS, so mkcert's CA, once trusted on the phone, is trusted here
+  too. Rune's `rune-http` has no TLS of its own, and its native connector covers macOS only.
+- **JSON is `serde`**: `src/protocol.rs` mirrors only the fields of `shared/protocol.ts` the client
+  shows; unknown fields are ignored, so the server can add some freely.
+- **Blocking calls run on `rune::Latest`'s worker pool**, and `poll` takes the answer on the UI
+  thread, as Rune's `examples/fetch` does.
+- **On macOS the content runs under the titlebar**, so the header is the titlebar: it starts after
+  `cx.titlebar_inset()` (the traffic lights) and drags the window.
 
 ## iPhone setup, once per machine
 
@@ -69,14 +90,11 @@ A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
 
 Agreed order, each step proving one thing before the next depends on it:
 
-1. The session list: `GET /api/sessions` once, on a background task. The server address is a
-   setting, since on the iPhone the server is the Mac's address on the local network, not
-   `127.0.0.1`.
-2. The live list: the SSE stream `/api/sessions/events`, with a small SSE parser and reconnects.
+1. The live list: the SSE stream `/api/sessions/events`, with a small SSE parser and reconnects.
    iOS drops the connection in the background, so the client reconnects when it comes back.
-3. A read-only transcript: `GET /api/events` for one session, drawn with `rune-kit`'s streaming
+2. A read-only transcript: `GET /api/events` for one session, drawn with `rune-kit`'s streaming
    Markdown.
-4. The composer: `POST /api/messages` and `POST /api/abort`.
+3. The composer: `POST /api/messages` and `POST /api/abort`.
 
 Left for later, on purpose:
 

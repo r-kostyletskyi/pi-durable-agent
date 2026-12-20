@@ -4,7 +4,7 @@
 #
 # Needs once: an Apple ID in Xcode (Settings → Accounts), and any Xcode iOS project with bundle id
 # $BUNDLE_ID run on the iPhone, so Xcode writes the profile. A free team's profile lasts 7 days: when
-# it expires, press Run in that project again. Overrides: BUNDLE_ID, DEVICE (a UDID).
+# it expires, press Run in that project again. Overrides: BUNDLE_ID, DEVICE (a UDID), PI_DURABLE_URL.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -46,6 +46,10 @@ if [[ -z "${DEVICE:-}" ]]; then
     [[ -n "$DEVICE" ]] || die "no paired iPhone: connect it and trust this Mac"
 fi
 
+# The app is built with the server's address in it: by default `pnpm preview:phone` on this Mac's LAN
+# address, which is HTTPS once mkcert's certificate is set up (docs/running.md).
+export PI_DURABLE_URL="${PI_DURABLE_URL:-https://$(ipconfig getifaddr en0):5192}"
+echo "ios-device: server $PI_DURABLE_URL"
 cargo build --target aarch64-apple-ios $([[ $PROFILE == release ]] && echo --release)
 
 # Rune's own bundler, from the checkout Cargo already fetched for the pinned rev.

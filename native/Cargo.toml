@@ -8,3 +8,7 @@ publish = false
 [dependencies]
 # Rune is pre-release: pin one `dev` revision exactly and bump it on purpose.
 rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# The OS's own TLS and trust store: mkcert's CA, trusted on the phone, is how the LAN server is reached.
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }

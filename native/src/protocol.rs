@@ -1,0 +1,55 @@
+//! The parts of `shared/protocol.ts` this client reads, mirrored by hand: keep the names in step.
+
+use serde::Deserialize;
+
+/// One row of the session list (`SessionSummary`); fields this client does not show are skipped.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub id: u64,
+    pub archived: bool,
+    pub title: Option<String>,
+    pub busy: bool,
+    pub active_at: Option<f64>,
+    pub unseen: bool,
+}
+
+/// What `GET /api/sessions` answers.
+#[derive(Deserialize)]
+pub struct SessionList {
+    pub sessions: Vec<SessionSummary>,
+}
+
+/// The rows the list shows, as `web/src/lib/session-order.ts` orders them: archived ones left out,
+/// the newest run first, a session never worked in last.
+pub fn shown(mut rows: Vec<SessionSummary>) -> Vec<SessionSummary> {
+    rows.retain(|row| !row.archived);
+    rows.sort_by(|left, right| {
+        right
+            .active_at
+            .unwrap_or(0.0)
+            .total_cmp(&left.active_at.unwrap_or(0.0))
+    });
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_reads_the_servers_rows_and_shows_the_newest_unarchived_first() {
+        let body = r#"{"sessions":[
+            {"id":1,"name":null,"title":"old","cwd":"/a","model":null,"thinkingLevel":"off","busy":false,"archived":false,"activeAt":100,"unseen":false},
+            {"id":2,"name":null,"title":null,"cwd":null,"model":null,"thinkingLevel":null,"busy":false,"archived":false,"activeAt":null,"unseen":false},
+            {"id":3,"name":"n","title":"new","cwd":"/a","model":null,"thinkingLevel":null,"busy":true,"archived":false,"activeAt":300,"unseen":true,"mark":"x","endedAt":250},
+            {"id":4,"name":null,"title":"gone","cwd":"/a","model":null,"thinkingLevel":null,"busy":false,"archived":true,"activeAt":400,"unseen":false}
+        ]}"#;
+        let list: SessionList = serde_json::from_str(body).unwrap();
+        let rows = shown(list.sessions);
+
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [3, 1, 2]);
+        assert!(rows[0].busy && rows[0].unseen);
+        assert_eq!(rows[2].title, None);
+    }
+}

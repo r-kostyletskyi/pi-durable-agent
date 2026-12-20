@@ -1,0 +1,4 @@
+# The iPhone SDK's CoreMedia links its Swift overlay through @rpath, and the overlay ships in iOS at
+# /usr/lib/swift: point @rpath there, as Xcode does for its apps.
+[target.aarch64-apple-ios]
+rustflags = ["-C", "link-arg=-Wl,-rpath,/usr/lib/swift"]
