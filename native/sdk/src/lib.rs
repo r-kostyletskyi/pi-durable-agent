@@ -5,6 +5,7 @@
 
 pub mod alert;
 pub mod code;
+pub mod command;
 pub mod format;
 pub mod icon_button;
 pub mod progress;
@@ -205,6 +206,8 @@ pub struct PickerCx<'a> {
     pub cwd: Option<&'a str>,
     /// Why this option cannot go ahead: its own `blocked`, or what its `place` said last time.
     pub refused: Option<&'a str>,
+    /// A window under web's `sm`: room an option keeps for a field it has not shown yet costs a line there.
+    pub narrow: bool,
 }
 
 /// An option in the new-session folder picker, above its footer (web's `newSession`). What it collected lives

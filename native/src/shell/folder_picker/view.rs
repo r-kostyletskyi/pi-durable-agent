@@ -13,7 +13,7 @@ use super::{
 };
 use crate::State;
 use crate::api::Dir;
-use crate::theme::{Theme, text as type_};
+use crate::theme::{SM, Theme, text as type_};
 use crate::ui::dialog::{self, Spec};
 use crate::ui::icon_button;
 use crate::ui::icons::{ARROW_UP, FOLDER, HOUSE, LAPTOP, STAR};
@@ -58,7 +58,7 @@ pub fn layer(s: &State, cx: &Cx<State>) -> Option<El> {
             focus_return: "home-new",
         },
         body,
-        Some(footer(s, browse)),
+        Some(footer(s, browse, cx.window_size().0 < SM)),
         |s: &mut State| close(s),
     ))
 }
@@ -362,7 +362,7 @@ fn scroll(key: &str, content: El) -> El {
 
 /// The extensions' options above the row of buttons (web's footer), each given the folder picked so far and why it
 /// cannot go ahead; Open waits while one says so, or while their `place` runs.
-fn footer(s: &State, browse: &Browse) -> El {
+fn footer(s: &State, browse: &Browse, narrow: bool) -> El {
     let t = &s.theme;
     let here = browse.here();
     let cwd = browse.fresh().then_some(here.as_str());
@@ -376,7 +376,11 @@ fn footer(s: &State, browse: &Browse) -> El {
                 Some((id, message)) if *id == option.id => Some(message.as_str()),
                 _ => blocked.as_deref(),
             };
-            let cx = sdk::PickerCx { cwd, refused };
+            let cx = sdk::PickerCx {
+                cwd,
+                refused,
+                narrow,
+            };
             row()
                 .key(format!("pick/option/{folder}:{}", option.id))
                 .w_full()

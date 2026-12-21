@@ -46,5 +46,5 @@ case-insensitive part of the name, and the current branch carries a check mark.
 ## Native client
 
 `native/` draws the branch badge beside the open session's title and its popover to search, switch and create
-branches, as `web.tsx` does, and adds the same line to the draft when a switch moves to another worktree. A
+branches (the arrows move the mark and Enter picks), as `web.tsx` does, and adds the same line to the draft when a switch moves to another worktree. A
 phone shows the badge too, where web hides it below `sm`.

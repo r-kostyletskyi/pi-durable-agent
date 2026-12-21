@@ -3,26 +3,27 @@
 //! option in the new-session picker that starts the session in a worktree, an existing one or a new one.
 
 use pi_durable_agent_native_sdk::rune::{
-    Color, El, Icon, Latest, ScrollSpec, TextEdit, Tx, col, icon, row, text, text_input,
+    Color, El, Icon, KeyEvent, Latest, ScrollSpec, TextEdit, Tx, col, el, icon, row, text,
+    text_input,
 };
 use pi_durable_agent_native_sdk::rune_kit::{
-    ButtonVariant, Checkbox, Dialog, Menu, MenuItem, MenuState, Placement, Popover,
+    ButtonVariant, Checkbox, Dialog, Menu, MenuCheckPlacement, MenuItem, MenuState, Placement,
+    Popover,
 };
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::text_button::{answer, destructive, plain};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::medium};
 use pi_durable_agent_native_sdk::{
-    Actions, Half, Host, NewSessionOption, PickerCx, Place, StatusItem, alert, icon_button,
+    Actions, Half, Host, NewSessionOption, PickerCx, Place, StatusItem, alert, command, icon_button,
 };
 use serde::Deserialize;
 
 const FOLDER: &str = "git-worktree";
 /// What the main checkout is called wherever the repository's worktrees are offered.
 const MAIN: &str = "Main checkout";
-/// Web's `w-96`, `max-h-72`, and a command row.
+/// Web's `w-96` and `max-h-72`.
 const WIDTH: f32 = 384.0;
 const LIST: f32 = 288.0;
-const ROW: f32 = 32.0;
 /// Web's `w-56`: the worktree's name field, and the picker's menu at most.
 const FIELD: f32 = 224.0;
 /// Web's `sm:max-w-md` for the question before a removal.
@@ -144,6 +145,8 @@ struct Worktrees {
     reads: Latest<(u64, Option<Worktree>)>,
     open: bool,
     query: TextEdit,
+    /// The row of the list the keys and the pointer mark.
+    marked: usize,
     /// The repository's worktrees, with the folder they were read for: none until that folder's list lands.
     choices: Option<(String, Vec<Choice>)>,
     lists: Latest<(String, Result<Vec<Choice>, String>)>,
@@ -167,6 +170,8 @@ struct Picker {
     name: TextEdit,
     /// An existing worktree the session starts in instead of the picked folder.
     chosen: Option<Choice>,
+    /// The name the last Open tried: a refusal is about it, and goes once the name changes.
+    placed: std::cell::RefCell<Option<String>>,
     menu: MenuState,
 }
 
@@ -307,6 +312,7 @@ fn toggle<S: Host>(s: &mut S, _: &mut Tx) {
     held.open = !held.open;
     if held.open {
         held.query = TextEdit::default();
+        held.marked = 0;
         // Read on every open: nothing is made against a list this folder never gave.
         held.lists.request(actions, move |actions| {
             let found = call(&actions, "worktrees", Some(id), &json!({ "cwd": cwd }));
@@ -336,42 +342,14 @@ fn go<S: Host>(s: &mut S, name: String, create: bool) {
     });
 }
 
-fn choice_row<S: Host>(t: &Theme, choice: &Choice) -> El {
-    let (root, named) = (choice.root.clone(), folder_name(choice));
-    row()
-        .key(format!("worktree/{}", choice.root))
-        .w_full()
-        .h(ROW)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .role("option")
-        .label(named.clone())
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .on_press(move |s: &mut S, _: &mut Tx| go(s, root.clone(), false))
-        .child(
-            text(named.clone())
-                .font(type_::META)
-                .color(t.ink)
-                .max_lines(1)
-                .shrink()
-                .min_w(0.0),
-        )
-        .child(row().grow(1.0))
-        .children((!choice.main && choice.name != named).then(|| {
-            text(choice.name.clone())
-                .font(type_::META)
-                .color(t.faint)
-                .max_lines(1)
-                .shrink()
-        }))
-        .children(choice.current.then(|| icon(&CHECK, 12.0).color(t.accent)))
+/// One row of the popover's list: a worktree to move to, or a name to make one with.
+enum Entry {
+    Go(Choice),
+    Create { slug: String, name: String },
 }
 
-fn popover_body<S: Host>(t: &Theme, held: &Worktrees, worktree: &Worktree, cwd: &str) -> El {
+/// The rows the query leaves, a new worktree last when the name is free, and whether the folder's list is in.
+fn entries(held: &Worktrees, worktree: &Worktree, cwd: &str) -> (Vec<Entry>, bool) {
     let choices: &[Choice] = match &held.choices {
         Some((at, choices)) if at == cwd => choices,
         _ => &[],
@@ -380,12 +358,14 @@ fn popover_body<S: Host>(t: &Theme, held: &Worktrees, worktree: &Worktree, cwd: 
     let wanted = held.query.text.trim().to_owned();
     let needle = wanted.to_lowercase();
     // Either name finds a worktree: the folder it is, and the branch it is on.
-    let shown: Vec<&Choice> = choices
+    let mut rows: Vec<Entry> = choices
         .iter()
         .filter(|choice| {
             folder_name(choice).to_lowercase().contains(&needle)
                 || choice.name.to_lowercase().contains(&needle)
         })
+        .cloned()
+        .map(Entry::Go)
         .collect();
     // A folder or a branch that is already there is that worktree to pick, never a second one beside it.
     let slug = slug_of(&wanted);
@@ -395,56 +375,111 @@ fn popover_body<S: Host>(t: &Theme, held: &Worktrees, worktree: &Worktree, cwd: 
             || choice.name == wanted
             || choice.name == slug
     });
-    let creatable = !worktree.gone && listed && !slug.is_empty() && !taken;
-    let search = text_input(&held.query, type_::META)
-        .key("worktree-search")
-        .label("Search worktrees")
-        .placeholder("Search worktrees", t.faint)
-        .color(t.ink)
-        .single_line()
-        .w_full()
-        .px(8.0)
-        .py(8.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
-        .on_edit(|s: &mut S| &mut s.store_mut().get_mut::<Worktrees>().query);
+    if !worktree.gone && listed && !slug.is_empty() && !taken {
+        rows.push(Entry::Create { slug, name: wanted });
+    }
+    (rows, listed)
+}
+
+fn pick<S: Host>(s: &mut S, entry: Entry) {
+    match entry {
+        Entry::Go(choice) => go(s, choice.root, false),
+        Entry::Create { name, .. } => go(s, name, true),
+    }
+}
+
+/// The search box's keys: the arrows move the mark, Enter picks the marked row.
+fn keys<S: Host>(s: &mut S, event: &KeyEvent, _: &mut Tx) -> bool {
+    let Some(cwd) = s.cwd().map(str::to_owned) else {
+        return false;
+    };
+    let held = s.store_mut().get_mut::<Worktrees>();
+    let Some(worktree) = &held.worktree else {
+        return false;
+    };
+    let (rows, _) = entries(held, worktree, &cwd);
+    match command::step(event, held.marked, rows.len()) {
+        command::Step::Mark(at) => {
+            held.marked = at;
+            true
+        }
+        command::Step::Pick(at) => {
+            if let Some(entry) = rows.into_iter().nth(at) {
+                pick(s, entry);
+            }
+            true
+        }
+        command::Step::Pass => false,
+    }
+}
+
+fn entry_row<S: Host>(t: &Theme, at: usize, entry: &Entry, marked: bool) -> El {
+    let (key, label) = match entry {
+        Entry::Go(choice) => (format!("worktree/{}", choice.root), folder_name(choice)),
+        // A worktree's root is an absolute path, so no row can share this key.
+        Entry::Create { slug, .. } => (
+            format!("worktree-create:{slug}"),
+            format!("Create worktree “{slug}”"),
+        ),
+    };
+    let item = command::item(t, key, label.clone(), marked)
+        // The mark follows the pointer, as cmdk's does.
+        .on_hover_change(move |s: &mut S, over: bool, _: &mut Tx| {
+            if over {
+                s.store_mut().get_mut::<Worktrees>().marked = at;
+            }
+        });
+    match entry {
+        Entry::Go(choice) => {
+            // The branch, when it is not the folder's name, goes to the row's end (web's `ml-auto`); the check follows.
+            let branch = (!choice.main && choice.name != label).then(|| {
+                text(choice.name.clone())
+                    .font(type_::META)
+                    .color(t.faint)
+                    .max_lines(1)
+                    .shrink()
+            });
+            let root = choice.root.clone();
+            item.on_press(move |s: &mut S, _: &mut Tx| go(s, root.clone(), false))
+                .child(command::words(t, label))
+                .children(branch.map(|branch| row().grow(1.0).justify_end().child(branch)))
+                .children(choice.current.then(|| icon(&CHECK, 12.0).color(t.accent)))
+        }
+        Entry::Create { name, .. } => {
+            let name = name.clone();
+            item.on_press(move |s: &mut S, _: &mut Tx| go(s, name.clone(), true))
+                .child(icon(&PLUS, 12.0).color(t.ink))
+                .child(command::words(t, label))
+        }
+    }
+}
+
+fn popover_body<S: Host>(t: &Theme, held: &Worktrees, worktree: &Worktree, cwd: &str) -> El {
+    let (rows, listed) = entries(held, worktree, cwd);
+    let search = command::search(
+        t,
+        &held.query,
+        "worktree-search",
+        "Search worktrees",
+        |s: &mut S| &mut s.store_mut().get_mut::<Worktrees>().query,
+    )
+    .on_key_preview(keys::<S>)
+    // A new query marks its first row again, as cmdk does.
+    .on_input_change(|s: &mut S, _: &mut Tx| s.store_mut().get_mut::<Worktrees>().marked = 0);
     col().w_full().child(search).child(
         col()
             .w_full()
             .max_h(LIST)
             .scroll(ScrollSpec::default())
             .pb(4.0)
-            .children(shown.iter().map(|choice| choice_row::<S>(t, choice)))
-            .children(creatable.then(|| {
-                let name = wanted.clone();
-                row()
-                    // A worktree's root is an absolute path, so no row can share this key.
-                    .key(format!("worktree-create:{slug}"))
-                    .w_full()
-                    .h(ROW)
-                    .px(8.0)
-                    .gap(8.0)
-                    .center_y()
-                    .role("option")
-                    .hover_fill(t.raised)
-                    .focusable(true)
-                    .keyboard_focus_only()
-                    .press_on_return()
-                    .on_press(move |s: &mut S, _: &mut Tx| go(s, name.clone(), true))
-                    .child(icon(&PLUS, 12.0).color(t.muted))
-                    .child(
-                        text(format!("Create worktree “{slug}”"))
-                            .font(type_::META)
-                            .color(t.ink)
-                            .max_lines(1),
-                    )
-            }))
-            .children((listed && shown.is_empty() && !creatable).then(|| {
-                text("No worktree matches.")
-                    .font(type_::META)
-                    .color(t.faint)
-                    .px(8.0)
-                    .py(8.0)
-            })),
+            .children(
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, entry)| entry_row::<S>(t, at, entry, at == held.marked)),
+            )
+            .children(
+                (listed && rows.is_empty()).then(|| command::empty(t, "No worktree matches.")),
+            ),
     )
 }
 
@@ -539,10 +574,12 @@ fn mark<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
             14.0,
             None,
         )
-        .on_press(|s: &mut S, _: &mut Tx| {
+        .on_press(|s: &mut S, tx: &mut Tx| {
             let held = s.store_mut().get_mut::<Worktrees>();
             held.asking = true;
             held.failure = None;
+            // Web's question opens on No, with its ring.
+            tx.focus("worktree-remove-no", true);
         })
     });
     Some(
@@ -689,10 +726,13 @@ fn option<S: Host>(s: &S, cx: &PickerCx<'_>, layer: &mut Vec<El>) -> El {
                 &mut s.store_mut().get_mut::<Worktrees>().picker.menu
             })
             .placement(Placement::TopStart)
+            // Web's radio items: an accent check at the start of the chosen one.
+            .check_placement(MenuCheckPlacement::Leading)
+            .check_color(t.accent)
             .item(
                 MenuItem::new(here.clone())
                     .key("worktree-pick/here")
-                    .radio(chosen.is_none())
+                    .checked(chosen.is_none())
                     .on_select(|s: &mut S| {
                         let picker = &mut s.store_mut().get_mut::<Worktrees>().picker;
                         picker.on = false;
@@ -704,7 +744,7 @@ fn option<S: Host>(s: &S, cx: &PickerCx<'_>, layer: &mut Vec<El>) -> El {
             menu = menu.item(
                 MenuItem::new(choice.name.clone())
                     .key(format!("worktree-pick/{}", choice.path))
-                    .radio(chosen.as_deref() == Some(choice.path.as_str()))
+                    .checked(chosen.as_deref() == Some(choice.path.as_str()))
                     // Picking a worktree is the other answer to a new one.
                     .on_select(move |s: &mut S| {
                         let picker = &mut s.store_mut().get_mut::<Worktrees>().picker;
@@ -728,22 +768,31 @@ fn option<S: Host>(s: &S, cx: &PickerCx<'_>, layer: &mut Vec<El>) -> El {
             }
         })
         .build(t.kit());
+    // An empty name is not a mistake yet, only unfinished: only a name that was given and refused is said, until
+    // it changes.
+    let name = picker.name.text.trim();
+    let failed = cx
+        .refused
+        .filter(|_| on && !name.is_empty() && picker.placed.borrow().as_deref() == Some(name));
     let field = on.then(|| {
-        text_input(&picker.name, type_::META)
+        // Web's `Input`: the sunken box, `h-8 px-2`, in the interface size; red once a given name is refused.
+        let refused = failed.is_some();
+        text_input(&picker.name, type_::INTERFACE)
             .key("worktree-name")
             .label("Worktree name")
             .color(t.ink)
             .single_line()
             .w(FIELD)
+            .h(32.0)
             .px(8.0)
-            .py(4.0)
-            .border(1.0, t.edge)
+            .center_y()
+            .fill(t.sunken)
+            .border(1.0, if refused { t.danger } else { t.edge })
             .on_edit(|s: &mut S| &mut s.store_mut().get_mut::<Worktrees>().picker.name)
     });
-    // An empty name is not a mistake yet, only unfinished: only a name that was given and refused is said.
-    let failed = cx
-        .refused
-        .filter(|_| on && !picker.name.text.trim().is_empty());
+    // From `sm` the field's room is kept, unseen, so the row does not jump when the box is ticked; on a phone it
+    // would be a line of its own, empty, so it takes none until then.
+    let field = field.or_else(|| (!cx.narrow).then(|| el().w(FIELD).h(32.0)));
     col()
         .w_full()
         .gap(4.0)
@@ -775,6 +824,7 @@ fn place<S: Host>(s: &S) -> Option<Place> {
         return None;
     }
     let name = picker.name.text.trim().to_owned();
+    picker.placed.replace(Some(name.clone()));
     Some(Box::new(move |actions: &Actions, cwd: &str| {
         if name.is_empty() {
             return Err("Name the worktree.".to_owned());

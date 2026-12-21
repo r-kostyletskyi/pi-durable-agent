@@ -2,12 +2,12 @@
 //! branches, switch to one or create one. Not while the agent runs: its files would change under it.
 
 use pi_durable_agent_native_sdk::rune::{
-    El, Icon, Latest, ScrollSpec, TextEdit, Tx, col, icon, row, text, text_input,
+    El, Icon, KeyEvent, Latest, ScrollSpec, TextEdit, Tx, col, icon, row, text,
 };
 use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
-use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem};
+use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, command};
 use serde::Deserialize;
 
 /// Lucide's `git-branch`, `folder-git-2`, `check` and `plus`, as `lucide-react` 1.88.0 ships them (ISC,
@@ -37,7 +37,6 @@ static PLUS: Icon = Icon {
 const WIDTH: f32 = 384.0;
 /// Web's `max-h-72`.
 const LIST: f32 = 288.0;
-const ROW: f32 = 32.0;
 
 #[derive(Clone, Debug, Deserialize)]
 struct Choice {
@@ -67,6 +66,8 @@ struct GitBranch {
     listed: bool,
     lists: Latest<(u64, Result<Vec<Choice>, String>)>,
     query: TextEdit,
+    /// The row of the list the keys and the pointer mark.
+    marked: usize,
     pending: bool,
     /// A switch or a creation: the session, and the branch it moved to.
     moves: Latest<(u64, Result<Moved, String>)>,
@@ -175,6 +176,7 @@ fn toggle<S: Host>(s: &mut S, _: &mut Tx) {
     held.open = !held.open;
     if held.open {
         held.query = TextEdit::default();
+        held.marked = 0;
         held.listed = false;
         held.lists.request(actions, move |actions| {
             (id, call(&actions, "branches", id, &Value::Null))
@@ -213,45 +215,103 @@ fn go<S: Host>(s: &mut S, name: String, create: bool) {
     });
 }
 
-fn choice_row<S: Host>(t: &Theme, choice: &Choice, current: &str) -> El {
-    let name = choice.name.clone();
-    row()
-        .key(format!("branch/{}", choice.name))
-        .w_full()
-        .h(ROW)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .role("option")
-        .label(choice.name.clone())
-        .hover_fill(t.raised)
-        .focusable(true)
-        .keyboard_focus_only()
-        .press_on_return()
-        .on_press(move |s: &mut S, _: &mut Tx| go(s, name.clone(), false))
-        .child(
-            text(choice.name.clone())
-                .font(type_::META)
-                .color(t.ink)
-                .max_lines(1)
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .children(choice.worktree.as_deref().map(|worktree| {
-            row()
-                .gap(4.0)
-                .center_y()
-                .help(worktree.to_owned())
-                .child(icon(&FOLDER_GIT, 12.0).color(t.faint))
-                .child(
-                    text(worktree.rsplit('/').next().unwrap_or(worktree).to_owned())
-                        .font(type_::META)
-                        .color(t.faint),
-                )
-        }))
-        .children((choice.name == current).then(|| icon(&CHECK, 12.0).color(t.accent)))
+/// One row of the popover's list: a branch to switch to, or a name to create one with.
+enum Entry {
+    Switch(Choice),
+    Create(String),
 }
 
+/// The branches the query leaves, a new one last when the name is free.
+fn entries(held: &GitBranch) -> Vec<Entry> {
+    let needle = held.query.text.trim().to_lowercase();
+    let mut rows: Vec<Entry> = held
+        .names
+        .iter()
+        .filter(|choice| choice.name.to_lowercase().contains(&needle))
+        .cloned()
+        .map(Entry::Switch)
+        .collect();
+    // The spaces around it are not part of a name; git judges the rest, and its names are case-sensitive.
+    let wanted = held.query.text.trim().to_owned();
+    if held.listed && !wanted.is_empty() && !held.names.iter().any(|choice| choice.name == wanted) {
+        rows.push(Entry::Create(wanted));
+    }
+    rows
+}
+
+fn pick<S: Host>(s: &mut S, entry: Entry) {
+    match entry {
+        Entry::Switch(choice) => go(s, choice.name, false),
+        Entry::Create(name) => go(s, name, true),
+    }
+}
+
+/// The search box's keys: the arrows move the mark, Enter picks the marked row.
+fn keys<S: Host>(s: &mut S, event: &KeyEvent, _: &mut Tx) -> bool {
+    let held = s.store_mut().get_mut::<GitBranch>();
+    let rows = entries(held);
+    match command::step(event, held.marked, rows.len()) {
+        command::Step::Mark(at) => {
+            held.marked = at;
+            true
+        }
+        command::Step::Pick(at) => {
+            if let Some(entry) = rows.into_iter().nth(at) {
+                pick(s, entry);
+            }
+            true
+        }
+        command::Step::Pass => false,
+    }
+}
+
+fn entry_row<S: Host>(t: &Theme, at: usize, entry: &Entry, current: &str, marked: bool) -> El {
+    let (key, label) = match entry {
+        Entry::Switch(choice) => (format!("branch/{}", choice.name), choice.name.clone()),
+        // ":" cannot be in a git name, so this row cannot share a branch's key.
+        Entry::Create(name) => (
+            format!("branch-create:{name}"),
+            format!("Create branch “{name}”"),
+        ),
+    };
+    let item = command::item(t, key, label.clone(), marked)
+        // The mark follows the pointer, as cmdk's does.
+        .on_hover_change(move |s: &mut S, over: bool, _: &mut Tx| {
+            if over {
+                s.store_mut().get_mut::<GitBranch>().marked = at;
+            }
+        });
+    match entry {
+        Entry::Switch(choice) => {
+            let name = choice.name.clone();
+            // The worktree it is checked out in goes to the row's end (web's `ml-auto`); the check follows.
+            let worktree = choice.worktree.as_deref().map(|worktree| {
+                row().grow(1.0).justify_end().child(
+                    row()
+                        .gap(4.0)
+                        .center_y()
+                        .help(worktree.to_owned())
+                        .child(icon(&FOLDER_GIT, 12.0).color(t.faint))
+                        .child(
+                            text(worktree.rsplit('/').next().unwrap_or(worktree).to_owned())
+                                .font(type_::META)
+                                .color(t.faint),
+                        ),
+                )
+            });
+            item.on_press(move |s: &mut S, _: &mut Tx| go(s, name.clone(), false))
+                .child(command::words(t, label))
+                .children(worktree)
+                .children((choice.name == current).then(|| icon(&CHECK, 12.0).color(t.accent)))
+        }
+        Entry::Create(name) => {
+            let name = name.clone();
+            item.on_press(move |s: &mut S, _: &mut Tx| go(s, name.clone(), true))
+                .child(icon(&PLUS, 12.0).color(t.ink))
+                .child(command::words(t, label))
+        }
+    }
+}
 fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
     s.session()?;
     let held = s.store().get::<GitBranch>()?;
@@ -282,79 +342,30 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
                 .max_lines(1)
                 .shrink(),
         );
-    let needle = held.query.text.trim().to_lowercase();
-    let shown: Vec<&Choice> = held
-        .names
-        .iter()
-        .filter(|choice| choice.name.to_lowercase().contains(&needle))
-        .collect();
-    // The spaces around it are not part of a name; git judges the rest, and its names are case-sensitive.
-    let wanted = held.query.text.trim().to_owned();
-    let creatable =
-        held.listed && !wanted.is_empty() && !held.names.iter().any(|choice| choice.name == wanted);
-    let search = text_input(&held.query, type_::META)
-        .key("branch-search")
-        .label("Search branches")
-        .placeholder("Search branches", t.faint)
-        .color(t.ink)
-        .single_line()
-        .w_full()
-        .px(8.0)
-        .py(8.0)
-        .on_edit(|s: &mut S| &mut s.store_mut().get_mut::<GitBranch>().query)
-        .on_submit(|s: &mut S, _: &mut Tx| {
-            let held = s.store_mut().get_mut::<GitBranch>();
-            let wanted = held.query.text.trim().to_owned();
-            if let Some(first) = held
-                .names
-                .iter()
-                .find(|choice| choice.name.to_lowercase().contains(&wanted.to_lowercase()))
-            {
-                let name = first.name.clone();
-                go(s, name, false);
-            }
-        });
+    let rows = entries(held);
+    let search = command::search(
+        t,
+        &held.query,
+        "branch-search",
+        "Search branches",
+        |s: &mut S| &mut s.store_mut().get_mut::<GitBranch>().query,
+    )
+    .on_key_preview(keys::<S>)
+    // A new query marks its first row again, as cmdk does.
+    .on_input_change(|s: &mut S, _: &mut Tx| s.store_mut().get_mut::<GitBranch>().marked = 0);
     let list = col()
         .w_full()
         .max_h(LIST)
         .scroll(ScrollSpec::default())
         .pb(4.0)
         .children(
-            shown
-                .iter()
-                .map(|choice| choice_row::<S>(t, choice, current)),
+            rows.iter()
+                .enumerate()
+                .map(|(at, entry)| entry_row::<S>(t, at, entry, current, at == held.marked)),
         )
-        .children(creatable.then(|| {
-            let name = wanted.clone();
-            row()
-                // ":" cannot be in a git name, so this row cannot share a branch's key.
-                .key(format!("branch-create:{wanted}"))
-                .w_full()
-                .h(ROW)
-                .px(8.0)
-                .gap(8.0)
-                .center_y()
-                .role("option")
-                .hover_fill(t.raised)
-                .focusable(true)
-                .keyboard_focus_only()
-                .press_on_return()
-                .on_press(move |s: &mut S, _: &mut Tx| go(s, name.clone(), true))
-                .child(icon(&PLUS, 12.0).color(t.muted))
-                .child(
-                    text(format!("Create branch “{wanted}”"))
-                        .font(type_::META)
-                        .color(t.ink)
-                        .max_lines(1),
-                )
-        }))
-        .children((held.listed && shown.is_empty() && !creatable).then(|| {
-            text("No branch matches.")
-                .font(type_::META)
-                .color(t.faint)
-                .px(8.0)
-                .py(8.0)
-        }));
+        .children(
+            (held.listed && rows.is_empty()).then(|| command::empty(t, "No branch matches.")),
+        );
     Some(
         Popover::new("branch-popover")
             .label("Branch")
@@ -366,12 +377,7 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
             .close_on_escape(true)
             .focus_return(true)
             .on_close(|s: &mut S| s.store_mut().get_mut::<GitBranch>().open = false)
-            .child(
-                col()
-                    .w_full()
-                    .child(search.border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft))
-                    .child(list),
-            )
+            .child(col().w_full().child(search).child(list))
             .build(t.kit(), layer),
     )
 }
