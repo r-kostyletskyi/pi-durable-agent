@@ -23,7 +23,7 @@ pub fn sessions_button(s: &State) -> El {
         ICON_SM,
         None,
     )
-    .on_press(|s: &mut State| s.shell.drawer = true)
+    .on_press(|s: &mut State| s.shell.drawer.open())
 }
 
 /// `narrow`: the session list is a drawer, opened from this header.

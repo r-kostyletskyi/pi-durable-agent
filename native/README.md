@@ -215,9 +215,10 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
       status menu each minute, at the minute's boundary, and nothing wakes while neither is shown. An age past a week is
       a date, "Jun 8", read in the OS's time zone (`rune::time::LocalTime`), as web's is in the reader's, so a session
       near midnight is on the day the reader sees (`format::ago_in` takes the zone, which the tests fix).
-    - **A swipe from the left edge** opens the sheet below `lg` (`edge_swipe.rs`: 32 points from the edge, 60
-      across; a swipe that turns more down than across is given up for good), on Rune's `on_edge_drag`, which only a
-      finger starts.
+    - **A swipe from the left edge** pulls the sheet in below `lg` (`drawer.rs`: 32 points from the edge), on Rune's
+      `on_edge_drag`, which only a finger starts and leaves to the content when it first moves down. The sheet follows
+      the finger, a drag on the open sheet pushes it back out, and on release it springs open or shut: past a third of
+      the window, or flicked, as `rune-kit`'s headless `DrawerState` decides.
     - **Buttons are focusable**, as web's are: `focusable(true)` with `keyboard_focus_only()` (a press does not
       take the caret from the message). Icon-only buttons are `rune-kit`'s `IconButton` (`ui/icon_button.rs`: ghost, muted, a
       toggle is `pressed`), text buttons its `Button` (`ui/text_button.rs`: `plain`, and `primary` in the accent); both are
@@ -539,8 +540,8 @@ Web is no longer the pixel reference: where `rune-kit` has a component, its defa
 and the colours are the Catppuccin roles. What follows is what a component does not allow, or what is hand-built on
 purpose:
 
-- **Kept by hand, on purpose**: the extension switch (`sdk/src/switch.rs`, web's square 36 by 20 with a 16-point thumb on `rune-kit`'s headless `Switch`; the user prefers it to the kit's capsule), the Appearance flavour cards (see Settings), the settings sheet and the session list's sheet (`modal` over a panel, with
-  `edge_swipe.rs`; `rune-kit`'s `Drawer` has its own state and swipe, which would replace tested behaviour), the model
+- **Kept by hand, on purpose**: the extension switch (`sdk/src/switch.rs`, web's square 36 by 20 with a 16-point thumb on `rune-kit`'s headless `Switch`; the user prefers it to the kit's capsule), the Appearance flavour cards (see Settings), the settings sheet and the session list's sheet (`modal` over a panel; `drawer.rs` takes `rune-kit`'s
+  headless `DrawerState` for the swipe, not its `Drawer`, which wraps the body in a scroll the list cannot live in), the model
   list and the folder picker's two lists (rows with a double press, a scope button and their own arrow keys from the
   search field; `PopupList` is a popup that takes the keys itself), the code block's copy button (`CopyButton` wants one
   `CopyButtonState` per button, where one `State::copied` serves every block), the toast's surface (`composer/notice.rs`, web's `sonner.tsx` look on `rune-kit`'s headless `Toast`: square, the

@@ -52,12 +52,12 @@ fn on_a_phone_the_drawer_opens_and_a_tapped_session_opens_and_closes_it() {
 
     rt.click("open-drawer");
     rt.frame(FRAME);
-    assert!(rt.state.shell.drawer);
+    assert!(rt.state.shell.drawer.is_open());
 
     rt.click("row/2/open");
     rt.frame(FRAME);
     assert_eq!(rt.state.current, Some(2));
-    assert!(!rt.state.shell.drawer);
+    assert!(!rt.state.shell.drawer.is_open());
 }
 
 #[test]
@@ -76,9 +76,9 @@ fn escape_closes_the_drawer_and_the_settings_sheet() {
     let mut rt = sample(PHONE);
     rt.click("open-drawer");
     rt.frame(FRAME);
-    assert!(rt.state.shell.drawer);
+    assert!(rt.state.shell.drawer.is_open());
     press(&mut rt, Key::Escape);
-    assert!(!rt.state.shell.drawer);
+    assert!(!rt.state.shell.drawer.is_open());
 
     rt.click("settings");
     rt.frame(FRAME);
@@ -100,7 +100,7 @@ fn a_swipe_from_the_left_edge_opens_the_drawer_on_a_phone_and_nothing_else_does(
         }
         rt.touch(1, TouchPhase::Ended, to.0, to.1, 0.14);
         rt.frame(FRAME);
-        rt.state.shell.drawer
+        rt.state.shell.drawer.is_open()
     };
     assert!(
         swipe((6.0, 400.0), (90.0, 410.0)),
@@ -128,7 +128,56 @@ fn a_swipe_from_the_left_edge_opens_the_drawer_on_a_phone_and_nothing_else_does(
     }
     rt.touch(1, TouchPhase::Ended, 100.0, 480.0, 0.15);
     rt.frame(FRAME);
-    assert!(!rt.state.shell.drawer);
+    assert!(!rt.state.shell.drawer.is_open());
+}
+
+/// A finger at `x`, moving 20 points every 0.05 s: slower than a flick, so where it lets go decides.
+fn drag_to(rt: &mut Runtime<State>, path: &[f32], y: f32) {
+    for (step, &x) in path.iter().enumerate() {
+        let phase = if step == 0 {
+            TouchPhase::Started
+        } else {
+            TouchPhase::Moved
+        };
+        rt.touch(1, phase, x, y, step as f64 * 0.05);
+        rt.frame(FRAME);
+    }
+}
+
+#[test]
+fn the_drawer_follows_the_finger_and_settles_where_it_lets_go() {
+    let across: Vec<f32> = (0..=10).map(|step| 6.0 + 20.0 * step as f32).collect();
+
+    let mut rt = sample(PHONE);
+    drag_to(&mut rt, &across[..6], 400.0);
+    let (x, _) = rt.find("drawer").expect("mounted under the finger");
+    // A whole-window panel whose right edge is about where the finger is: its centre half a window left of it.
+    assert!((x - (106.0 - PHONE.0 / 2.0)).abs() < 12.0, "centre at {x}");
+    drag_to(&mut rt, &across, 400.0);
+    rt.touch(1, TouchPhase::Ended, 206.0, 400.0, 0.55);
+    rt.frame(FRAME);
+    assert!(
+        rt.state.shell.drawer.is_open(),
+        "let go past a third of the way"
+    );
+
+    // Brought back toward the edge before letting go: it goes back.
+    let mut rt = sample(PHONE);
+    let there_and_back: Vec<f32> = across.iter().chain(across.iter().rev()).copied().collect();
+    drag_to(&mut rt, &there_and_back, 400.0);
+    rt.touch(1, TouchPhase::Ended, 6.0, 400.0, 1.05);
+    rt.frame(FRAME);
+    assert!(!rt.state.shell.drawer.is_open());
+
+    // Open, a finger pushes it back out to the left.
+    let mut rt = sample(PHONE);
+    rt.click("open-drawer");
+    rt.frame(1.0);
+    let back: Vec<f32> = across.iter().rev().map(|x| x + 120.0).collect();
+    drag_to(&mut rt, &back, 600.0);
+    rt.touch(1, TouchPhase::Ended, 126.0, 600.0, 0.55);
+    rt.frame(FRAME);
+    assert!(!rt.state.shell.drawer.is_open());
 }
 
 #[test]

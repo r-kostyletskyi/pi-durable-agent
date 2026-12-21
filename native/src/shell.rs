@@ -4,7 +4,7 @@
 
 pub mod alert;
 mod conversation;
-mod edge_swipe;
+mod drawer;
 pub mod folder_picker;
 mod home;
 pub mod sessions;
@@ -18,7 +18,7 @@ mod status_bar;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, SwipeEdge, Transition, col, el, row};
+use rune::{Cx, El, col, el, row};
 use rune_kit::SplitView;
 
 use crate::State;
@@ -52,8 +52,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     // Web's `<SheetContent side="full">`: the whole window below `lg`, the status bar under it too. A layer
     // is placed in the window, not in the root's padding, so the safe area is padded here.
-    let drawer = (!wide && s.shell.drawer).then(|| {
-        el().key("drawer")
+    let drawer = if wide {
+        Vec::new()
+    } else {
+        let panel = el()
+            .key("drawer")
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
@@ -62,12 +65,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pr(right)
             .pb(bottom)
             .pl(left)
-            .child(
-                sidebar::view(s, lights, window, Place::Drawer, touch)
-                    .transition(Transition::slide())
-                    .modal(true, |s: &mut State| s.shell.drawer = false),
-            )
-    });
+            .child(sidebar::view(s, lights, window, Place::Drawer, touch));
+        drawer::layer(s, cx, window, panel)
+    };
     let mut root = col()
         .w_full()
         .h_full()
@@ -90,13 +90,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(col().w_full().grow(1.0).min_h(0.0).child(frame))
         .child(status_bar::view(s, window, cx.touch_controls()));
     if !wide {
-        root = root.on_edge_drag(
-            SwipeEdge::Left,
-            edge_swipe::EDGE,
-            |s: &mut State, drag, _| {
-                edge_swipe::swiped(s, drag);
-            },
-        );
+        root = drawer::edge_swipe(s, root, window);
     }
     root.children(drawer)
         .children(selection_quote::bar(s, cx))

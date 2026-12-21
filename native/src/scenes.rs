@@ -110,7 +110,7 @@ pub fn sample_loading(s: &mut State) {
 
 pub fn sample_drawer(s: &mut State) {
     sample(s);
-    s.shell.drawer = true;
+    s.shell.drawer.open();
 }
 
 /// The home page: sessions at work, one that finished unseen, and the recent ones, each in its folder.
@@ -289,7 +289,7 @@ pub fn folders(s: &mut State) {
     );
     s.current = Some(11);
     // On a phone the list is the sheet; a wide window ignores this.
-    s.shell.drawer = true;
+    s.shell.drawer.open();
     let mut layout = FolderLayout {
         order: [
             "section:work",

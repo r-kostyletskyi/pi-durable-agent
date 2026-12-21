@@ -3,13 +3,14 @@
 
 use rune_kit::{MenuState, PaneState};
 
+use super::drawer::Drawer;
 use super::sidebar_width;
 use crate::State;
 use crate::prefs::Prefs;
 
 pub struct Shell {
-    /// Whether the session list is open over the conversation, on a narrow window.
-    pub drawer: bool,
+    /// The session list over the conversation, on a narrow window.
+    pub drawer: Drawer,
     /// The sidebar as this window shows it, and the width the person left it at, which a small window holds it
     /// under and a big one gives back.
     pub sidebar: PaneState,
@@ -27,7 +28,7 @@ pub struct Shell {
 impl Shell {
     pub fn new(prefs: &Prefs) -> Self {
         Self {
-            drawer: false,
+            drawer: Drawer::new(),
             sidebar: sidebar_width::pane(prefs.sidebar_width()),
             wanted: sidebar_width::pane(prefs.sidebar_width()).width(),
             collapsed: prefs.sidebar_collapsed(),

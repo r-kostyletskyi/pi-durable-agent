@@ -59,7 +59,7 @@ pub fn background<T: Send + 'static>(
 
 /// Opens a session: its transcript replaces the one on screen, from a stream of its own.
 pub fn open(s: &mut State, id: u64) {
-    s.shell.drawer = false;
+    s.shell.drawer.close();
     if s.current == Some(id) {
         return;
     }
@@ -101,7 +101,7 @@ fn follow_session(s: &mut State, id: u64) {
 
 /// Closes the open session for the home page: its draft is kept for when it opens again, and its stream stops.
 pub fn leave(s: &mut State) {
-    s.shell.drawer = false;
+    s.shell.drawer.close();
     let Some(from) = s.current.take() else { return };
     composer::leave(&mut s.drafts, &mut s.draft, from);
     reset_composer(s);

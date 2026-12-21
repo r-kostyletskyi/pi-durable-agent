@@ -119,7 +119,7 @@ pub fn view(s: &State, lights: f32, width: f32, place: Place) -> El {
             )
             .on_press(|s: &mut State| state::set_collapsed(s, true)),
             Place::Drawer => icon_button::view(t, "close-drawer", "Close", &X, ICON_SM, None)
-                .on_press(|s: &mut State| s.shell.drawer = false),
+                .on_press(|s: &mut State| s.shell.drawer.close()),
         });
     header
         // The row's padding and gap already clear 16 points of it, with Home 4 over.
