@@ -544,3 +544,35 @@ fn what_is_read_out_holds_what_is_seen_in_the_rows_and_the_folders() {
         "{label}"
     );
 }
+
+#[test]
+fn a_session_a_finger_picks_from_the_drawer_gets_the_keyboard_however_the_drawer_opened() {
+    fn tap(rt: &mut Runtime<State>, key: &str, at: f64) {
+        let (x, y) = rt.find(key).expect(key);
+        rt.touch(9, TouchPhase::Started, x, y, at);
+        rt.touch(9, TouchPhase::Ended, x, y, at + 0.05);
+        rt.frame(FRAME);
+    }
+    for swipe in [false, true] {
+        let mut rt = sample(PHONE);
+        if swipe {
+            rt.touch(1, TouchPhase::Started, 6.0, 400.0, 0.0);
+            for step in 1..=6 {
+                let x = 6.0 + 14.0 * step as f32;
+                rt.touch(1, TouchPhase::Moved, x, 400.0, f64::from(step) * 0.02);
+            }
+            rt.touch(1, TouchPhase::Ended, 90.0, 400.0, 0.14);
+            rt.frame(FRAME);
+        } else {
+            tap(&mut rt, "open-drawer", 0.0);
+        }
+        for _ in 0..30 {
+            rt.frame(FRAME);
+        }
+        assert!(rt.state.shell.drawer.is_open(), "swipe: {swipe}");
+        tap(&mut rt, "row/2/open", 1.0);
+        rt.frame(FRAME);
+        assert_eq!(rt.state.current, Some(2));
+        assert_eq!(rt.presented_focus_key(), Some("draft"), "swipe: {swipe}");
+    }
+}

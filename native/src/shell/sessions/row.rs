@@ -16,10 +16,12 @@ use crate::{State, format};
 /// One line of `text-ui` between `py-2` paddings.
 pub const HEIGHT: f32 = 37.0;
 
-/// Pressing a row opens its session and ends a search, as web's `openRow`.
-pub fn open_from_list(s: &mut State, id: u64) {
+/// Pressing a row opens its session and ends a search, as web's `openRow`, and hands the keyboard to its composer:
+/// the composer does not take it on its own under a finger, but a picked session is one to write in.
+pub fn open_from_list(s: &mut State, tx: &mut Tx, id: u64) {
     super::search::stop(s);
     open(s, id);
+    tx.focus_when_shown("draft", false);
 }
 
 pub fn view(s: &State, entry: &Row<'_>, touch: bool, holding: Option<u64>) -> El {
@@ -49,7 +51,7 @@ pub fn view(s: &State, entry: &Row<'_>, touch: bool, holding: Option<u64>) -> El
         .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
-        .on_press(move |s: &mut State| open_from_list(s, id))
+        .on_press(move |s: &mut State, tx: &mut Tx| open_from_list(s, tx, id))
         .child(state_mark::view_with(t, session, entry.working))
         .child(
             match_text::view(t, title, &entry.ranges, type_::UI, t.ink)
