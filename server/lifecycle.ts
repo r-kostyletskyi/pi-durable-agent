@@ -18,6 +18,7 @@ export type Lifecycle = {
 
 type Options = {
     dataDir: string;
+    host: string;
     port: number;
     handle: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 };
@@ -93,7 +94,7 @@ export async function listen(options: Options): Promise<Lifecycle> {
     try {
         await new Promise<void>((done, reject) => {
             server.once("error", reject);
-            server.listen(options.port, "127.0.0.1", () => {
+            server.listen(options.port, options.host, () => {
                 server.off("error", reject);
                 done();
             });

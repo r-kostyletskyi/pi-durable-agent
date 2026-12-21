@@ -18,6 +18,10 @@ the other.
 
 ## On the phone
 
+The native client reaches the server directly: `HOST=0.0.0.0 pnpm start` listens on every interface,
+and the app's Settings take `http://<Mac's LAN address>:8788`. There is no auth, so anyone on that
+network can run commands on this machine; use it only on a network you trust.
+
 Through Tailscale: `tailscale serve --bg 8443 http://127.0.0.1:8788` puts the server's own
 production build on `https://<machine>.<tailnet>.ts.net:8443/`, tailnet only. That address is HTTPS,
 so the service worker registers and the offline shell works; nothing listens on the local network.

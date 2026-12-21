@@ -30,6 +30,8 @@ import { sessionsStream } from "./streams/sessions.ts";
 const context = BACKGROUND_CONTEXT;
 const DIST = resolve(import.meta.dirname, "../dist");
 const PORT = Number(process.env["PORT"] ?? 8788);
+// No auth: `0.0.0.0` hands this machine's shell to everyone on the network.
+const HOST = process.env["HOST"] ?? "127.0.0.1";
 const DATA_DIR = resolve(process.env["PI_DURABLE_DATA_DIR"] ?? join(process.cwd(), "data"));
 const MODEL = process.env["MODEL"] ?? "openai/gpt-6.1-sol";
 /** How long stopping may wait for running work; what is still running resumes in the next process. */
@@ -294,6 +296,7 @@ function stop(code: number): void {
 async function main(): Promise<void> {
     lifecycle = await listen({
         dataDir: DATA_DIR,
+        host: HOST,
         port: PORT,
         // Nothing is admitted before `ready()`, and `boot` has mounted every route by then.
         handle: getRequestListener((request, env) =>
@@ -320,7 +323,7 @@ async function main(): Promise<void> {
     process.on("SIGTERM", () => {
         stop(0);
     });
-    console.log(`pi-durable-agent: http://127.0.0.1:${PORT} · ${MODEL}`);
+    console.log(`pi-durable-agent: http://${HOST}:${PORT} · ${MODEL}`);
 }
 
 main().catch((error: unknown) => {

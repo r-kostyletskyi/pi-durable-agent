@@ -201,6 +201,7 @@ void describe("listen", () => {
         const port = await freePort();
         const lifecycle = await listen({
             dataDir: box.dataDir,
+            host: "127.0.0.1",
             port,
             handle: async (_request, response) => {
                 response.end("handled");
@@ -219,6 +220,7 @@ void describe("listen", () => {
         const box = await sandbox("storage-owner");
         const lifecycle = await listen({
             dataDir: box.dataDir,
+            host: "127.0.0.1",
             port: await freePort(),
             handle: () => Promise.resolve(),
         });
@@ -228,6 +230,7 @@ void describe("listen", () => {
             await assert.rejects(
                 listen({
                     dataDir: box.dataDir,
+                    host: "127.0.0.1",
                     port: await freePort(),
                     handle: () => Promise.resolve(),
                 }),
@@ -245,6 +248,7 @@ void describe("listen", () => {
 
         const next = await listen({
             dataDir: box.dataDir,
+            host: "127.0.0.1",
             port: await freePort(),
             handle: () => Promise.resolve(),
         });
