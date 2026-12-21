@@ -202,7 +202,7 @@ same actions as web.
   It is split only when Appearance says so and there is room for 560 points. On a page 768 points wide with more
   than one file, `rune-kit`'s `Tree` of changed files sits beside the diff in a `SplitView`. Its width is kept in
   `extension.git-history.tree-width`, and picking a file unfolds it and scrolls to it.
-- **Keys.** They follow web's table. `extension.git-history.open` opens the list. A field keeps its keys, and so
+- **Keys.** They follow web's table. `extension.git-history.open` opens the list, or closes the page while it shows. One page shows at a time: opening another, the Terminal for instance, closes this one. A field keeps its keys, and so
   does anything nearer the focus that takes arrows, such as the file tree. Escape is taken before the tree.
 
 Not in the native client:

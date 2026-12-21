@@ -37,8 +37,12 @@ pub(crate) fn toggle<S: Host>(s: &mut S, tx: &mut Tx) {
     if s.session().is_none() {
         return;
     }
+    let shown = s.front_page() == Some("terminal") && panel(s).is_some_and(|held| held.open);
+    if !shown {
+        s.bring_page("terminal");
+    }
     let held = s.store_mut().get_mut::<Panel>();
-    held.open = !held.open;
+    held.open = !shown;
     held.wants_focus = held.open;
     // Read the tabs now, not at the next tick.
     held.list_at = 0.0;

@@ -256,6 +256,10 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         .take_if(|(folder, _)| cwd.as_deref() == Some(folder.as_str()));
     // The tab this folder showed last, on this device: the page comes back to it, as web's does.
     let last = cwd.as_ref().and_then(|cwd| places.last.get(cwd).copied());
+    if intent.is_some() {
+        s.bring_page("terminal");
+    }
+    let in_front = s.front_page() == Some("terminal");
     let (actions, waker, theme) = (s.actions(), s.waker(), *s.theme());
     let front = s.window_focused();
     let held = s.store_mut().get_mut::<Panel>();
@@ -279,6 +283,11 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         held.claim();
     }
     held.front = front;
+    // Another page came to the front: this one closes, so closing that one shows the conversation.
+    if held.open && !in_front {
+        held.open = false;
+        changed = true;
+    }
     let Some(session) = session else {
         return changed;
     };

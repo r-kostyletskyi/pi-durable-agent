@@ -288,9 +288,10 @@ pub fn overlays(s: &State) -> Option<El> {
     })
 }
 
-/// The page a folder that is on shows in place of the transcript and composer; the first folder wins.
+/// The page the folder in front shows in place of the transcript and composer, while it is on.
 pub fn page(s: &State, cx: &PageCx, layer: &mut Vec<El>) -> Option<El> {
     halves_on(s)
+        .filter(|(folder, _)| s.front_page() == Some(*folder))
         .find_map(|(folder, half)| Some(half.page?(s, cx, layer)?.key(format!("page/{folder}"))))
 }
 
@@ -355,7 +356,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use pi_durable_agent_native_sdk::StatusItem;
+    use pi_durable_agent_native_sdk::{Page, StatusItem};
     use rune::text;
 
     use super::*;
@@ -412,5 +413,47 @@ mod tests {
         assert_eq!(ids(&listed(false), "end"), none);
         assert_eq!(ids(&listed(true), "end"), ["early", "late"]);
         assert_eq!(ids(&listed(true), "start"), none);
+    }
+
+    #[test]
+    fn only_the_page_in_front_is_drawn_though_another_half_has_one_open() {
+        let half = |page: Page<State>| Half {
+            page: Some(page),
+            ..Half::default()
+        };
+        let mut s = State::with(Prefs::memory());
+        // Both pages are open; the terminal's alone puts an overlay in the layer, to tell them apart.
+        s.halves = vec![
+            ("git-history", half(|_, _, _| Some(el()))),
+            (
+                "terminal",
+                half(|_, _, layer| {
+                    layer.push(el());
+                    Some(el())
+                }),
+            ),
+        ];
+        s.settings.extensions.rows = Some(
+            ["git-history", "terminal"]
+                .map(|name| ExtensionInfo {
+                    name: name.to_owned(),
+                    title: name.to_owned(),
+                    description: String::new(),
+                    toggle: false,
+                    enabled: true,
+                    installed: true,
+                    error: None,
+                })
+                .to_vec(),
+        );
+        let overlays = |s: &State| {
+            let mut layer = Vec::new();
+            page(s, &PageCx { touch: false }, &mut layer).map(|_| layer.len())
+        };
+        assert_eq!(overlays(&s), None);
+        s.bring_page("terminal");
+        assert_eq!(overlays(&s), Some(1));
+        s.bring_page("git-history");
+        assert_eq!(overlays(&s), Some(0));
     }
 }

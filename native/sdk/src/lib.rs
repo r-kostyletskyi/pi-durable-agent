@@ -80,7 +80,18 @@ pub trait Host: 'static {
     fn waker(&self) -> Option<Waker>;
     /// Runs a half's command by its id (web's `runShellCommand`); false when no folder that is on has it.
     fn run_command(&mut self, tx: &mut Tx, id: &str) -> bool;
+    /// The folder whose page is in front: only its page is drawn, as web has one `route.page`.
+    fn front_page(&self) -> Option<&'static str> {
+        self.store().get::<FrontPage>().and_then(|front| front.0)
+    }
+    /// Puts `folder`'s page in front as it opens; a half whose page is open but not in front closes it.
+    fn bring_page(&mut self, folder: &'static str) {
+        self.store_mut().get_mut::<FrontPage>().0 = Some(folder);
+    }
 }
+
+#[derive(Default)]
+struct FrontPage(Option<&'static str>);
 
 /// The start of the key of an element that keeps every key while it has the keyboard but a shortcut's prefix and
 /// the key after it (web's `data-own-keys` keeps the prefix too): a terminal's screen.
@@ -168,7 +179,8 @@ pub struct Half<S> {
     /// what the half shows changed.
     pub poll: Option<fn(&mut S, &mut Tx) -> bool>,
     /// The open session's page in place of its transcript and composer (web's `pages`, opened by a header item);
-    /// `None` while the half shows none. Overlays go to the layer. The first folder that draws one wins.
+    /// `None` while the half shows none. Overlays go to the layer. Drawn only while `Host::front_page` is its
+    /// folder.
     pub page: Option<Page<S>>,
     /// What the input method composes for a caret the half draws itself (`El::ime_cursor`): true when it took it.
     pub ime: Option<fn(&mut S, &Ime, &mut Tx) -> bool>,

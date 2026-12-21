@@ -263,9 +263,16 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The shortcut's command: the list, as web's `openPage(HISTORY_PAGE)`.
-fn open_list<S: Host>(s: &mut S, tx: &mut Tx) {
-    page::open(s, tx, None);
+/// The shortcut's command: the list, as web's `openPage(HISTORY_PAGE)`, or the conversation while the page shows,
+/// as the terminal's shortcut does.
+fn toggle<S: Host>(s: &mut S, tx: &mut Tx) {
+    let shown =
+        s.front_page() == Some(FOLDER) && held(s).is_some_and(|held| held.place != Place::Closed);
+    if shown {
+        page::close(s, tx);
+    } else {
+        page::open(s, tx, None);
+    }
 }
 
 pub fn half<S: Host>() -> Half<S> {
@@ -281,7 +288,7 @@ pub fn half<S: Host>() -> Half<S> {
         key: Some(page::key::<S>),
         commands: vec![Command {
             id: "extension.git-history.open",
-            run: open_list::<S>,
+            run: toggle::<S>,
         }],
         ..Half::default()
     }

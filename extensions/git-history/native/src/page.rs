@@ -112,6 +112,7 @@ pub(crate) fn open<S: Host>(s: &mut S, tx: &mut Tx, target: Option<String>) {
         .and_then(|stored| serde_json::from_str(&stored).ok())
         .unwrap_or_default();
     let viewed = s.pref(&viewed_pref(&repo));
+    s.bring_page(FOLDER);
     let held = held_mut(s);
     let fresh = held.place == Place::Closed;
     held.place = Place::List;
@@ -206,8 +207,16 @@ fn unread<S: Host>(s: &mut S, target: &str) {
 
 pub(crate) fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let session = s.session();
+    let in_front = s.front_page() == Some(FOLDER);
     let held = held_mut(s);
     let mut changed = false;
+    // Another page came to the front: this one closes, so closing that one shows the conversation.
+    if held.place != Place::Closed && !in_front {
+        held.place = Place::Closed;
+        held.diff = None;
+        held.reword = None;
+        changed = true;
+    }
     if let Some((from, answer)) = held.histories.take()
         && Some(from) == session
     {
