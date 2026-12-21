@@ -106,6 +106,8 @@ struct Hotkeys {
     bindings: Vec<(String, Binding)>,
     /// When the prefix was pressed (`Tx::clock`), while it waits for the next key.
     armed: Option<f64>,
+    /// The key that ran a command, until another key goes down: its repeats are the shortcut's too.
+    ran: Option<PhysicalKeyCode>,
 }
 
 pub fn half<S: Host>() -> Half<S> {
@@ -206,6 +208,13 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let (clock, repeat, typing) = (tx.clock(), tx.key_repeat(), tx.text_focused());
     let held = s.store_mut().get_mut::<Hotkeys>();
+    // On iOS a command that moves the keyboard to another field loses the key's release, and Rune repeats it there.
+    if repeat && held.ran == Some(code) {
+        return true;
+    }
+    if !repeat {
+        held.ran = None;
+    }
     let mods = ev.mods;
     let armed = held.armed.is_some_and(|at| clock < at + ARMED);
     if armed {
@@ -223,8 +232,10 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
             .iter()
             .find(|(_, binding)| binding.prefixed && matches(binding, code, mods))
             .map(|(command, _)| command.clone());
-        if let Some(command) = command {
-            s.run_command(tx, &command);
+        if let Some(command) = command
+            && s.run_command(tx, &command)
+        {
+            s.store_mut().get_mut::<Hotkeys>().ran = Some(code);
         }
         tx.instant();
         // Bound or not, the key after the prefix is the shortcut's.
@@ -245,7 +256,11 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
         .iter()
         .find(|(_, binding)| !binding.prefixed && matches(binding, code, mods))
         .map(|(command, _)| command.clone());
-    command.is_some_and(|command| s.run_command(tx, &command))
+    let ran = command.is_some_and(|command| s.run_command(tx, &command));
+    if ran {
+        s.store_mut().get_mut::<Hotkeys>().ran = Some(code);
+    }
+    ran
 }
 
 /// On macOS, a PC-style Ctrl chord as the ⌘ or Option chord it stands for, as Karabiner's PC-Style rules map them:
