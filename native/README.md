@@ -40,6 +40,7 @@ cargo run -- --scene quote --script target/quote.json --out target/quote --frame
 cargo run -- --snap target/modes.png --scene modes     # a run going, the menu of send modes open
 cargo run -- --snap target/queue.png --scene queue     # messages waiting, and the composer's status line
 cargo run -- --snap target/attach.png --scene attach   # files uploading, up, and failed
+cargo run -- --snap target/attach-menu.png --scene attach-menu   # the attach menu iOS has: photos or files
 cargo run -- --snap target/drop.png --scene drop       # files dragged over the window
 cargo run -- --snap target/notice.png --scene notice   # a toast over the composer
 cargo run -- --snap target/slash.png --scene slash     # a `/` typed: the commands and the skills

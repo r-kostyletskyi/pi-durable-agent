@@ -402,14 +402,17 @@ fn attach_button(s: &State, layer: &mut Vec<El>) -> El {
         .open_state(menu, |s: &mut State| s.attach_menu.get_or_insert_default())
         .placement(Placement::TopStart)
         .focus_return("draft")
+        // A line under each name, as the send modes have: rows a finger can hit.
         .item(
             MenuItem::new("Photo Library")
                 .key("attach-photos")
+                .description("pictures from Photos")
                 .on_select_tx(pick_photos),
         )
         .item(
             MenuItem::new("Files")
                 .key("attach-files")
+                .description("anything in the Files app")
                 .on_select_tx(pick_files),
         )
         .build(t.kit(), layer)

@@ -605,6 +605,12 @@ pub fn queue(s: &mut State) {
     s.queue_open = Some(42);
 }
 
+/// The attach button's menu as iOS has it: the photo library or the files.
+pub fn attach_menu(s: &mut State) {
+    sample(s);
+    s.attach_menu = Some(rune_kit::MenuState::with_open(true));
+}
+
 /// Files waiting to go: one uploading, a picture and a file that are up, and one that failed.
 pub fn attach(s: &mut State) {
     use crate::composer::attachments::{Failure, Files, Upload};

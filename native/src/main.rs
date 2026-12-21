@@ -114,6 +114,7 @@ fn main() {
         ("modes", scenes::modes),
         ("queue", scenes::queue),
         ("attach", scenes::attach),
+        ("attach-menu", scenes::attach_menu),
         ("drop", scenes::drop),
         ("notice", scenes::notice),
         ("slash", scenes::slash),
