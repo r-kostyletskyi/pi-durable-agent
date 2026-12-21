@@ -302,7 +302,6 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         }
         changed = true;
     }
-    let cell = *held.cell.get_or_insert_with(cell);
     let due = held.open && tx.clock() >= held.list_at;
     if held.revision != Some(revision) || due {
         held.revision = Some(revision);
@@ -388,6 +387,8 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         && !held.attached.contains_key(&id)
         && held.tabs.iter().any(|tab| tab.id == id && !tab.exited)
     {
+        // Measured here, not on every poll: it looks the terminal's font up, which a page never opened does not need.
+        let cell = *held.cell.get_or_insert_with(cell);
         match Screen::new(size.0, size.1, cell) {
             Ok(screen) => {
                 let link = Link::start(actions.clone(), session, id, size, waker.clone());
