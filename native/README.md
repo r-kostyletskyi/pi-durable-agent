@@ -118,7 +118,8 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
       The width is 264 by default, 204 to 464 and never past 40% of the window (`sidebar_width.rs`), kept
       in prefs as `sidebar_width`; a smaller window holds the pane under the cap and a bigger one gives the
       saved width back (`Shell::wanted`). Folded (`sidebar_collapsed`) it is a 37-point rail of state marks and
-      the button that opens it, built as a plain row (web draws no resize handle there) whose marks are the list's own
+      the button that opens it, beside the `SplitView` whose pane closes on its spring (the list fades out inert, and
+      a closed pane has no grip, as web draws no resize handle there); its marks are the list's own
       rows, grouped and paged as the list has them with the headers hidden, in a `virtual_rows` (`sessions::rail_rows`). `SplitView` has no title bar band and no toggle here (`titlebar(false)`,
       `hide_sidebar_toggle()`), and its one hairline is the soft edge (`Kit::c.border_muted`, set in
       `Theme::kit`). Its header is web's: Home, the archive switch, Search, New session

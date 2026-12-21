@@ -246,7 +246,17 @@ fn collapsing_folds_the_sidebar_to_its_rail_and_the_choice_is_kept() {
     rt.click("collapse");
     rt.settle_all();
     assert!(rt.state.shell.collapsed);
-    assert!(rt.find("expand").is_some() && rt.find("collapse").is_none());
+    assert!(rt.find("expand").is_some());
+    // The folded list stays mounted for its fade, but nothing in it takes a press or Tab.
+    assert!(
+        rt.elements()
+            .iter()
+            .filter(|e| e.key.as_deref() == Some("collapse"))
+            .all(|e| e.inert)
+    );
+    // The conversation takes what the rail leaves, not the whole window beside it.
+    let (main, _) = rt.presented("main-pane").unwrap();
+    assert!(main[0] + main[2] <= DESKTOP.0 + 0.5, "{main:?}");
     rt.state.prefs.flush();
     assert!(Prefs::at(&prefs).sidebar_collapsed());
     assert!(Shell::new(&Prefs::at(&prefs)).collapsed);

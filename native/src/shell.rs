@@ -106,18 +106,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 /// The wide window: the sidebar, with a grip on its edge, or its rail once folded, beside the conversation.
 fn split(s: &State, cx: &mut Cx<State>, window: f32, lights: f32) -> El {
-    if s.shell.collapsed {
-        // Web draws no resize handle on the rail: no grip, no Tab stop and no cursor, so it is no `SplitView`.
-        // The window's own buttons are over the rail, and over the conversation's header once it is narrower
-        // than they are.
-        let past_rail = (lights - sidebar_width::RAIL).max(0.0);
-        return row()
-            .w_full()
-            .h_full()
-            .child(sidebar::rail(s, lights))
-            .child(conversation::view(s, cx, false, past_rail));
-    }
-    let main = conversation::view(s, cx, false, 0.0);
+    let collapsed = s.shell.collapsed;
+    // One tree either way, so folding is the pane closing on its spring rather than a jump to another layout.
+    // Web draws no resize handle on the rail: the closed pane has no grip, no Tab stop and no cursor. The
+    // window's own buttons are over the rail, and over the conversation's header once it is narrower than they are.
+    let rail = collapsed.then(|| sidebar::rail(s, lights));
+    let past_rail = if collapsed {
+        (lights - sidebar_width::RAIL).max(0.0)
+    } else {
+        0.0
+    };
+    let main = conversation::view(s, cx, false, past_rail);
+    let mut pane = s.shell.sidebar;
+    pane.set_open(!collapsed);
     let cap = sidebar_width::cap(window);
     let split = SplitView::new(main)
         .key("shell")
@@ -132,27 +133,30 @@ fn split(s: &State, cx: &mut Cx<State>, window: f32, lights: f32) -> El {
         .grip_labels("Resize sidebar", "")
         .region_labels("Sessions", "")
         .on_sidebar_width_change(move |s: &mut State, width| sidebar_width::changed(s, width, cap));
+    let mut list = sidebar::view(
+        s,
+        lights,
+        s.shell.sidebar.width(),
+        Place::Column,
+        cx.touch_controls(),
+    );
+    // The closed pane keeps the list mounted to fade it out: nothing in it takes a press or Tab meanwhile.
+    if collapsed {
+        list = list.inert();
+    }
     let split = split
-        .sidebar(
-            &s.shell.sidebar,
-            |s: &mut State| &mut s.shell.sidebar,
-            sidebar::view(
-                s,
-                lights,
-                s.shell.sidebar.width(),
-                Place::Column,
-                cx.touch_controls(),
-            ),
-        )
+        .sidebar(&pane, |s: &mut State| &mut s.shell.sidebar, list)
         .build(s.theme.kit());
     // A window that gets smaller brings the sidebar down with it, and a bigger one gives its width back.
-    col()
+    row()
         .w_full()
         .h_full()
+        .children(rail)
         .on_layout_tx(|s: &mut State, rect, tx| {
             if !sidebar_width::fit(s, rect[2]) {
                 tx.live_only();
             }
         })
-        .child(split)
+        // The kit's frame fills its parent: the column gives it what the rail leaves.
+        .child(col().h_full().grow(1.0).min_w(0.0).child(split))
 }
