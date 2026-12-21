@@ -9,3 +9,10 @@ workspace = "../../../native"
 [dependencies]
 pi-durable-agent-native-sdk = { path = "../../../native/sdk" }
 serde = { version = "1.0.230", features = ["derive"] }
+
+# Rune's own Objective-C bindings, the app's rev: iOS records through AVAudioSession and an AudioQueue (`src/ios.rs`).
+[target.'cfg(target_os = "ios")'.dependencies]
+rune-objc = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", features = [
+    "av-foundation",
+    "foundation",
+] }

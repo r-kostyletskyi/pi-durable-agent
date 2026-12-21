@@ -544,6 +544,7 @@ name = "pi-durable-agent-dictation"
 version = "0.0.1"
 dependencies = [
  "pi-durable-agent-native-sdk",
+ "rune-objc",
  "serde",
 ]
 

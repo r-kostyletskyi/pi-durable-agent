@@ -52,10 +52,13 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
 
 `native/` draws the mic beside Send and the Extensions dialog's page, as `web.tsx` and `details.tsx` do.
 
-- **Recording** is Rune's echo-cancelled voice unit (`rune::media::voice`, macOS and iOS), opened at 16 kHz
-  mono, so nothing is resampled here. The same unit plays web's two tones. A thread reads the microphone
-  and stops by itself at the server's 32 MiB cap. It then sends the parts and asks for the text through
-  the `audio` and `transcribe` actions.
+- **Recording** on macOS is Rune's echo-cancelled voice unit (`rune::media::voice`), opened at 16 kHz mono, so
+  nothing is resampled here. The same unit plays web's two tones. A thread reads the microphone and stops by
+  itself at the server's 32 MiB cap. It then sends the parts and asks for the text through the `audio` and
+  `transcribe` actions.
+- **On iOS** (`native/src/ios.rs`) an AudioQueue records the same 16 kHz mono instead, and plays the tones. Rune's
+  voice unit rebuilds itself at every route change there, and each rebuild posts the next one, so a take kept
+  about one second in six. The queue has no echo cancellation: the start tone can reach the recording.
 - **The words** go in at the caret by `web/insert.ts`'s rules (`native/src/insert.rs`), in whichever
   conversation is open when they come, as one undo step. Opening the home page drops a recording
   unsent, as web's unmounted mic does.
@@ -67,7 +70,7 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
 - **Permission**: on macOS a take first asks for the microphone through AVFoundation (Rune's
   `Recorder::request_permission`). The voice unit alone never asks; macOS hands it silence and does not
   list the app under Privacy & Security, Microphone. A refusal is a toast that says where to allow it.
-  iOS asks when the unit's audio session starts.
+  iOS asks when the first recording starts; a refusal there is a toast too.
 - **The bundles** carry `NSMicrophoneUsageDescription` (`native/build.sh` for every Apple target).
   Without it the system ends the app at the first recording.
 - **Unlike web**: the button has no ping ring. Actions time out at 15 s, so a model that loads slower

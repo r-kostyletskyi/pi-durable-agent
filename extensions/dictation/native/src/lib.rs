@@ -2,6 +2,8 @@
 //! transcribed at the caret, and the Extensions dialog's page with the language, the model and the idle time.
 
 mod insert;
+#[cfg(target_os = "ios")]
+mod ios;
 mod record;
 
 use std::thread;

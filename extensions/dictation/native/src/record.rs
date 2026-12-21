@@ -10,7 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pi_durable_agent_native_sdk::Actions;
 use pi_durable_agent_native_sdk::rune::Waker;
-use pi_durable_agent_native_sdk::rune::media::voice::{Voice, VoiceSpec, VoiceState};
+use pi_durable_agent_native_sdk::rune::media::voice::VoiceState;
+#[cfg(not(target_os = "ios"))]
+use pi_durable_agent_native_sdk::rune::media::voice::{Voice, VoiceSpec};
 use pi_durable_agent_native_sdk::serde_json::{Value, json};
 
 use crate::FOLDER;
@@ -101,12 +103,17 @@ fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f3
     allowed()?;
     // Echo cancellation on, as web asks `getUserMedia` for it: the tones and the room's hum reach the model as
     // words otherwise.
+    #[cfg(not(target_os = "ios"))]
     let (voice, mut mic, mut speaker) = Voice::open(
         VoiceSpec::new(RATE, 1)
             .echo_cancellation(true)
             .mic_buffer(Duration::from_secs(2)),
     )
     .map_err(|error| format!("No microphone: {error}"))?;
+    // Rune's voice unit on iOS rebuilds itself in a loop and loses most of the take: `ios.rs` says why.
+    #[cfg(target_os = "ios")]
+    let (voice, mut mic, mut speaker) =
+        crate::ios::open(RATE).map_err(|error| format!("No microphone: {error}"))?;
     // Queued before the start, so the tone plays as the microphone opens.
     let _ = speaker.push(&tone(true));
     voice.start();
@@ -151,7 +158,7 @@ fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f3
 }
 
 /// Asks macOS for the microphone the first time, which also lists the app under Privacy & Security. The voice unit
-/// alone never asks: it is handed silence. iOS asks when the unit's audio session starts.
+/// alone never asks: it is handed silence. iOS asks when `ios.rs` starts its first recording.
 #[cfg(target_os = "macos")]
 fn allowed() -> Result<(), String> {
     use pi_durable_agent_native_sdk::rune::{MicPermission, Recorder};
@@ -198,7 +205,7 @@ fn transcribe(actions: &Actions, heard: &[f32]) -> Result<String, String> {
 }
 
 /// Little-endian 16-bit PCM, clipped and cut toward zero as web's `Int16Array` stores it.
-fn pcm(samples: &[f32]) -> Vec<u8> {
+pub(crate) fn pcm(samples: &[f32]) -> Vec<u8> {
     samples
         .iter()
         .flat_map(|sample| ((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
