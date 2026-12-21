@@ -173,10 +173,9 @@ pub fn list(s: &State, touch: bool) -> El {
                 .iter()
                 .collect::<std::collections::BTreeMap<_, _>>(),
             s.current,
-            // The ages read "5m": a minute is as fine as they are.
+            // The ages read "5m": a minute is as fine as they are. A date past a week is read in the OS's zone, which
+            // is not asked for here (it reads the zone file): a change of zone shows by the next minute.
             (s.now / 60_000.0) as u64,
-            // And a date past a week is read in the OS's zone: a change of zone moves it.
-            rune::time::LocalTime::at(s.now as i64).offset,
             s.theme.flavour,
             touch,
             // Whose menu is open, which keeps its button showing.

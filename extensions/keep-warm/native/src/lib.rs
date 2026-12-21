@@ -71,6 +71,9 @@ struct Warm {
     open: bool,
     next_read: f64,
     answers: Latest<Answer>,
+    /// The chip's tooltip and what it was read from (the last request, and whether the cache was warm): a local
+    /// clock reads the OS's zone file, too slow for every frame.
+    help: Option<((Option<f64>, bool), String)>,
 }
 
 fn call(actions: &Actions, name: &str, session: u64, args: &Value) -> Result<WarmState, String> {
@@ -118,6 +121,7 @@ fn next_line(warm: &WarmState, now: f64) -> String {
 fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let session = s.session();
     let clock = tx.clock();
+    let now = s.now();
     let (actions, waker) = (s.actions(), s.waker());
     let held = s.store_mut().get_mut::<Warm>();
     if let Some(waker) = waker {
@@ -161,6 +165,19 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             (Err(_), None) => {}
         }
         changed = true;
+    }
+    // Read again when the state or the side of the hour it is on changes; a poll comes at least every minute.
+    let held = s.store_mut().get_mut::<Warm>();
+    if let Some(warm) = &held.warm {
+        let from = (
+            warm.last_request,
+            warm.last_request.is_some_and(|last| last + TTL > now),
+        );
+        if held.help.as_ref().is_none_or(|(read, _)| *read != from) {
+            let help = format!("Keep warm: {}", cache_line(warm, now).to_lowercase());
+            held.help = Some((from, help));
+            changed = true;
+        }
     }
     changed
 }
@@ -318,9 +335,9 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
         .key("warm")
         .role("button")
         .label("Keep warm")
-        .help(format!(
-            "Keep warm: {}",
-            cache_line(warm, now).to_lowercase()
+        .help(held.help.as_ref().map_or_else(
+            || format!("Keep warm: {}", cache_line(warm, now).to_lowercase()),
+            |(_, help)| help.clone(),
         ))
         .px(6.0)
         .py(2.0)
