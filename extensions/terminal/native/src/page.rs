@@ -20,14 +20,16 @@ pub(crate) fn header<S: Host>(s: &S, _: &mut Vec<El>) -> Option<El> {
     )
     .on_press(toggle::<S>);
     let badge = (count > 0).then(|| {
-        text(count.to_string())
-            .font(type_::META)
-            .color(t.on_accent)
-            .fill(t.accent)
-            .radius(8.0)
+        // META's line is 18 tall: as wide at least, and half of it round, so one digit is a circle.
+        el().min_w(18.0)
+            .h(18.0)
             .px(4.0)
+            .center()
+            .fill(t.accent)
+            .radius(9.0)
             .absolute(18.0, -4.0)
             .a11y_hidden()
+            .child(text(count.to_string()).font(type_::META).color(t.on_accent))
     });
     Some(el().child(button).children(badge))
 }
