@@ -55,6 +55,8 @@ cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, an
 ./build.sh mac --install                # and copied to /Applications
 ./build.sh windows                      # Windows x64 build, served on the LAN at :8790 until its page's Stop
 ./build.sh windows --once               # and stops after the first full download
+./build.sh clean                        # delete every platform's debug build (tens of GB), keep release ones
+./build.sh clean --all                  # cargo clean: everything in target/
 ```
 
 Headless runs use a virtual clock and do not wait for the network, so a `--snap` without a scene

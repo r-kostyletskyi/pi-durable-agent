@@ -7,6 +7,8 @@
 #   mac           release build, bundled as target/mac/PiDurable.app [--install: copy to /Applications]
 #   windows       Windows x64 cross-build, served on the LAN at :8790 until its page's Stop
 #                 [--once: stop after the first full download]
+#   clean         delete the debug builds of every platform, keep release ones and the bundles
+#                 [--all: `cargo clean`, everything in target/]
 #
 # Overrides: BUNDLE_ID, DEVICE (a UDID or name from `xcrun devicectl list devices`), MAC_APP_SIGN,
 # PI_DURABLE_LOCAL_URL, PI_DURABLE_REMOTE_URL, PORT. Setup and the reasons: native/README.md.
@@ -15,7 +17,7 @@ cd "$(dirname "$0")"
 
 TARGET="${1:-}"
 [[ $# -gt 0 ]] && shift
-PROFILE=debug INSTALL=1 ONCE=0
+PROFILE=debug INSTALL=1 ONCE=0 ALL=0
 [[ $TARGET == mac ]] && INSTALL=0
 die() { echo "build $TARGET: $*" >&2; exit 1; }
 for arg in "$@"; do
@@ -24,6 +26,7 @@ for arg in "$@"; do
         iphone:--no-install | ipad:--no-install) INSTALL=0 ;;
         mac:--install) INSTALL=1 ;;
         windows:--once) ONCE=1 ;;
+        clean:--all) ALL=1 ;;
         *) die "unknown option $arg" ;;
     esac
 done
@@ -261,11 +264,19 @@ server.listen(Number(PORT), "0.0.0.0", () => {
 JS
 }
 
+# Cargo never deletes old artifacts: every change of a dependency, a feature or a platform adds a copy beside the last.
+clean() {
+    du -sh target 2>/dev/null || true
+    if [[ $ALL == 1 ]]; then cargo clean; else rm -rf target/debug target/*/debug; fi
+    du -sh target 2>/dev/null || true
+}
+
 case "$TARGET" in
     iphone) device iPhone ;;
     ipad) device iPad ;;
     sim) sim ;;
     mac) mac ;;
     windows) windows ;;
-    *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+    clean) clean ;;
+    *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
 esac
