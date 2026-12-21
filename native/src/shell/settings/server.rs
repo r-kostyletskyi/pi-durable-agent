@@ -165,7 +165,7 @@ pub fn save(s: &mut State) {
         }
     };
     // Only what was changed becomes a saved address: one left alone stays the built-in or the environment's, and
-    // follows them when they change (a Mac's address on the LAN, which `ios-device.sh` builds in).
+    // follows them when they change (a Mac's address on the LAN, which `build.sh iphone` builds in).
     if local != s.servers.local() {
         s.prefs.set_local_url(&local);
     }

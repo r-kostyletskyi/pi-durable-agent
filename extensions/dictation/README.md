@@ -68,7 +68,7 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
   `Recorder::request_permission`). The voice unit alone never asks; macOS hands it silence and does not
   list the app under Privacy & Security, Microphone. A refusal is a toast that says where to allow it.
   iOS asks when the unit's audio session starts.
-- **The bundles** carry `NSMicrophoneUsageDescription` (`mac-app.sh`, `ios-device.sh`, `ios-sim.sh`).
+- **The bundles** carry `NSMicrophoneUsageDescription` (`native/build.sh` for every Apple target).
   Without it the system ends the app at the first recording.
 - **Unlike web**: the button has no ping ring. Actions time out at 15 s, so a model that loads slower
   than that fails the first dictation; the next one finds it loaded. A cold load took 0.6 s here.

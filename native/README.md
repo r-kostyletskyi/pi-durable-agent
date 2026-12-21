@@ -46,25 +46,26 @@ cargo run -- --snap target/slash.png --scene slash     # a `/` typed: the comman
 cargo run -- --snap target/mention.png --scene mention # an `@` mention: the files that fit it
 cargo run -- --snap target/picker.png --scene picker   # the model picker, its scoped tab
 cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, another model marked
-./ios-device.sh                         # build, sign, install and launch on the connected iPhone
-./ios-device.sh --release
-./ios-device.sh --release --no-install  # build, bundle and sign only: no iPhone needed
-./ios-sim.sh                            # build for the booted iOS Simulator (an iPad), install and launch
-./mac-app.sh                            # release build, bundled as target/mac/PiDurable.app
-./mac-app.sh --install                  # and copied to /Applications
-./windows-share.sh                      # Windows x64 build, served on the LAN at :8790 until its page's Stop
-./windows-share.sh --once               # and stops after the first full download
+./build.sh iphone                       # build, sign, install and launch on the paired iPhone, over Wi-Fi or the cable
+./build.sh ipad                         # the same on the paired iPad
+./build.sh iphone --release
+./build.sh iphone --release --no-install   # build, bundle and sign only: no device needed
+./build.sh sim                          # build for the booted iOS Simulator (an iPad), install and launch
+./build.sh mac                          # release build, bundled as target/mac/PiDurable.app
+./build.sh mac --install                # and copied to /Applications
+./build.sh windows                      # Windows x64 build, served on the LAN at :8790 until its page's Stop
+./build.sh windows --once               # and stops after the first full download
 ```
 
 Headless runs use a virtual clock and do not wait for the network, so a `--snap` without a scene
 shows `Loading sessions…`; the `sample` scene fills the list instead.
 
-The first build takes about 40 s; `ios-device.sh` after that about 10 s.
+The first build takes about 40 s; `build.sh iphone` after that about 10 s.
 
 ## What has been checked
 
 - The same `src/main.rs`, with no platform code, builds and runs on macOS (arm64) and on an
-  iPhone 15 Pro Max (iPhone16,2), installed from this Mac over the cable.
+  iPhone 15 Pro Max (iPhone16,2), installed from this Mac over the cable and over Wi-Fi.
 - The iPhone reads the session list from `https://<Mac>:5192` (`pnpm preview:phone` with mkcert's
   certificate) through the OS's TLS.
 - `--snap` renders the window headless; Rune's `--tree`, `--script` and `--scene` work the same way
@@ -85,15 +86,15 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   target by itself.
 - **Windows builds cross-compile on this Mac** with `cargo-xwin` (`cargo install cargo-xwin --locked`), which
   fetches the MSVC CRT and Windows SDK libraries once (about 1 GB in `~/Library/Caches/cargo-xwin`); the link is
-  Rune's `rust-lld` and nothing here compiles C for that target. `windows-share.sh` serves the `.exe` over plain
+  Rune's `rust-lld` and nothing here compiles C for that target. `build.sh windows` serves the `.exe` over plain
   HTTP on `0.0.0.0`: anyone on the LAN can fetch it or press Stop. The app on Windows reads the server address from
   Settings, so it needs the Mac's LAN server (`pnpm preview:phone`) with mkcert's CA trusted in Windows' store.
 - **iPhone builds go through Rune's `scripts/ios-app`**, taken from the checkout Cargo already
   fetched (`cargo metadata`), not from a clone. `ios-app` looks for the binary in Rune's own
-  `target/`, so `ios-device.sh` builds with Cargo first and passes the binary with `--binary`.
+  `target/`, so `build.sh` builds with Cargo first and passes the binary with `--binary`.
 - **Signing borrows Xcode's team profile.** There is no Xcode project for this app. Xcode makes a
   provisioning profile only for a project it runs, so a throwaway iOS App project with the same
-  bundle id (`dev.vantuh`, the default `BUNDLE_ID`) is run on the iPhone once; `ios-device.sh` then
+  bundle id (`dev.vantuh`, the default `BUNDLE_ID`) is run on the device once; `build.sh` then
   takes the newest unexpired profile for that id from
   `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, signs with the certificate the profile
   names (by SHA-1), and uses the profile's entitlements minus the wildcard `keychain-access-groups`.
@@ -372,7 +373,7 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
 - **Two server addresses**, the same server reached from two places. Each is the environment's at
   start (`PI_DURABLE_LOCAL_URL`, `PI_DURABLE_REMOTE_URL`), else the prefs file's (`local_url`,
   `remote_url`), so a stale file never beats a deliberate override, else the one built in (`option_env!` of the
-  same names), else `http://127.0.0.1:8788` and no remote. An iPhone app has no environment, so `ios-device.sh` builds
+  same names), else `http://127.0.0.1:8788` and no remote. An iPhone app has no environment, so `build.sh iphone` builds
   them in: local is `https://<this Mac's en0 address>:5192`, the HTTPS `pnpm preview:phone` of
   `docs/running.md`, which proxies `/api` to the server; remote is `$PI_DURABLE_REMOTE_URL`, such as
   Tailscale Serve's `https://<machine>.<tailnet>.ts.net:8443`. Rebuild when the Mac's address changes.
@@ -477,9 +478,9 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
 
 ## Platforms
 
-One `src/main.rs` for all of them; what differs is the script that bundles it.
+One `src/main.rs` for all of them; what differs is the target of `build.sh` that bundles it.
 
-- **macOS app** (`mac-app.sh`): `cargo build --release`, then Rune's own bundler, from the checkout Cargo fetched for
+- **macOS app** (`build.sh mac`): `cargo build --release`, then Rune's own bundler, from the checkout Cargo fetched for
   the pinned rev: `scripts/mac-app` is a wrapper of `scripts/mac_app_install.py`, which installs to `~/Applications`
   and launches the app, so the script calls that file's `build` (the Info.plist, the executable, the signature) for
   `target/mac/PiDurable.app` alone. Bundle id `dev.vantuh.pi-durable` (`BUNDLE_ID`), the two server addresses compiled
@@ -492,11 +493,11 @@ One `src/main.rs` for all of them; what differs is the script that bundles it.
   where an ad-hoc one changes with each binary, and macOS keeps asking again about what it was allowed to do.
   `--install` quits a running copy, replaces `/Applications/PiDurable.app` and leaves opening to you.
   A release binary is 59 MiB (no `strip`, no LTO; `strip -x` would make it 48 MiB), the bundle 58 MiB.
-- **iPhone** (`ios-device.sh`): `--release` builds and signs (checked: 51 MiB binary, 52 MiB bundle, against a debug
+- **iPhone** (`build.sh iphone`): `--release` builds and signs (checked: 51 MiB binary, 52 MiB bundle, against a debug
   binary of 82 MiB and a bundle of 211 MiB). `--no-install` stops after the bundle, for a machine without the iPhone.
-- **Bundle ids**: `ios-device.sh` defaults to `dev.vantuh` (the one its provisioning profile is for), `ios-sim.sh` and
-  `mac-app.sh` to `dev.vantuh.pi-durable`, so the simulator's container path and prefs differ from the iPhone's.
-- **iPad** (`ios-sim.sh`, then the same `ios-device.sh` for a real one: an iPhone app bundle from `ios-app` has
+- **Bundle ids**: `build.sh iphone` and `ipad` default to `dev.vantuh` (the one its provisioning profile is for), `sim`
+  and `mac` to `dev.vantuh.pi-durable`, so the simulator's container path and prefs differ from the iPhone's.
+- **iPad** (`build.sh sim`, then `build.sh ipad` for a real one: an iPhone app bundle from `ios-app` has
   `UIDeviceFamily` 1 and 2 and lists all four orientations, with no `UIRequiresFullScreen`, so an iPad runs it
   full-screen, rotated, in Split View and in Slide Over). Checked in the iOS 27.2 simulator, iPad Pro 13-inch (M5),
   reading the live server at `http://127.0.0.1:8788` (the simulator shares the Mac's network; the HTTPS LAN address
@@ -528,11 +529,17 @@ One `src/main.rs` for all of them; what differs is the script that bundles it.
    Until then the install succeeds and the launch fails with `Unable to launch dev.vantuh because
    it has an invalid code signature, inadequate entitlements or its profile has not been explicitly
    trusted by the user`.
-4. The iPhone needs Developer Mode on and must be paired (trusted) with this Mac.
+4. The iPhone needs Developer Mode on and must be paired (trusted) with this Mac, once, over the cable.
 
-A free team's profile lasts 7 days. When it expires, `ios-device.sh` stops with
+After that the cable is not needed: `devicectl` reaches a paired device over the local network while it is awake and
+on the same Wi-Fi as this Mac (a network that isolates its clients blocks it). `build.sh` picks the first paired
+device of the kind asked whose `xcrun devicectl list devices` state is not `unavailable`; a locked one installs but
+does not launch (`the device was not, or could not be, unlocked`). An iPad follows the same steps; the profile covers
+every device Xcode has registered for the team.
+
+A free team's profile lasts 7 days. When it expires, `build.sh` stops with
 `no unexpired profile for dev.vantuh`: press Run in that Xcode project again. `BUNDLE_ID` and
-`DEVICE` (a UDID from `xcrun devicectl list devices`) override the defaults.
+`DEVICE` (a UDID or name from `xcrun devicectl list devices`) override the defaults.
 
 ## Where native still differs from web, and why
 

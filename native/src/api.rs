@@ -40,7 +40,7 @@ impl Servers {
 
     /// Each address is `PI_DURABLE_LOCAL_URL` / `PI_DURABLE_REMOTE_URL` when the app starts, else the
     /// prefs file's, so a stale file never beats a deliberate override; else the one it was built with (an iPhone app has no environment, so
-    /// `ios-device.sh` builds them in), else this Mac's server and no remote.
+    /// `build.sh iphone` builds them in), else this Mac's server and no remote.
     pub fn from_prefs(prefs: &Prefs) -> Self {
         let setting = |pref: Option<String>, name: &str, built: Option<&str>| {
             std::env::var(name)
