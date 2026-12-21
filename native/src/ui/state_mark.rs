@@ -1,8 +1,8 @@
 //! The mark of a session's state, web's `.state-mark`: 8 points square, the same in every list. Working is
-//! four quadrants with the first lit (web's reduced-motion look: this one does not move), finished and not
-//! viewed is a solid square, idle an outline.
+//! four quadrants with one lit, stepping round them as web's `state-quadrant` does (top left held under
+//! reduced motion), finished and not viewed is a solid square, idle an outline.
 
-use rune::{Color, El, el, row};
+use rune::{Color, Cycle, DotCycle, DotCycleDot, El, el};
 
 use crate::protocol::SessionSummary;
 use crate::theme::Theme;
@@ -14,6 +14,17 @@ const QUADRANT: f32 = 3.5;
 const OUTLINE: f32 = 1.5;
 const IDLE: f32 = 0.55;
 const DIM: f32 = 0.28;
+/// Web's loop: 1.6 s, the lit quadrant held a quarter of it at each stop.
+const LOOP: f32 = 1.6;
+const LIT: &[(f32, f32)] = &[(0.0, 1.0), (0.25, 1.0), (0.25, DIM), (1.0, DIM)];
+/// Web's order: bottom left, top left, top right, bottom right; each dot is lit from `phase` of the way round.
+const FAR: f32 = QUADRANT + 1.0;
+const QUADRANTS: [DotCycleDot; 4] = [
+    quadrant(0.0, FAR, 0.0, DIM),
+    quadrant(0.0, 0.0, 0.25, 1.0),
+    quadrant(FAR, 0.0, 0.5, DIM),
+    quadrant(FAR, FAR, 0.75, DIM),
+];
 
 /// A session working through `working` sessions it started, while it does nothing itself: web's "delegated".
 fn delegated(session: &SessionSummary, working: usize) -> bool {
@@ -75,15 +86,31 @@ pub fn view_with(t: &Theme, session: &SessionSummary, working: usize) -> El {
     }
 }
 
+const fn quadrant(x: f32, y: f32, phase: f32, still: f32) -> DotCycleDot {
+    DotCycleDot {
+        x,
+        y,
+        size: QUADRANT,
+        radius: 0.0,
+        still,
+        cycle: Some(Cycle {
+            period: LOOP,
+            phase,
+            stops: LIT,
+            still,
+            fps: 30.0,
+        }),
+    }
+}
+
 fn working(ink: Color) -> El {
-    let cell = |lit: bool| {
-        el().w(QUADRANT)
-            .h(QUADRANT)
-            .fill(ink)
-            .opacity(if lit { 1.0 } else { DIM })
-    };
-    let line = |first: bool| row().gap(1.0).child(cell(first)).child(cell(false));
-    rune::col().gap(1.0).child(line(true)).child(line(false))
+    el().w(SIDE).h(SIDE).dot_cycle(DotCycle {
+        view: SIDE,
+        color: ink,
+        fps: 30.0,
+        dots: &QUADRANTS,
+        essential: false,
+    })
 }
 
 #[cfg(test)]
@@ -96,6 +123,23 @@ mod tests {
             .unwrap()
             .extend(json.as_object().unwrap().clone());
         serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn one_quadrant_is_lit_at_a_time_going_round_as_on_web() {
+        let lit = |t: f64| {
+            let on: Vec<usize> = (0..4)
+                .filter(|&i| QUADRANTS[i].cycle.unwrap().sample(t) == 1.0)
+                .collect();
+            assert_eq!(on.len(), 1, "at {t}s");
+            (QUADRANTS[on[0]].x, QUADRANTS[on[0]].y)
+        };
+        let order: Vec<_> = [0.2, 0.6, 1.0, 1.4, 1.8].into_iter().map(lit).collect();
+        assert_eq!(
+            order,
+            [(0.0, FAR), (0.0, 0.0), (FAR, 0.0), (FAR, FAR), (0.0, FAR)]
+        );
+        assert_eq!(QUADRANTS.map(|q| q.still), [DIM, 1.0, DIM, DIM]);
     }
 
     #[test]
