@@ -168,7 +168,18 @@ fn main() {
             ..Chrome::DEFAULT
         })
         .on_ime(extensions::ime)
-        .on_key_capture(extensions::key);
+        .on_key_capture(extensions::key)
+        // A minimised window's frame is not one to reopen at.
+        .on_placement(|s: &mut State, placement, _| {
+            if !placement.minimized {
+                s.prefs.set_window_placement(placement);
+            }
+            false
+        });
+    let app = match prefs::Prefs::open().window_placement() {
+        Some(placement) => app.window_placement(placement),
+        None => app,
+    };
     let handle = app.handle();
     app.on_ready(move |_| {
         handle.update(|s, tx| {

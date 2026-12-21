@@ -10,8 +10,20 @@ use crate::diff::DiffLayout;
 use crate::persist::Writer;
 use crate::theme::Flavour;
 use crate::width::Width;
+use rune::WindowPlacement;
 
 const APP_ID: &str = "pi-durable-agent";
+
+/// `WindowPlacement` as a tuple the prefs store reads back: position, content size, scale, maximized, full
+/// screen, and the frame a maximized window restores to.
+type SavedPlacement = (
+    (i32, i32),
+    (u32, u32),
+    f64,
+    bool,
+    bool,
+    Option<((i32, i32), (u32, u32))>,
+);
 
 /// What was read when the app started, and the writer that keeps the file after. Reads are of the first and
 /// only copy in memory, so nothing here waits on the disk but `open`, before the first frame.
@@ -159,6 +171,34 @@ impl Prefs {
         self.writer.set("sidebar_collapsed", collapsed);
     }
 
+    /// Where the window was and how big when it last moved or resized: where it reopens.
+    pub fn window_placement(&self) -> Option<WindowPlacement> {
+        self.read.get::<SavedPlacement>("window").map(
+            |(position, content_size, scale, maximized, full_screen, restore)| WindowPlacement {
+                position,
+                content_size,
+                scale,
+                maximized,
+                full_screen,
+                restore,
+                ..WindowPlacement::default()
+            },
+        )
+    }
+
+    /// Queued: a drag reports a placement every idle turn, and the writer keeps only the last.
+    pub fn set_window_placement(&self, placement: WindowPlacement) {
+        let saved: SavedPlacement = (
+            placement.position,
+            placement.content_size,
+            placement.scale,
+            placement.maximized,
+            placement.full_screen,
+            placement.restore,
+        );
+        self.writer.set("window", saved);
+    }
+
     /// Another store in the same folder, for what grows (`history.json`): rewriting `prefs.json` on every
     /// send would carry it along. In memory when these prefs are.
     pub fn sibling(&self, file: &str) -> rune::prefs::Prefs {
@@ -208,6 +248,19 @@ mod tests {
         let again = Prefs::at(&file);
         assert_eq!(again.last_session(), Some(7));
         assert_eq!(again.diff_layout(), DiffLayout::Split);
+        assert_eq!(again.window_placement(), None);
+
+        let placement = WindowPlacement {
+            position: (-1200, 40),
+            content_size: (2400, 1600),
+            scale: 2.0,
+            maximized: true,
+            restore: Some(((10, 20), (800, 600))),
+            ..WindowPlacement::default()
+        };
+        again.set_window_placement(placement);
+        again.flush();
+        assert_eq!(Prefs::at(&file).window_placement(), Some(placement));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
