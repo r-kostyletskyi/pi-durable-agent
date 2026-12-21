@@ -21,7 +21,8 @@ type At = { tab: number };
 /** One tab of the folder: `title` is what runs in it now, the shell or its foreground program. */
 export type Tab = { id: number; title: string; exited: boolean };
 
-export type Output = { seq: number; data: string; exited: boolean };
+/** `cols` and `rows`: the size the shell has now, which the page that resized it last chose. */
+export type Output = { seq: number; data: string; exited: boolean } & Size;
 
 /** What the shell is running now, both by name: the shell itself, or the program in the foreground. */
 export type Running = { shell: string; foreground: string };

@@ -77,7 +77,7 @@ node-pty builds from source the bit is already set and the step does nothing.
   the whole screen instead of leaving what the 256 KB buffer cut in half.
 - **Actions:** `list` (the folder's tabs: `id`, `title`, `exited`), `create` (a new tab, answering
   its `id`), and, each with `tab`: `open` (attach, or start a new shell in a tab whose shell ended,
-  `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, and `wait` in milliseconds, 25 000 at most and by default; `null` when nothing came in that time), `resize`
+  `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, and `wait` in milliseconds, 25 000 at most and by default; `null` when nothing came in that time; an answer also says the shell's `cols` and `rows`), `resize`
   (`{ cols, rows }`), `state` (the shell's name and the foreground program's, from `pty.process`),
   `close` (kill, keep the tab) and `remove` (kill, drop the tab). Sizes are integers from 1 to 32767,
   tabs whole numbers from 1; every other argument is checked at the boundary and refused with a 400.
@@ -100,10 +100,13 @@ web and the native client see the same shells.
   Rune's `grid` draws it, rebuilding only the rows Ghostty marks changed. Colours are the theme's: `ink`, `sunken`,
   `accent` for the cursor, and `Theme::ansi` for the ANSI sixteen, as web's `terminal-theme.ts` maps them. The type
   is web's: `JetBrainsMonoNL Nerd Font` Light 14.5, else `JetBrainsMono Nerd Font`, else the app's JetBrains Mono.
-- **A tab is attached when the page shows it**, once the page has measured its room, so the scrollback replays at
-  the size it is shown at; replayed queries are not answered. A reader thread long-polls `read` with a 10-second
-  `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order. A tab stays
-  attached while the folder is open, so switching back to it shows it at once.
+- **A tab is attached while the page shows it**, as web mounts only the tab on screen: once the page has measured
+  its room, so the scrollback replays at the size it is shown at (replayed queries are not answered), and again each
+  time it is shown, so the shell takes this device's size back and a full-screen program redraws for it. The page
+  comes back to the tab the folder showed last on this device. A reader thread long-polls `read` with a 10-second
+  `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order.
+- **The device in use has the size.** Every answer says the size the shell has (`cols`, `rows`); when another
+  device's page resized it, a key, a paste or a press here gives it this page's size back.
 - **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes, `⌘C` (Ctrl+Shift+C)
   copies the selection, `⌘F` (Ctrl+Shift+F) finds. The input method works at the cursor (dead keys, CJK, dictation,
   a phone's keyboard); a multi-line commit goes in as a paste. The screen's key starts with the SDK's `OWN_KEYS`, so

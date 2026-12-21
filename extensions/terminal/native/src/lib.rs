@@ -108,6 +108,8 @@ struct Attached {
     link: Link,
     /// `open` answered: the scrollback is on the screen.
     ready: bool,
+    /// The size the shell has, as the server said last: another device's page may have resized it.
+    size: Option<(u16, u16)>,
     exited: bool,
     failed: Option<String>,
 }
@@ -145,6 +147,21 @@ struct Panel {
 impl Panel {
     fn screen(&mut self) -> Option<&mut Attached> {
         self.attached.get_mut(&self.active?)
+    }
+
+    /// The shell takes this page's size back when it is typed into or pressed, after another device's page
+    /// resized it: the one in use wins, as a page that attaches does.
+    fn claim(&mut self) {
+        let Some(fit) = self.fit else {
+            return;
+        };
+        if let Some(tab) = self.screen()
+            && tab.ready
+            && tab.size.is_some_and(|size| size != fit)
+        {
+            tab.link.resize(fit.0, fit.1);
+            tab.size = Some(fit);
+        }
     }
 }
 
@@ -211,6 +228,8 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let intent = places
         .intent
         .take_if(|(folder, _)| cwd.as_deref() == Some(folder.as_str()));
+    // The tab this folder showed last, on this device: the page comes back to it, as web's does.
+    let last = cwd.as_ref().and_then(|cwd| places.last.get(cwd).copied());
     let (actions, waker, theme) = (s.actions(), s.waker(), *s.theme());
     let held = s.store_mut().get_mut::<Panel>();
     if let Some(waker) = &waker {
@@ -265,11 +284,11 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             Ok(tabs) => {
                 held.attached
                     .retain(|id, _| tabs.iter().any(|tab| tab.id == *id));
-                if !held
-                    .active
-                    .is_some_and(|id| tabs.iter().any(|tab| tab.id == id))
-                {
-                    held.active = tabs.first().map(|tab| tab.id);
+                let listed = |id: &u64| tabs.iter().any(|tab| tab.id == *id);
+                if !held.active.is_some_and(|id| listed(&id)) {
+                    held.active = last
+                        .filter(listed)
+                        .or_else(|| tabs.first().map(|tab| tab.id));
                 }
                 held.tabs = tabs;
                 // Web's page: a folder with no tab gets its first when the page opens.
@@ -315,6 +334,10 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         }
         changed = true;
     }
+    // Web mounts only the tab on screen: a tab shown again attaches afresh, so the shell takes this page's size
+    // and a full-screen program redraws for it, though another device's page resized it meanwhile.
+    let shown = held.active.filter(|_| held.open);
+    held.attached.retain(|id, _| Some(*id) == shown);
     // The tab on screen is attached once the page has measured its room: the scrollback replays at the size
     // it is shown at, so its lines wrap where the shell wrapped them.
     if held.open
@@ -332,6 +355,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
                         screen,
                         link,
                         ready: false,
+                        size: None,
                         exited: false,
                         failed: None,
                     },
@@ -346,6 +370,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         for came in tab.link.take() {
             match came {
                 Came::Opened(Ok(output)) => {
+                    tab.size = output.size();
                     tab.screen.feed(output.data.as_bytes(), true);
                     tab.ready = true;
                     tab.exited = output.exited;
@@ -356,6 +381,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
                 }
                 Came::Opened(Err(error)) | Came::Failed(error) => tab.failed = Some(error),
                 Came::Output(output) => {
+                    tab.size = output.size().or(tab.size);
                     let replies = tab.screen.feed(output.data.as_bytes(), false);
                     tab.link.write(replies);
                     tab.exited = output.exited;
@@ -443,6 +469,9 @@ fn ime<S: Host>(s: &mut S, ime: &Ime, _: &mut Tx) -> bool {
     let held = s.store_mut().get_mut::<Panel>();
     if !held.focused {
         return false;
+    }
+    if matches!(ime, Ime::Commit(_)) {
+        held.claim();
     }
     let Some(tab) = held.screen() else {
         return false;

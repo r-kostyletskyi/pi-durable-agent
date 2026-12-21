@@ -147,7 +147,12 @@ class Shell {
         // The buffer's first character, so a reader that fell behind it gets what is left from its start.
         const from = Math.max(0, after - (this.#seq - this.#data.length));
 
-        return { seq: this.#seq, data: this.#data.slice(from), exited: this.#exited };
+        return {
+            seq: this.#seq,
+            data: this.#data.slice(from),
+            exited: this.#exited,
+            ...this.#size,
+        };
     }
 
     /** The output after `after`, or the wait for it: null when nothing came in `wait` milliseconds. */

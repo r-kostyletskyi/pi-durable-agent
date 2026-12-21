@@ -145,6 +145,16 @@ void describe("terminal", () => {
         assert.doesNotMatch(second.data, /ENO/, "an answer carries the new output only");
     });
 
+    void it("says the size the page that resized the shell last chose", async () => {
+        const shell = await start();
+
+        assert.deepEqual([shell.cols, shell.rows], [80, 24]);
+        await call("resize", { cols: 100, rows: 30 });
+        const output = await until(shell, (seen) => seen.cols === 100);
+
+        assert.deepEqual([output.cols, output.rows], [100, 30]);
+    });
+
     void it("makes a running program redraw when a page attaches again", async () => {
         const shell = await start();
 

@@ -24,6 +24,17 @@ pub struct Output {
     pub seq: u64,
     pub data: String,
     pub exited: bool,
+    /// The size the shell has now, which the page that resized it last chose; a server before it says none.
+    #[serde(default)]
+    pub cols: Option<u16>,
+    #[serde(default)]
+    pub rows: Option<u16>,
+}
+
+impl Output {
+    pub fn size(&self) -> Option<(u16, u16)> {
+        self.cols.zip(self.rows)
+    }
 }
 
 /// What the reader brings back.

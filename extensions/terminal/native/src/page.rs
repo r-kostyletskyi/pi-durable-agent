@@ -315,6 +315,7 @@ fn fit<S: Host>(s: &mut S, [_, _, w, h]: [f32; 4], cell: (f32, f32)) {
     for tab in held.attached.values_mut() {
         tab.screen.resize(cols, lines, cell);
         tab.link.resize(cols, lines);
+        tab.size = Some((cols, lines));
     }
 }
 
@@ -342,7 +343,9 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if chord(ev, 'v') {
         tx.read_clipboard(|s: &mut S, content, _| {
             let theme = *s.theme();
-            if let Some(tab) = s.store_mut().get_mut::<Panel>().screen() {
+            let held = s.store_mut().get_mut::<Panel>();
+            held.claim();
+            if let Some(tab) = held.screen() {
                 let bytes = tab.screen.paste(content.text());
                 tab.link.write(bytes);
                 tab.screen.draw(&theme, style());
@@ -372,6 +375,7 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn send<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let theme = *s.theme();
     let held = s.store_mut().get_mut::<Panel>();
+    held.claim();
     let mut ev = ev.clone();
     if held.ctrl && matches!(&ev.key, Key::Text(text) if text.chars().count() == 1) {
         held.ctrl = false;
@@ -397,6 +401,9 @@ fn drag<S: Host>(s: &mut S, d: &mut Drag, tx: &mut Tx) {
     let theme = *s.theme();
     let (mods, button) = (tx.mods(), tx.button());
     let held = s.store_mut().get_mut::<Panel>();
+    if d.phase == Phase::Down {
+        held.claim();
+    }
     let size = held.cell.unwrap_or_else(cell);
     let Some(tab) = held.screen() else {
         return;
