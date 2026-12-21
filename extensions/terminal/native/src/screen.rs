@@ -185,6 +185,7 @@ impl Screen {
             .set_action(key::Action::Press)
             .set_key(press.key)
             .set_mods(press.mods)
+            .set_consumed_mods(press.consumed)
             .set_utf8(press.text.clone());
         if let Some(base) = press.unshifted {
             self.event.set_unshifted_codepoint(base);
@@ -505,6 +506,17 @@ mod tests {
         // Application cursor keys, as a full-screen program asks for them.
         s.feed(b"\x1b[?1h", false);
         assert_eq!(typed(&mut s, &up), "\x1bOA");
+        // Kitty's disambiguate mode, as Neovim asks for it: a shifted character is its text, a Ctrl chord a CSI u.
+        s.feed(b"\x1b[>1u", false);
+        let colon = KeyEvent {
+            key: Key::Text(":".into()),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        };
+        assert_eq!(typed(&mut s, &colon), ":");
+        assert_eq!(typed(&mut s, &ctrl_c), "\x1b[99;5u");
     }
 
     #[test]

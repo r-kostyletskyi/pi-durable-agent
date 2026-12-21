@@ -9,6 +9,8 @@ use pi_durable_agent_native_sdk::rune::{Key, KeyEvent};
 pub struct Press {
     pub key: G,
     pub mods: GMods,
+    /// Shift when it made the text (`!`, `:`), so the Kitty protocol sends the text, not a CSI u chord.
+    pub consumed: GMods,
     pub text: Option<String>,
     pub unshifted: Option<char>,
 }
@@ -64,9 +66,18 @@ pub fn press(ev: &KeyEvent) -> Option<Press> {
     mods.set(GMods::SHIFT, m.shift);
     mods.set(GMods::CTRL, ctrl);
     mods.set(GMods::ALT, m.alt);
+    let mut consumed = GMods::empty();
+    consumed.set(
+        GMods::SHIFT,
+        m.shift
+            && text
+                .as_deref()
+                .is_some_and(|t| !t.chars().any(char::is_control)),
+    );
     Some(Press {
         key,
         mods,
+        consumed,
         text,
         unshifted,
     })
