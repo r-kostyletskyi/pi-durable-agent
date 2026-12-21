@@ -49,7 +49,7 @@ if [[ $INSTALL == 1 && -z "${DEVICE:-}" ]]; then
     xcrun devicectl list devices --json-output "$work/devices.json" >/dev/null
     DEVICE="$(node -e '
         const { result } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-        const phone = result.devices.find((d) => d.hardwareProperties.platform === "iOS" && d.connectionProperties.pairingState === "paired");
+        const phone = result.devices.find((d) => d.hardwareProperties.deviceType === "iPhone" && d.hardwareProperties.reality === "physical" && d.connectionProperties.pairingState === "paired");
         process.stdout.write(phone?.hardwareProperties.udid ?? "");
     ' "$work/devices.json")"
     [[ -n "$DEVICE" ]] || die "no paired iPhone: connect it and trust this Mac"
