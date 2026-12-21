@@ -7,7 +7,7 @@ pub use pi_durable_agent_native_sdk::diff::counts;
 use pi_durable_agent_native_sdk::diff::look;
 use rune::tok::TextStyle;
 use rune::{El, col, row, text};
-use rune_kit::diff::{DiffMode, DiffState, DiffView, parse};
+use rune_kit::diff::{DiffLabel, DiffMode, DiffState, DiffView, FoldRow, parse};
 
 use super::markdown::syntax_theme;
 use crate::State;
@@ -161,6 +161,9 @@ pub fn view(s: &State, key: &str, entry: u64, diff: &str, path: Option<&str>) ->
             },
         )
         .key(format!("{key}/lines"))
+        // Pierre's separator without its words: a fold between hunks is a bare band, no count, no `@@`.
+        .fold_row(FoldRow::LineInfo)
+        .labels(|label| matches!(label, DiffLabel::UnmodifiedLines(_)).then(String::new))
         .look(look(t))
         .syntax_theme(syntax_theme(t))
         .code_font(TextStyle {
