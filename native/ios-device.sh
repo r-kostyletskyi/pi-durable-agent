@@ -71,10 +71,23 @@ rune="$(cargo metadata --format-version 1 | node -e '
     process.stdout.write(require("node:path").resolve(rune.manifest_path, "../../.."));
 ')"
 app="target/ios/device/$PROFILE"
+# The app icon is web's home-screen one, as an asset catalog, as Xcode builds it. 180 px is the iPhone's own size,
+# so the 1024 px copy actool asks for loses nothing there.
+icons=target/ios/AppIcon.xcassets
+mkdir -p "$icons/AppIcon.appiconset"
+sips -z 1024 1024 ../web/public/icons/apple-touch-icon.png --out "$icons/AppIcon.appiconset/icon.png" >/dev/null
+echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' \
+    >"$icons/AppIcon.appiconset/Contents.json"
 "$rune/scripts/ios-app" -p pi-durable-agent-native --target device \
     --binary "target/aarch64-apple-ios/$PROFILE/pi-durable-agent-native" \
-    --name PiDurable --bundle-id "$BUNDLE_ID" --out "$app" \
+    --icon "$icons" --name PiDurable --bundle-id "$BUNDLE_ID" --out "$app" \
     --sign "$identity" --provisioning-profile "$profile" --entitlements "$work/entitlements.plist"
+# Rune's bundler writes only a top-level CFBundleIconName, which iOS ignores: the icon shows with actool's
+# CFBundleIcons, so they go in here and the bundle is signed again.
+plist="$app/PiDurable.app/Info.plist"
+plutil -replace CFBundleIcons -json '{"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60"],"CFBundleIconName":"AppIcon"}}' "$plist"
+plutil -replace 'CFBundleIcons~ipad' -json '{"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60","AppIcon76x76"],"CFBundleIconName":"AppIcon"}}' "$plist"
+codesign --force --sign "$identity" --entitlements "$work/entitlements.plist" "$app/PiDurable.app"
 
 [[ $INSTALL == 1 ]] || { echo "ios-device: built $app/PiDurable.app"; exit 0; }
 xcrun devicectl device install app --device "$DEVICE" "$app/PiDurable.app"

@@ -40,13 +40,22 @@ export MAC_APP_SIGN="${MAC_APP_SIGN:-$(security find-identity -v -p codesigning 
 app=target/mac/PiDurable.app
 rm -rf "$app"
 mkdir -p target/mac
+# The app icon is web's, ../web/public/icons/icon-512.png; no 512@2x, which would only upscale it.
+iconset=target/mac/icon.iconset
+rm -rf "$iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z $size $size ../web/public/icons/icon-512.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    [[ $size == 512 ]] || sips -z $((size * 2)) $((size * 2)) ../web/public/icons/icon-512.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o target/mac/icon.icns
 python3 - "$rune/scripts" "$app" "$BUNDLE_ID" <<'PY'
 import argparse, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import mac_app_install
 args = argparse.Namespace(name="PiDurable", id=sys.argv[3], exe="PiDurable", bin="target/release/pi-durable-agent-native",
-                          bundle=None, icon=None, scheme=None, mic=None)
+                          bundle=None, icon="target/mac/icon.icns", scheme=None, mic=None)
 mac_app_install.build(Path(sys.argv[2]), args)
 PY
 codesign --verify --strict "$app" || die "the bundle's signature does not verify"

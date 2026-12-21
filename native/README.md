@@ -577,7 +577,7 @@ depends on it:
   web's reduced-motion look), the favicon on the collapsed rail (it is on Home), extensions' status items, header items and home groups, the
   folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);
 - platforms: a Windows cross-build, and on an iPad what `Platforms` says was not tried (rotation, Split View, the keyboard,
-  the pointer); the macOS app is not notarized, an icon, a launch screen and a version number that moves are not made.
+  the pointer); the macOS app is not notarized, a launch screen and a version number that moves are not made.
 
 Left for later, on purpose:
 
