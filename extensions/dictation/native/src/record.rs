@@ -11,13 +11,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use pi_durable_agent_native_sdk::Actions;
 use pi_durable_agent_native_sdk::rune::Waker;
 use pi_durable_agent_native_sdk::rune::media::voice::VoiceState;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 use pi_durable_agent_native_sdk::rune::media::voice::{Voice, VoiceSpec};
 use pi_durable_agent_native_sdk::serde_json::{Value, json};
 
 use crate::FOLDER;
 
-/// What the model takes: 16 kHz mono. Rune's voice unit resamples the microphone to it.
+/// What the model takes: 16 kHz mono. The AudioQueue records at it.
 const RATE: u32 = 16_000;
 /// Web's `PART_BYTES` of 16-bit samples: base64 keeps a part well under what the server reads at once.
 const PART_SAMPLES: usize = 150_000;
@@ -101,19 +101,18 @@ impl Drop for Take {
 /// What the microphone heard until `stop`, at `RATE`.
 fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f32>, String> {
     allowed()?;
-    // Echo cancellation on, as web asks `getUserMedia` for it: the tones and the room's hum reach the model as
-    // words otherwise.
-    #[cfg(not(target_os = "ios"))]
+    // Rune's voice unit starts slowly on macOS and rebuilds in a loop on iOS: `queue.rs` says why. Elsewhere it
+    // says it is unsupported.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let (voice, mut mic, mut speaker) =
+        crate::queue::open(RATE).map_err(|error| format!("No microphone: {error}"))?;
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let (voice, mut mic, mut speaker) = Voice::open(
         VoiceSpec::new(RATE, 1)
             .echo_cancellation(true)
             .mic_buffer(Duration::from_secs(2)),
     )
     .map_err(|error| format!("No microphone: {error}"))?;
-    // Rune's voice unit on iOS rebuilds itself in a loop and loses most of the take: `ios.rs` says why.
-    #[cfg(target_os = "ios")]
-    let (voice, mut mic, mut speaker) =
-        crate::ios::open(RATE).map_err(|error| format!("No microphone: {error}"))?;
     // Queued before the start, so the tone plays as the microphone opens.
     let _ = speaker.push(&tone(true));
     voice.start();
@@ -157,8 +156,8 @@ fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f3
     Ok(heard)
 }
 
-/// Asks macOS for the microphone the first time, which also lists the app under Privacy & Security. The voice unit
-/// alone never asks: it is handed silence. iOS asks when `ios.rs` starts its first recording.
+/// Asks macOS for the microphone the first time, which also lists the app under Privacy & Security. iOS asks
+/// when `queue.rs` starts its first recording.
 #[cfg(target_os = "macos")]
 fn allowed() -> Result<(), String> {
     use pi_durable_agent_native_sdk::rune::{MicPermission, Recorder};

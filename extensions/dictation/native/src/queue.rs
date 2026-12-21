@@ -1,24 +1,29 @@
-//! The iPhone's and iPad's microphone without Rune's voice unit, shaped like it so `record.rs` opens one or the other.
+//! The microphone on macOS and iOS through an AudioQueue, shaped like Rune's voice unit so `record.rs` reads it the
+//! same way.
 //!
-//! On iOS Rune's `Voice` rebuilds its unit at every route change, and building the unit posts the next one
-//! (`RouteConfigurationChange`, the same ports), so a take kept about one second in six and whisper guessed the rest.
-//! An AudioQueue does not follow route changes: it records the server's 16 kHz mono 16-bit PCM as it is. It has no
-//! echo cancellation, so the start tone can reach the recording.
+//! Rune's `Voice` does not do here: on macOS its voice-processing unit takes about 1.1 s to start, so the first words
+//! were lost, and on iOS it rebuilds at every route change while building posts the next one
+//! (`RouteConfigurationChange`, the same ports), so a take kept about one second in six. An AudioQueue starts at once,
+//! does not follow route changes, and records the server's 16 kHz mono 16-bit PCM as it is. It has no echo
+//! cancellation, so the start tone can reach the recording.
 
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use pi_durable_agent_native_sdk::rune::media::voice::VoiceState;
+#[cfg(target_os = "ios")]
 use rune_objc::av_foundation::{
     AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
     AVAudioSessionModeDefault, AVAudioSessionSetActiveOptions,
 };
+#[cfg(target_os = "ios")]
 use rune_objc::{NSString, msg_send};
 
 /// A tenth of a second per buffer; three keep the queue fed while one is read.
 const BUFFERS: usize = 3;
 /// `AVAudioSessionRecordPermissionDenied`, the four characters `deny`.
+#[cfg(target_os = "ios")]
 const DENIED: usize = u32::from_be_bytes(*b"deny") as usize;
 
 type Queue = *mut c_void;
@@ -156,6 +161,7 @@ unsafe extern "C" fn played(_: *mut c_void, _: Queue, _: *mut Buffer) {}
 
 /// Asks iOS for a session that records and plays on the speaker. A refusal of the microphone says so; the first
 /// recording asks for it.
+#[cfg(target_os = "ios")]
 fn activate() -> Result<(), String> {
     let session = AVAudioSession::shared_instance();
     // SAFETY: `recordPermission` takes no arguments and answers an `NSUInteger`.
@@ -194,6 +200,9 @@ fn activate() -> Result<(), String> {
         .set_active(true)
         .map_err(|error| format!("AVAudioSession setActive failed: {}", refused(error)))
 }
+
+#[cfg(target_os = "macos")]
+fn deactivate() {}
 
 pub fn open(rate: u32) -> Result<(Voice, Mic, Speaker), String> {
     activate()?;
@@ -244,6 +253,13 @@ pub fn open(rate: u32) -> Result<(Voice, Mic, Speaker), String> {
     Ok((voice, Mic(shared.clone()), Speaker(shared)))
 }
 
+/// macOS has no audio session: `record.rs` asks for the microphone first.
+#[cfg(target_os = "macos")]
+fn activate() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "ios")]
 fn deactivate() {
     let _ = AVAudioSession::shared_instance().set_active_with_options(
         false,
