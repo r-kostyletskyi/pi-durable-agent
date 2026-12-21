@@ -329,9 +329,7 @@ fn menu_overlay(s: &State, layer: &mut Vec<El>) {
                     up: group.above.as_deref(),
                     down: group.below.as_deref(),
                 };
-                menus::overlay(s, &target, layer, |menu| {
-                    menus::folder(t, &info, menus::folder_extensions(s, cwd, menu))
-                });
+                menus::overlay(s, &target, layer, |menu| menus::folder(s, &info, menu));
             }
         }
         Target::Section(id) => {

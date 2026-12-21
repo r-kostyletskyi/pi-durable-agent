@@ -174,7 +174,7 @@ pub struct Half<S> {
     pub commands: Vec<Command<S>>,
     /// Items on a folder's header in the session list (web's `folderItems`).
     pub folder_items: Vec<FolderItem<S>>,
-    /// Items of a folder's menu, above the app's own (web's `folderMenu`).
+    /// Items of a folder's menu, under its New session (web's `folderMenu`).
     pub folder_menu: Vec<FolderMenuItem<S>>,
     /// Sections of the home page, under its groups (web's `home`).
     pub home: Vec<HomeSection<S>>,

@@ -94,9 +94,8 @@ pub fn extensions(s: &State, row: &SessionSummary, mut menu: Menu) -> Menu {
     if any { menu.separator() } else { menu }
 }
 
-/// The extensions' items of a folder's menu, above the app's and apart from them, as a session's.
-pub fn folder_extensions(s: &State, cwd: &str, mut menu: Menu) -> Menu {
-    let mut any = false;
+/// The extensions' items of a folder's menu, under its New session as web's `folder-actions.tsx` has them.
+fn folder_extensions(s: &State, cwd: &str, mut menu: Menu) -> Menu {
     for (folder, item) in crate::extensions::folder_menu(s) {
         let (path, run) = (cwd.to_owned(), item.run);
         menu = menu.item(
@@ -105,9 +104,8 @@ pub fn folder_extensions(s: &State, cwd: &str, mut menu: Menu) -> Menu {
                 .lead(lead(&s.theme, item.icon))
                 .on_select_tx(move |s: &mut State, tx: &mut Tx| run(s, tx, &path)),
         );
-        any = true;
     }
-    if any { menu.separator() } else { menu }
+    menu
 }
 
 /// A session's: Rename, Archive or Restore, Delete.
@@ -205,8 +203,9 @@ pub struct FolderMenu<'a> {
     pub down: Option<&'a str>,
 }
 
-/// A folder's: New session here, Rename, Colour, Section, Move up and down.
-pub fn folder(t: &Theme, info: &FolderMenu<'_>, menu: Menu) -> Menu {
+/// A folder's: New session here and the extensions' items, Rename, Colour, Section, Move up and down.
+pub fn folder(s: &State, info: &FolderMenu<'_>, menu: Menu) -> Menu {
+    let t = &s.theme;
     let cwd = info.cwd.to_owned();
     let new_here = cwd.clone();
     let renamed = cwd.clone();
@@ -258,48 +257,49 @@ pub fn folder(t: &Theme, info: &FolderMenu<'_>, menu: Menu) -> Menu {
             }
         }
     };
-    menu.item(
+    let menu = menu.item(
         MenuItem::new("New session")
             .key("folder-menu/new")
             .lead(lead(t, &PLUS))
             .on_select(move |s: &mut State| {
                 crate::composer::commands::new_session(s, Some(new_here.clone()))
             }),
-    )
-    .separator()
-    .item(
-        MenuItem::new("Rename")
-            .key("folder-menu/rename")
-            .lead(lead(t, &PENCIL))
-            .on_select_tx(move |s: &mut State, tx: &mut Tx| {
-                start_naming_soon(s, tx, Target::Folder(renamed.clone()));
-            }),
-    )
-    .item(
-        MenuItem::new("Colour")
-            .key("folder-menu/colour")
-            .submenu_entries(colours(t, &cwd, info.color)),
-    )
-    .item(
-        MenuItem::new("Section")
-            .key("folder-menu/section")
-            .submenu_entries(sections),
-    )
-    .separator()
-    .item(
-        MenuItem::new("Move up")
-            .key("folder-menu/up")
-            .lead(lead(t, &ARROW_UP))
-            .aria_disabled(!info.can_move_up)
-            .on_select(swap(info.up)),
-    )
-    .item(
-        MenuItem::new("Move down")
-            .key("folder-menu/down")
-            .lead(lead(t, &ARROW_DOWN))
-            .aria_disabled(!info.can_move_down)
-            .on_select(swap(info.down)),
-    )
+    );
+    folder_extensions(s, &cwd, menu)
+        .separator()
+        .item(
+            MenuItem::new("Rename")
+                .key("folder-menu/rename")
+                .lead(lead(t, &PENCIL))
+                .on_select_tx(move |s: &mut State, tx: &mut Tx| {
+                    start_naming_soon(s, tx, Target::Folder(renamed.clone()));
+                }),
+        )
+        .item(
+            MenuItem::new("Colour")
+                .key("folder-menu/colour")
+                .submenu_entries(colours(t, &cwd, info.color)),
+        )
+        .item(
+            MenuItem::new("Section")
+                .key("folder-menu/section")
+                .submenu_entries(sections),
+        )
+        .separator()
+        .item(
+            MenuItem::new("Move up")
+                .key("folder-menu/up")
+                .lead(lead(t, &ARROW_UP))
+                .aria_disabled(!info.can_move_up)
+                .on_select(swap(info.up)),
+        )
+        .item(
+            MenuItem::new("Move down")
+                .key("folder-menu/down")
+                .lead(lead(t, &ARROW_DOWN))
+                .aria_disabled(!info.can_move_down)
+                .on_select(swap(info.down)),
+        )
 }
 
 /// A section's: Rename, Move up and down, Remove section.
