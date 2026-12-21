@@ -24,7 +24,7 @@ every interface, and the app's Settings take `https://<Mac's LAN address>:8788`.
 it is there, plain HTTP otherwise. There is no auth, so anyone on that network can run commands on
 this machine; use it only on a network you trust.
 
-Through Tailscale: `tailscale serve --bg 8443 http://127.0.0.1:8788` puts the server's own
+Through Tailscale: `tailscale serve --bg --https=8443 http://127.0.0.1:8788` puts the server's own
 production build on `https://<machine>.<tailnet>.ts.net:8443/`, tailnet only. That address is HTTPS,
 so the service worker registers and the offline shell works; nothing listens on the local network.
 Check `tailscale serve status` first, so another app's proxy is not replaced. Use Serve, not public
