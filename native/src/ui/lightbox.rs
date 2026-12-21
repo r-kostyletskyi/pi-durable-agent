@@ -159,6 +159,8 @@ pub fn layer(s: &State, cx: &Cx<State>) -> Option<El> {
         Preview::new(|s: &mut State| &mut s.zoom, natural, picture)
             .label(shot.name.clone())
             .leading(caption)
+            // The kit's default `layer_01` is derived from the accent, not a role: web's dialog is `bg-panel`.
+            .bar_fill(t.panel)
             .on_key(keys)
             .on_close(|s: &mut State, _| s.lightbox = None)
             .build(
