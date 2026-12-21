@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use rune::FileHandle;
+
 use crate::State;
 use crate::api::{self, Servers};
 use crate::protocol::{ClientAttachment, UploadedFile};
@@ -52,10 +54,12 @@ pub struct Pending {
     pub upload: Upload,
 }
 
-/// What to upload: a file on disk, or bytes the clipboard held.
+/// What to upload: a file on disk, bytes the clipboard held, or a picked photo (its temporary copy lives as
+/// long as the handle, so the handle goes to the upload thread).
 pub enum Source {
     Path(PathBuf),
     Bytes { name: String, data: Vec<u8> },
+    Handle(FileHandle),
 }
 
 /// The image types the server recognises by extension (`server/image-types.ts`).
@@ -169,6 +173,7 @@ pub fn attach(s: &mut State, session: u64, sources: Vec<Source>) {
                 0,
             ),
             Source::Bytes { name, data } => (name.clone(), data.len() as u64),
+            Source::Handle(file) => (file.name().to_owned(), file.size().unwrap_or(0)),
         };
         let key = s
             .files
@@ -210,6 +215,22 @@ fn upload(servers: &Servers, name: &str, source: Source) -> Result<UploadedFile,
         }
         Source::Bytes { data, .. } if data.len() as u64 > MAX_BYTES => Err(Failure::TooLarge),
         Source::Bytes { data, .. } => api::upload(&servers.current(), name, data).map_err(failed),
+        Source::Handle(file) => {
+            if file.size().is_some_and(|size| size > MAX_BYTES) {
+                return Err(Failure::TooLarge);
+            }
+            let data = file
+                .read_bytes()
+                .map_err(|error| failed(error.to_string()))?;
+            upload(
+                servers,
+                name,
+                Source::Bytes {
+                    name: name.to_owned(),
+                    data,
+                },
+            )
+        }
     }
 }
 

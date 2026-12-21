@@ -113,6 +113,9 @@ pub struct State {
     pub mode: SendMode,
     /// Whether the menu of modes is open.
     pub modes_menu: MenuState,
+    /// The attach button's menu, photo library or files: only iOS has a photo picker (`Tx::pick_photos`), so
+    /// elsewhere it is `None` and the button opens the file picker at once.
+    pub attach_menu: Option<MenuState>,
     /// Files waiting to go with each session's next message.
     pub files: Files,
     /// Where ArrowUp has walked in the open session's sent messages.
@@ -202,6 +205,7 @@ impl State {
             drafts: Drafts::default(),
             mode: SendMode::default(),
             modes_menu: MenuState::default(),
+            attach_menu: cfg!(target_os = "ios").then(MenuState::default),
             files: Files::default(),
             walk: None,
             queue_open: None,

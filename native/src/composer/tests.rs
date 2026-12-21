@@ -429,6 +429,30 @@ fn files_picked_or_dropped_join_the_open_conversation_and_a_drag_over_the_window
 }
 
 #[test]
+fn with_a_photo_library_the_attach_button_offers_it_beside_the_files_and_picked_photos_join() {
+    let (url, requests) = stub::answering(201, r#"{"path":"/u/a.jpg","name":"a.jpg","size":3}"#);
+    let mut s = state(&url);
+    s.attach_menu = Some(rune_kit::MenuState::default());
+    let mut rt = runtime(s, 390.0);
+
+    rt.click("attach");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("attach-files").is_some());
+    rt.click("attach-photos");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.file_dialog().is_some());
+    rt.resolve_file_dialog_handles(Some(vec![rune::FileHandle::from_bytes(
+        "IMG_1.jpg",
+        b"jpg".to_vec(),
+    )]))
+    .unwrap();
+    rt.frame(1.0 / 60.0);
+    let file = &rt.state.files.of(1)[0];
+    assert!(file.name == "IMG_1.jpg" && file.image);
+    assert_eq!(stub::next(&requests).body, b"jpg");
+}
+
+#[test]
 fn the_modes_menu_closes_when_the_run_ends_so_the_next_one_does_not_open_it() {
     let mut s = state("http://127.0.0.1:9");
     s.modes_menu.open();

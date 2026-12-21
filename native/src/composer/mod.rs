@@ -20,9 +20,10 @@ mod send_button;
 pub mod send_modes;
 
 use rune::{
-    ClipboardContent, Cx, El, FileDialogOptions, Key, KeyEvent, Tx, auto_grow, col, el, icon, row,
-    text, text_input,
+    ClipboardContent, Cx, El, FileDialogOptions, Key, KeyEvent, PhotoPickerOptions, Tx, auto_grow,
+    col, el, icon, row, text, text_input,
 };
+use rune_kit::{Menu, MenuItem, Placement};
 
 use crate::extensions;
 use crate::quote::with_quotes;
@@ -66,6 +67,7 @@ fn overlay_open(s: &State) -> bool {
         || s.sessions.deleting.is_some()
         || s.sessions.naming.is_some()
         || s.modes_menu.is_open()
+        || s.attach_menu.as_ref().is_some_and(|menu| menu.is_open())
         || s.shell.working.is_open()
         || s.lightbox.is_some()
 }
@@ -118,8 +120,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
     let uploading = s.files.uploading(session);
 
     let mut layer = Vec::new();
-    let attach = icon_button::view(t, "attach", "Attach a file", &PAPERCLIP, BUTTON, None)
-        .on_press(pick_files);
+    let attach = attach_button(s, &mut layer);
     let stop = busy.then(|| icon_button::danger(t, "stop", "Stop", &SQUARE, BUTTON).on_press(stop));
     let toolbar = row()
         .w_full()
@@ -387,7 +388,48 @@ fn paste(s: &mut State, content: &ClipboardContent, _tx: &mut Tx) -> bool {
     true
 }
 
-/// The attach button: the platform's own picker.
+/// The attach button: the platform's file picker, or where there is a photo library a menu of the two. The
+/// menu's layer goes to `layer`.
+fn attach_button(s: &State, layer: &mut Vec<El>) -> El {
+    let t = &s.theme;
+    let button = icon_button::view(t, "attach", "Attach a file", &PAPERCLIP, BUTTON, None);
+    let Some(menu) = &s.attach_menu else {
+        return button.on_press(pick_files);
+    };
+    Menu::new("attach-menu")
+        .label("Attach")
+        .trigger(button)
+        .open_state(menu, |s: &mut State| s.attach_menu.get_or_insert_default())
+        .placement(Placement::TopStart)
+        .focus_return("draft")
+        .item(
+            MenuItem::new("Photo Library")
+                .key("attach-photos")
+                .on_select_tx(pick_photos),
+        )
+        .item(
+            MenuItem::new("Files")
+                .key("attach-files")
+                .on_select_tx(pick_files),
+        )
+        .build(t.kit(), layer)
+}
+
+/// The system photo picker; HEIC comes as JPEG (`PhotoRepresentation::Compatible`), which the server knows.
+fn pick_photos(_: &mut State, tx: &mut Tx) {
+    let options = PhotoPickerOptions::new().selection_limit(None);
+    tx.pick_photos(options, |s: &mut State, picked, _| match picked {
+        Ok(Some(photos)) => {
+            if let Some(session) = s.current {
+                attachments::attach(s, session, photos.into_iter().map(Source::Handle).collect());
+            }
+        }
+        Ok(None) => {}
+        Err(error) => s.composer_error = Some(format!("Could not open the photo library: {error}")),
+    });
+}
+
+/// The platform's own file picker.
 fn pick_files(_: &mut State, tx: &mut Tx) {
     let options = FileDialogOptions {
         title: "Attach files".into(),
