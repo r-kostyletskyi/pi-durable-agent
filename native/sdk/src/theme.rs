@@ -280,8 +280,8 @@ impl Theme {
     /// Rune's kit, for the components that take one (`Dialog`, `Menu`, `Button`, `SegmentedControl`, `Switch`, ...),
     /// one per flavour. Its palette is derived from this theme's canvas, ink and accent, so what a component draws
     /// that a view did not colour itself still belongs to the theme; sizes, type and spacing are the kit's own. Only
-    /// colours are set from the roles: the scrim, the soft edge, the danger tones, text and icon tones, hover and chosen
-    /// rows, the surface and edge of menus, popovers and popup lists, the dialog's panel and title and the segmented groove.
+    /// colours are set from the roles: the scrim, the soft edge, the danger and success tones, text and icon tones,
+    /// hover and chosen rows, the surface and edge of menus, popovers and popup lists, the dialog's panel and title and the segmented groove.
     /// Where a view can name a role it does.
     pub fn kit(&self) -> &'static Kit {
         static KITS: [OnceLock<Kit>; 4] = [const { OnceLock::new() }; 4];
@@ -306,6 +306,11 @@ impl Theme {
             kit.c.danger.icon = self.danger;
             kit.c.danger.bg = self.danger.alpha(0.2);
             kit.c.danger.border = self.danger.alpha(0.5);
+            // The success tones too: a tree's `+N`, a diff header's count and a copied mark take the ok role.
+            kit.c.success.fg = self.ok;
+            kit.c.success.icon = self.ok;
+            kit.c.success.bg = self.ok.alpha(0.2);
+            kit.c.success.border = self.ok.alpha(0.5);
             // Text and icons of every kit component in the roles: ink, then muted for icons, faint for descriptions.
             kit.c.text_base = self.ink;
             kit.c.text_strong = self.ink;

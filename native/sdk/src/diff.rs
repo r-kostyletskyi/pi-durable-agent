@@ -20,7 +20,8 @@ pub fn counts(t: &Theme, added: usize, removed: usize) -> El {
 /// The diff in the colours of web's `diffOptions`, from the theme's roles.
 pub fn look(t: &Theme) -> DiffLook {
     DiffLook::from_kit(t.kit())
-        .bg(t.sunken)
+        .bg(t.panel)
+        .header(t.panel)
         .text(t.ink)
         .muted(t.muted)
         .faint(t.muted)
