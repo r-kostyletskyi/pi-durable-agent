@@ -109,8 +109,9 @@ session shows that session's conversation, as web's does.
 - **The device in use has the size.** Every answer says the size the shell has (`cols`, `rows`); when another
   device's page resized it, a key, a paste, a press or the window coming to the front gives it this page's size
   back. So does `open`'s answer, when the page was measured again while it was on its way.
-- **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes, `⌘C` (Ctrl+Shift+C)
-  copies the selection, `⌘F` (Ctrl+Shift+F) finds. The input method works at the cursor (dead keys, CJK, dictation,
+- **Keys** go to the shell except `⌘` chords on macOS; `⌘V` or Ctrl+Shift+V pastes, `⌘C` or Ctrl+Shift+C copies the
+  selection, `⌘F` or Ctrl+Shift+F finds (`⌘` only on macOS). Ctrl alone is the shell's: Ctrl+V is its quoted
+  insert, not a paste. A Ctrl chord goes by the physical key, so on another layout Ctrl+С is still `^C`. The input method works at the cursor (dead keys, CJK, dictation,
   a phone's keyboard); a multi-line commit goes in as a paste. A held key repeats: on macOS the half registers
   `ApplePressAndHoldEnabled = NO`, so the accent popup is off app-wide (the composer too) unless the user set it. The screen's key starts with the SDK's `OWN_KEYS`, so
   [Hotkeys](../hotkeys/README.md) leaves it every key but its prefix and the key after it: the prefix twice sends it

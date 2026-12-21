@@ -13,8 +13,9 @@ use std::collections::HashMap;
 use libghostty_vt::key::Mods as GMods;
 use libghostty_vt::mouse;
 use pi_durable_agent_native_sdk::rune::{
-    Cursor, Drag, El, Family, Icon, Ime, Key, KeyEvent, Latest, Mods, Phase, PointerButton,
-    TextEdit, TextStyle, Tx, WakeKey, WheelEvent, col, el, grid, icon, row, text, text_input,
+    Cursor, Drag, El, Family, Icon, Ime, Key, KeyEvent, Latest, Mods, Phase, PhysicalKeyCode,
+    PointerButton, TextEdit, TextStyle, Tx, WakeKey, WheelEvent, col, el, grid, icon, row, text,
+    text_input,
 };
 use pi_durable_agent_native_sdk::rune_kit::ButtonVariant;
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};

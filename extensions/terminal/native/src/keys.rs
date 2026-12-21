@@ -3,7 +3,7 @@
 //! Ported from opencode-rune's `features/terminal-surface/src/input.rs` (MIT, `LICENSE.opencode-rune`).
 
 use libghostty_vt::key::{Key as G, Mods as GMods};
-use pi_durable_agent_native_sdk::rune::{Key, KeyEvent};
+use pi_durable_agent_native_sdk::rune::{Key, KeyEvent, PhysicalKeyCode, dom_code};
 
 /// One key as Ghostty's encoder takes it.
 pub struct Press {
@@ -13,6 +13,12 @@ pub struct Press {
     pub consumed: GMods,
     pub text: Option<String>,
     pub unshifted: Option<char>,
+}
+
+/// The letter on a physical key, as the US layout names it: what a chord means whatever the layout typed.
+pub fn letter(code: Option<PhysicalKeyCode>) -> Option<char> {
+    let name = dom_code(code?)?.strip_prefix("Key")?;
+    name.chars().next().map(|ch| ch.to_ascii_lowercase())
 }
 
 /// `None` for a key the shell does not get: ⌘ chords stay the app's, as do keys with no terminal meaning.

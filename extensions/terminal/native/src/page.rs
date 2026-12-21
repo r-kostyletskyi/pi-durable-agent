@@ -327,20 +327,18 @@ fn cell_at(x: f32, y: f32, (w, h): (f32, f32)) -> (u16, u16) {
     )
 }
 
-/// Whether `ev` is the chord `c` the terminal keeps for itself: ⌘ on macOS, Ctrl+Shift elsewhere, where Ctrl alone
-/// is the shell's.
-fn chord(ev: &KeyEvent, c: char) -> bool {
+/// Whether `ev` is the chord `c` the terminal keeps for itself: Ctrl+Shift, and ⌘ on macOS, where Ctrl alone is the
+/// shell's. By the physical key when there is one, so another layout's letter is the same chord.
+fn chord(ev: &KeyEvent, physical: Option<PhysicalKeyCode>, c: char) -> bool {
     let m = ev.mods;
-    ev.key == Key::Command(c)
-        && if cfg!(target_os = "macos") {
-            m.cmd && !m.shift
-        } else {
-            m.ctrl && m.shift
-        }
+    let on = keys::letter(physical).map_or(ev.key == Key::Command(c), |letter| letter == c);
+    on && ((m.ctrl && m.shift && !m.alt)
+        || (cfg!(target_os = "macos") && m.cmd && !m.ctrl && !m.shift))
 }
 
 fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if chord(ev, 'v') {
+    let physical = tx.physical_key();
+    if chord(ev, physical, 'v') {
         tx.read_clipboard(|s: &mut S, content, _| {
             let theme = *s.theme();
             let held = s.store_mut().get_mut::<Panel>();
@@ -353,16 +351,16 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
         });
         return true;
     }
-    if chord(ev, 'c') {
+    if chord(ev, physical, 'c') {
         let held = s.store_mut().get_mut::<Panel>();
         match held.screen().and_then(|tab| tab.screen.selected()) {
             Some(text) => tx.copy(text),
             // ⌘C with nothing selected is the app's; Ctrl+Shift+C is no interrupt either way.
-            None => return !cfg!(target_os = "macos"),
+            None => return !(cfg!(target_os = "macos") && ev.mods.cmd),
         }
         return true;
     }
-    if chord(ev, 'f') {
+    if chord(ev, physical, 'f') {
         let held = s.store_mut().get_mut::<Panel>();
         held.finding = true;
         tx.focus(FIND, false);
@@ -380,6 +378,17 @@ fn send<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if held.ctrl && matches!(&ev.key, Key::Text(text) if text.chars().count() == 1) {
         held.ctrl = false;
         ev.mods.ctrl = true;
+    }
+    // Ctrl+м is no control character: the shell gets the physical key's, as Ghostty sends it.
+    if ev.mods.ctrl
+        && let Some(letter) = keys::letter(tx.physical_key())
+        && match &ev.key {
+            Key::Text(text) => !text.is_ascii(),
+            Key::Command(ch) => !ch.is_ascii(),
+            _ => false,
+        }
+    {
+        ev.key = Key::Text(letter.to_string());
     }
     let Some(press) = keys::press(&ev) else {
         return false;
@@ -631,4 +640,50 @@ fn tap<S: Host>(s: &mut S, tx: &mut Tx, key: Key) {
         tx,
     );
     tx.focus(SCREEN, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(key: Key, mods: Mods) -> KeyEvent {
+        KeyEvent { key, mods }
+    }
+
+    #[test]
+    fn a_paste_chord_is_read_by_the_physical_key() {
+        let ctrl_shift = Mods {
+            ctrl: true,
+            shift: true,
+            cmd: !cfg!(target_os = "macos"),
+            ..Mods::default()
+        };
+        let ctrl = Mods {
+            ctrl: true,
+            cmd: !cfg!(target_os = "macos"),
+            ..Mods::default()
+        };
+        let v = Some(PhysicalKeyCode::KeyV);
+        // Ctrl+Shift+V pastes whatever the layout typed; Ctrl+V alone is the shell's.
+        assert!(chord(&ev(Key::Text("М".into()), ctrl_shift), v, 'v'));
+        assert!(!chord(&ev(Key::Text("\u{16}".into()), ctrl), v, 'v'));
+        assert!(!chord(&ev(Key::Text("V".into()), ctrl_shift), v, 'c'));
+        // No physical key (a script, a phone's keyboard): the character decides.
+        assert!(chord(&ev(Key::Command('v'), ctrl_shift), None, 'v'));
+        if cfg!(target_os = "macos") {
+            let cmd = Mods {
+                cmd: true,
+                logo: true,
+                ..Mods::default()
+            };
+            assert!(chord(&ev(Key::Command('м'), cmd), v, 'v'));
+        }
+    }
+
+    #[test]
+    fn a_physical_key_names_its_us_letter() {
+        assert_eq!(keys::letter(Some(PhysicalKeyCode::KeyV)), Some('v'));
+        assert_eq!(keys::letter(Some(PhysicalKeyCode::Digit1)), None);
+        assert_eq!(keys::letter(None), None);
+    }
 }
