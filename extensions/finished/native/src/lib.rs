@@ -92,15 +92,18 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let now = tx.clock();
     let rows: Vec<Row> = s.sessions().iter().map(Row::from).collect();
     let held = s.store_mut().get_mut::<Finished>();
-    // A session that works again waits its full time after the next finish.
-    let works = working(&rows);
-    held.due.retain(|(id, _)| !works.contains(id));
-    for id in finished_between(&held.before, &rows) {
-        if !held.due.iter().any(|(due, _)| *due == id) {
-            held.due.push((id, now + SETTLE_S));
+    // The list is the same on most polls (a tick, a streamed frame): nothing started or finished.
+    if rows != held.before {
+        // A session that works again waits its full time after the next finish.
+        let works = working(&rows);
+        held.due.retain(|(id, _)| !works.contains(id));
+        for id in finished_between(&held.before, &rows) {
+            if !held.due.iter().any(|(due, _)| *due == id) {
+                held.due.push((id, now + SETTLE_S));
+            }
         }
+        held.before = rows;
     }
-    held.before = rows;
     let fired: Vec<u64> = held
         .due
         .iter()
