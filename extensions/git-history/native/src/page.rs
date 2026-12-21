@@ -18,6 +18,8 @@ use super::*;
 const ROW: f32 = 53.0;
 /// The commits a folder remembers as opened: enough for the 200 the list can load, plus a branch's worth.
 const SEEN_KEPT: usize = 500;
+/// The "Load older commits" button's key.
+const MORE: &str = "git-history-more";
 
 fn row_key(target: &str) -> String {
     format!("git-history-row/{target}")
@@ -57,6 +59,15 @@ fn targets(history: &History) -> Vec<String> {
         .then(|| WORKING.to_owned())
         .into_iter()
         .chain(history.commits.iter().map(|commit| commit.hash.clone()))
+        .collect()
+}
+
+/// What the list's arrows stop on, by key: the rows, then "Load older commits" while it can load more.
+fn stops(history: &History, limit: usize) -> Vec<String> {
+    targets(history)
+        .iter()
+        .map(|target| row_key(target))
+        .chain((history.more && limit < MOST).then(|| MORE.to_owned()))
         .collect()
 }
 
@@ -246,13 +257,15 @@ fn press<S: Host>(s: &mut S, event: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Place::List => {
-            let drawn = held.history.as_ref().map(targets).unwrap_or_default();
-            let from = tx
-                .focused()
-                .and_then(|key| key.strip_prefix("git-history-row/"))
-                .map(str::to_owned);
+            let drawn = held
+                .history
+                .as_ref()
+                .map(|history| stops(history, held.limit))
+                .unwrap_or_default();
+            let from = tx.focused().map(str::to_owned);
             if let Some(next) = next_row(&drawn, from.as_deref(), by) {
-                focus_row(tx, next);
+                tx.scroll_into_view(next.clone());
+                tx.focus_when_shown(next.clone(), true);
             }
             true
         }
@@ -387,7 +400,7 @@ fn list<S: Host>(t: &Theme, held: &GitHistory) -> El {
                         "Load older commits"
                     },
                 )
-                .key("git-history-more")
+                .key(MORE)
                 .opacity(if last || held.loading { 0.4 } else { 1.0 })
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     if !last && !held_mut(s).loading {
@@ -607,6 +620,16 @@ mod tests {
         assert_eq!(targets(&history), keys(&["working", "a1", "b2"]));
         history.changes = 0;
         assert_eq!(targets(&history), keys(&["a1", "b2"]));
+        assert_eq!(
+            stops(&history, FIRST_PAGE),
+            keys(&["git-history-row/a1", "git-history-row/b2"])
+        );
+        history.more = true;
+        assert_eq!(
+            stops(&history, FIRST_PAGE),
+            keys(&["git-history-row/a1", "git-history-row/b2", MORE])
+        );
+        assert_eq!(stops(&history, MOST).len(), 2);
     }
 
     #[test]
