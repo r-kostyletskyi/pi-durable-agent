@@ -2,7 +2,7 @@
 //! toast that opens it when it is not the one on screen. Subagents give neither. A session works while its own
 //! run or any session below it does, and the signal comes only once it has stayed idle for a moment.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use pi_durable_agent_native_sdk::rune::{AudioClip, AudioClipPlayer, Tx};
 use pi_durable_agent_native_sdk::{Half, Host, SessionRow};
@@ -29,28 +29,27 @@ impl From<&SessionRow<'_>> for Row {
     }
 }
 
-/// Whether the session's own run is busy, or any session started from it, at any depth, is.
-fn working(row: Row, rows: &[Row]) -> bool {
-    // A parent chain is a tree, so the walk ends; `seen` only guards a list that loops.
-    fn walk(at: Row, rows: &[Row], seen: &mut HashSet<u64>) -> bool {
-        at.busy
-            || rows.iter().any(|child| {
-                child.parent == Some(at.id) && seen.insert(child.id) && walk(*child, rows, seen)
-            })
+/// The sessions whose own run is busy, or any session started from it, at any depth, is: each busy row marks
+/// itself and its ancestors, so a poll over a long list stays one pass.
+fn working(rows: &[Row]) -> HashSet<u64> {
+    let parents: HashMap<u64, Option<u64>> = rows.iter().map(|row| (row.id, row.parent)).collect();
+    let mut working = HashSet::new();
+    for row in rows.iter().filter(|row| row.busy) {
+        let mut at = Some(row.id);
+        // An id already marked has had its ancestors marked too; it also ends a list that loops.
+        while let Some(id) = at.filter(|id| working.insert(*id)) {
+            at = parents.get(&id).copied().flatten();
+        }
     }
-    walk(row, rows, &mut HashSet::from([row.id]))
+    working
 }
 
 /// The sessions that stopped working between two lists.
 fn finished_between(before: &[Row], after: &[Row]) -> Vec<u64> {
-    let was: HashSet<u64> = before
-        .iter()
-        .filter(|row| working(**row, before))
-        .map(|row| row.id)
-        .collect();
+    let (was, works) = (working(before), working(after));
     after
         .iter()
-        .filter(|row| was.contains(&row.id) && !working(**row, after))
+        .filter(|row| was.contains(&row.id) && !works.contains(&row.id))
         .map(|row| row.id)
         .collect()
 }
@@ -94,11 +93,8 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let rows: Vec<Row> = s.sessions().iter().map(Row::from).collect();
     let held = s.store_mut().get_mut::<Finished>();
     // A session that works again waits its full time after the next finish.
-    held.due.retain(|(id, _)| {
-        rows.iter()
-            .find(|row| row.id == *id)
-            .is_none_or(|row| !working(*row, &rows))
-    });
+    let works = working(&rows);
+    held.due.retain(|(id, _)| !works.contains(id));
     for id in finished_between(&held.before, &rows) {
         if !held.due.iter().any(|(due, _)| *due == id) {
             held.due.push((id, now + SETTLE_S));
@@ -123,7 +119,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             continue;
         };
         // Subagents finish inside their parent's run; only the parent's end is worth a signal.
-        if ended.parent.is_some() || working(Row::from(ended), &rows) {
+        if ended.parent.is_some() || working(&rows).contains(&id) {
             continue;
         }
         let title = ended.title.unwrap_or("New session").to_owned();
@@ -197,12 +193,21 @@ mod tests {
         assert_eq!(finished_between(&before, &all_idle), [1, 2, 3]);
         assert_eq!(finished_between(&idle_parent, &all_idle), [1, 2, 3]);
         let other_tree = [row(1, true, None), row(2, false, Some(1))];
-        assert!(!working(row(2, false, Some(1)), &other_tree));
+        assert!(
+            !working(&other_tree).contains(&2),
+            "a parent working is not its child working"
+        );
+        assert_eq!(
+            working(&[row(1, false, None), row(2, true, Some(1))]),
+            HashSet::from([1, 2])
+        );
     }
 
     #[test]
     fn a_list_that_loops_ends() {
         let rows = [row(1, false, Some(2)), row(2, false, Some(1))];
-        assert!(!working(rows[0], &rows));
+        assert!(working(&rows).is_empty());
+        let rows = [row(1, true, Some(2)), row(2, false, Some(1))];
+        assert_eq!(working(&rows), HashSet::from([1, 2]));
     }
 }
