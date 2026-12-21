@@ -5,17 +5,22 @@ use std::rc::Rc;
 
 use libghostty_vt::color::{Palette, Rgb};
 use libghostty_vt::effect::{self, ClipboardMime};
-use libghostty_vt::key;
 use libghostty_vt::paste::Options;
+use libghostty_vt::point::Coordinate;
 use libghostty_vt::render::{CellIterator, Dirty, RenderState, RowIterator};
 use libghostty_vt::screen::CellWide;
+use libghostty_vt::search::Search;
 use libghostty_vt::style::{Style, Underline};
 use libghostty_vt::terminal::{ScrollViewport, Terminal};
 use libghostty_vt::{Error, report::SizeReportSize};
+use libghostty_vt::{key, mouse};
 use pi_durable_agent_native_sdk::rune::{Color, GridRow, Span, TextStyle};
 use pi_durable_agent_native_sdk::theme::{Flavour, Theme};
 
 use crate::keys::Press;
+
+mod find;
+mod pointer;
 
 /// Lines kept above the screen.
 const SCROLLBACK: usize = 10_000;
@@ -63,8 +68,21 @@ pub struct Screen {
     cell_iter: CellIterator<'static>,
     encoder: key::Encoder<'static>,
     event: key::Event<'static>,
+    mice: mouse::Encoder<'static>,
+    mouse: mouse::Event<'static>,
     plain: Style,
     flavour: Option<Flavour>,
+    /// Where a selecting drag began, in the screen's rows (scrollback included), so it holds while the view scrolls.
+    anchor: Option<Coordinate>,
+    search: Option<Search<'static>>,
+    /// The match picked last, as `(index, total)`; index 0 is the newest.
+    pub found: Option<(usize, usize)>,
+    /// The search's hits on the screen: row, first column, last column.
+    marks: Vec<(u16, u16, u16)>,
+    /// A change Ghostty does not mark (the selection, the hits): every row is built again.
+    stale: bool,
+    selected: Color,
+    hit: Color,
     pub rows: Vec<Rc<GridRow>>,
     /// The cursor's cell, while it shows on the screen.
     pub cursor: Option<(u16, u16)>,
@@ -109,8 +127,17 @@ impl Screen {
             cell_iter: CellIterator::new()?,
             encoder: key::Encoder::new()?,
             event: key::Event::new()?,
+            mice: mouse::Encoder::new()?,
+            mouse: mouse::Event::new()?,
             plain: Style::default(),
             flavour: None,
+            anchor: None,
+            search: None,
+            found: None,
+            marks: Vec::new(),
+            stale: false,
+            selected: Color::TRANSPARENT,
+            hit: Color::TRANSPARENT,
             rows: Vec::new(),
             cursor: None,
             background: Color::TRANSPARENT,
@@ -166,8 +193,9 @@ impl Screen {
         if self.encoder.encode_to_vec(&self.event, &mut out).is_err() {
             return String::new();
         }
-        // Typing goes back to the live screen, as every terminal does.
+        // Typing goes back to the live screen and drops the selection, as every terminal does.
         let _ = self.term.scroll_viewport(ScrollViewport::Bottom);
+        self.clear();
         String::from_utf8_lossy(&out).into_owned()
     }
 
@@ -187,27 +215,39 @@ impl Screen {
         }
     }
 
-    /// Wheel travel in points: the scrollback moves on the main screen, a full-screen program gets arrows.
-    pub fn wheel(&mut self, dy: f32, cell_h: f32) -> String {
+    /// Wheel travel in points over the cell `at`: a program that reads the mouse gets wheel buttons, the main screen
+    /// scrolls its scrollback, and a full-screen program that does not read the mouse gets arrow keys.
+    pub fn wheel(&mut self, dy: f32, cell_h: f32, at: (u16, u16)) -> String {
         self.scroll += dy / cell_h;
         let lines = self.scroll.trunc();
         self.scroll -= lines;
         if lines == 0.0 {
             return String::new();
         }
+        let count = lines.abs() as usize;
+        if self.tracking() {
+            // Content follows the fingers: moving it down is the wheel turned up.
+            let button = if lines > 0.0 {
+                mouse::Button::Four
+            } else {
+                mouse::Button::Five
+            };
+            return (0..count)
+                .map(|_| self.report(mouse::Action::Press, Some(button), at, key::Mods::empty()))
+                .collect();
+        }
         let alternate = self
             .term
             .active_screen()
             .is_ok_and(|screen| screen == libghostty_vt::screen::Screen::Alternate);
         if !alternate {
-            // Content follows the fingers: moving it down shows older lines.
             let _ = self
                 .term
                 .scroll_viewport(ScrollViewport::Delta(-(lines as isize)));
             return String::new();
         }
         let arrow = if lines > 0.0 { "\u{1b}OA" } else { "\u{1b}OB" };
-        arrow.repeat(lines.abs() as usize)
+        arrow.repeat(count)
     }
 
     /// Builds the rows Ghostty marks dirty, all of them when the theme moved. True when anything changed.
@@ -215,6 +255,7 @@ impl Screen {
         if self.flavour != Some(t.flavour) {
             let _ = self.paint(t);
         }
+        self.mark();
         self.build(style).unwrap_or(false)
     }
 
@@ -229,6 +270,9 @@ impl Screen {
             .set_default_cursor_color(Some(rgb(t.accent)))?
             .set_default_color_palette(Some(palette))?;
         self.flavour = Some(t.flavour);
+        // Web's `selectionBackground`; the hits in the warning tone, faint enough to read through.
+        self.selected = t.raised;
+        self.hit = t.warn.alpha(0.3);
         self.rows.clear();
         Ok(())
     }
@@ -243,12 +287,16 @@ impl Screen {
             rows,
             cursor,
             background,
+            marks,
+            stale,
+            selected,
+            hit,
             ..
         } = self;
         let snapshot = render.update(term)?;
         let dirty = snapshot.dirty()?;
         let lines = usize::from(snapshot.rows()?);
-        let full = dirty == Dirty::Full || rows.len() != lines;
+        let full = dirty == Dirty::Full || rows.len() != lines || *stale;
         let shown = snapshot.cursor()?;
         let caret = shown
             .viewport
@@ -305,9 +353,17 @@ impl Screen {
                     if look.faint {
                         fg = fg.mix(ground, 0.45);
                     }
-                    if caret == Some((col, at.unwrap_or(u16::MAX))) {
+                    let y16 = at.unwrap_or(u16::MAX);
+                    if caret == Some((col, y16)) {
                         bg = Some(block);
                         fg = ground;
+                    } else if cell.is_selected()? {
+                        bg = Some(*selected);
+                    } else if marks
+                        .iter()
+                        .any(|&(row, first, last)| row == y16 && (first..=last).contains(&col))
+                    {
+                        bg = Some(*hit);
                     }
                     if let Some(bg) = bg {
                         match fills.last_mut() {
@@ -374,6 +430,7 @@ impl Screen {
             y += 1;
         }
         *cursor = caret;
+        *stale = false;
         snapshot.set_dirty(Dirty::Clean)?;
         Ok(true)
     }
@@ -448,6 +505,65 @@ mod tests {
         // Application cursor keys, as a full-screen program asks for them.
         s.feed(b"\x1b[?1h", false);
         assert_eq!(typed(&mut s, &up), "\x1bOA");
+    }
+
+    #[test]
+    fn a_double_click_selects_a_word_and_a_drag_the_cells_between() {
+        let mut s = screen();
+        s.feed(b"hello brave world", false);
+        s.press((7, 0), 2);
+        assert_eq!(s.selected().as_deref(), Some("brave"));
+        s.press((0, 0), 1);
+        assert_eq!(s.selected(), None);
+        s.extend((4, 0), false);
+        assert_eq!(s.selected().as_deref(), Some("hello"));
+        // The selection is drawn: its cells are filled.
+        drawn(&mut s);
+        assert!(s.rows[0].fill_count() >= 1);
+    }
+
+    #[test]
+    fn a_link_is_the_programs_own_else_the_address_written_under_the_click() {
+        let mut s = screen();
+        s.feed(
+            b"\x1b]8;;https://a.example/x\x1b\\here\x1b]8;;\x1b\\ and\r\nsee https://b.example/y.",
+            false,
+        );
+        assert_eq!(s.link((1, 0)).as_deref(), Some("https://a.example/x"));
+        // The address runs past the 20 columns: the click on its second row finds all of it.
+        assert_eq!(s.link((10, 1)).as_deref(), Some("https://b.example/y"));
+        assert_eq!(s.link((1, 2)).as_deref(), Some("https://b.example/y"));
+        assert_eq!(s.link((1, 1)), None);
+    }
+
+    #[test]
+    fn find_counts_the_hits_and_selects_the_newest_first() {
+        let mut s = screen();
+        s.feed(b"one ERR\r\ntwo\r\nthree err", false);
+        assert_eq!(s.find("err"), 2);
+        s.step(true);
+        assert_eq!(s.found, Some((0, 2)));
+        assert_eq!(s.selected().as_deref(), Some("err"));
+        s.step(true);
+        assert_eq!(s.selected().as_deref(), Some("ERR"));
+        s.unfind();
+        assert_eq!(s.found, None);
+    }
+
+    #[test]
+    fn the_mouse_goes_to_a_program_only_once_it_asks() {
+        let mut s = screen();
+        assert!(!s.tracking());
+        // Button events, in SGR form.
+        s.feed(b"\x1b[?1000h\x1b[?1006h", false);
+        assert!(s.tracking());
+        let sent = s.report(
+            mouse::Action::Press,
+            Some(mouse::Button::Left),
+            (2, 1),
+            key::Mods::empty(),
+        );
+        assert_eq!(sent, "\x1b[<0;3;2M");
     }
 
     #[test]

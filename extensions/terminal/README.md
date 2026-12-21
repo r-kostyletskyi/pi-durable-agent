@@ -104,14 +104,30 @@ web and the native client see the same shells.
   the size it is shown at; replayed queries are not answered. A reader thread long-polls `read` with a 10-second
   `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order. A tab stays
   attached while the folder is open, so switching back to it shows it at once.
-- **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes. The input method
-  works at the cursor (dead keys, CJK, dictation, a phone's keyboard); a multi-line commit goes in as a paste. The
-  wheel scrolls the scrollback, or sends arrow keys to a full-screen program.
+- **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes, `⌘C` (Ctrl+Shift+C)
+  copies the selection, `⌘F` (Ctrl+Shift+F) finds. The input method works at the cursor (dead keys, CJK, dictation,
+  a phone's keyboard); a multi-line commit goes in as a paste. The screen's key starts with the SDK's `OWN_KEYS`, so
+  [Hotkeys](../hotkeys/README.md)' prefix stays with the shell there, as web's `data-own-keys`.
+- **The pointer.** A press and drag selects, two clicks a word, three a line, Option (Alt) a block; the selection
+  is filled in `raised`, web's selection colour. `⌘`-click (Ctrl-click elsewhere) opens the link under it: the
+  program's own (OSC 8), else an `http(s)://` address written there, across the rows it wrapped onto. A program that
+  reads the mouse (nvim's `mouse=a`, htop) gets presses, drags and the wheel; Shift selects anyway. Otherwise the
+  wheel scrolls the scrollback, or sends arrow keys to a full-screen program; a finger scrolls the same way.
+- **Find** is a bar under the tabs: Ghostty's search over the screen and its scrollback (ASCII letters in either
+  case), the hits on screen tinted in `warn`, the picked one selected and scrolled to, "k of n", Enter or the up
+  arrow for older, the down arrow for newer, Escape or `×` to close.
+- **A phone's key row** under the screen, while a finger drives the window: Esc, Ctrl (held for the next key), Tab,
+  the arrows, `|`, `~`, `/` and `-`. A press on it gives the keyboard back to the screen.
+- **Where folders are listed.** A folder with tabs shows the terminal icon and their count on its header in the
+  session list; a press opens the page on its last tab shown, or its oldest. The home page lists them under
+  Terminals, a row per tab. A folder's and a session's menu have "New terminal". Each opens the folder's session
+  (the open one when it works there, else the folder's newest) and the page. The folders are read every 3 seconds
+  (`folders`). The command `extension.terminal.open` is the header button's, for Hotkeys' `prefix+t`.
 - **Close** asks `state` first and shows web's question when a program other than the shell runs; the folder's only
   tab goes with its shell and closes the page; a stopped shell offers "Start a new shell".
-- **Not yet**: selecting and copying text, mouse reporting to programs (nvim's mouse mode), links, search, a key
-  row for a phone's keyboard, the sidebar's and home page's terminal lists, the folder and session menus' "New
-  terminal", the hotkey.
+- **Unlike web**: the folder icon opens the page at once, with a mouse or a finger, where web lists the tabs on
+  hover or tap first; the home page's group is under the sessions, not in a column beside them. Mouse motion with
+  no button held is not reported (any-event tracking, 1003).
 
 ## Limits
 

@@ -201,6 +201,8 @@ pub fn list(s: &State, touch: bool) -> El {
             touch,
             // Whose menu is open, which keeps its button showing.
             s.sessions.menu.is_open().then_some(&s.sessions.menu_for),
+            // What the extensions' items on the folders' headers read.
+            crate::extensions::folder_items_version(s),
         );
         memo("rows", version, || body(s, touch))
     };
@@ -327,7 +329,9 @@ fn menu_overlay(s: &State, layer: &mut Vec<El>) {
                     up: group.above.as_deref(),
                     down: group.below.as_deref(),
                 };
-                menus::overlay(s, &target, layer, |menu| menus::folder(t, &info, menu));
+                menus::overlay(s, &target, layer, |menu| {
+                    menus::folder(t, &info, menus::folder_extensions(s, cwd, menu))
+                });
             }
         }
         Target::Section(id) => {

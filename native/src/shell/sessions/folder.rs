@@ -41,6 +41,7 @@ pub fn view(s: &State, group: &Group<'_>, touch: bool, holding: Option<u64>) -> 
     } else {
         header.child(title_button(s, group))
     };
+    let header = header.children(crate::extensions::folder_items(s, &cwd));
     let folder_menu = menus::is_open_on(s, &Target::Folder(cwd.clone()));
     let header = if group.cwd == LOOSE {
         header

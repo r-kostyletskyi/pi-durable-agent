@@ -213,6 +213,10 @@ mod tests {
         fn waker(&self) -> Option<Waker> {
             None
         }
+
+        fn run_command(&mut self, _: &mut Tx, _: &str) -> bool {
+            false
+        }
     }
 
     struct Held(SessionSwitch);

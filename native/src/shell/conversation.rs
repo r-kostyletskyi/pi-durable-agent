@@ -80,7 +80,12 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
         )
         .child(el().grow(1.0))
         .children(crate::extensions::status_views(s, "header", &mut layer));
-    let page = crate::extensions::page(s, &mut layer);
+    let touch = cx.touch_controls();
+    let page = crate::extensions::page(
+        s,
+        &pi_durable_agent_native_sdk::PageCx { touch },
+        &mut layer,
+    );
     let body = match page {
         Some(page) => vec![page],
         None => vec![transcript::view(s), composer::view(s, cx, id)],

@@ -2,10 +2,10 @@
 //! core names none of them; `halves` is generated from the folders.
 
 use pi_durable_agent_native_sdk::{
-    Actions, DetailsCx, Half, Host, NewSessionOption, SessionMenuItem, SessionRow, StatusItem,
-    Store, ToolView,
+    Actions, DetailsCx, FolderMenuItem, Half, Host, NewSessionOption, PageCx, SessionMenuItem,
+    SessionRow, StatusItem, Store, ToolView,
 };
-use rune::{El, Icon, Ime, Tx, Waker, el, row};
+use rune::{El, Icon, Ime, KeyEvent, Tx, Waker, el, row};
 
 use crate::State;
 use crate::api;
@@ -118,6 +118,14 @@ impl Host for State {
 
     fn waker(&self) -> Option<Waker> {
         self.waker.clone()
+    }
+
+    fn run_command(&mut self, tx: &mut Tx, id: &str) -> bool {
+        let found = halves_on(self)
+            .flat_map(|(_, half)| half.commands.iter())
+            .find(|command| command.id == id)
+            .map(|command| command.run);
+        found.map(|run| run(self, tx)).is_some()
     }
 }
 
@@ -264,9 +272,52 @@ pub fn overlays(s: &State) -> Option<El> {
 }
 
 /// The page a folder that is on shows in place of the transcript and composer; the first folder wins.
-pub fn page(s: &State, layer: &mut Vec<El>) -> Option<El> {
+pub fn page(s: &State, cx: &PageCx, layer: &mut Vec<El>) -> Option<El> {
     halves_on(s)
-        .find_map(|(folder, half)| Some(half.page?(s, layer)?.key(format!("page/{folder}"))))
+        .find_map(|(folder, half)| Some(half.page?(s, cx, layer)?.key(format!("page/{folder}"))))
+}
+
+/// Hands every key to the halves that are on before the focused element sees it, until one takes it.
+pub fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let handlers: Vec<_> = halves_on(s).filter_map(|(_, half)| half.key).collect();
+    handlers.into_iter().any(|handler| handler(s, ev, tx))
+}
+
+/// The items of a folder's header, keyed by folder, item and path.
+pub fn folder_items(s: &State, cwd: &str) -> Vec<El> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.folder_items.iter().map(move |item| (folder, item)))
+        .filter_map(|(folder, item)| {
+            (item.view)(s, cwd).map(|drawn| {
+                row()
+                    .key(format!("folder/{cwd}/{folder}:{}", item.id))
+                    .child(drawn)
+            })
+        })
+        .collect()
+}
+
+/// What the folders' header items read, for the list's version.
+pub fn folder_items_version(s: &State) -> Vec<u64> {
+    halves_on(s)
+        .flat_map(|(_, half)| half.folder_items.iter())
+        .map(|item| (item.version)(s))
+        .collect()
+}
+
+/// The items of a folder's menu from the folders that are on.
+pub fn folder_menu(s: &State) -> impl Iterator<Item = (&'static str, &FolderMenuItem<State>)> {
+    halves_on(s).flat_map(|(folder, half)| half.folder_menu.iter().map(move |item| (folder, item)))
+}
+
+/// The home page's sections from the folders that are on, keyed by folder and id.
+pub fn home(s: &State) -> Vec<El> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.home.iter().map(move |section| (folder, section)))
+        .filter_map(|(folder, section)| {
+            (section.view)(s).map(|drawn| drawn.key(format!("home/{folder}:{}", section.id)))
+        })
+        .collect()
 }
 
 /// Hands what the input method composed to the halves that are on, until one takes it.

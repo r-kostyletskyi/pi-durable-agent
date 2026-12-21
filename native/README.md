@@ -467,7 +467,11 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   app's parts halves draw with live in the SDK too: `switch`, `alert`, `icon_button`, `text_button`,
   `progress` and `format`. A status item in the `header` slot sits at the end of the conversation's header (web's
   header items); a half's `page` takes the transcript's and the composer's place while it returns one, and its `ime`
-  hears the input method for a caret it draws (`El::ime_cursor`), as `App::on_ime` hands it over. A half is drawn and its
+  hears the input method for a caret it draws (`El::ime_cursor`), as `App::on_ime` hands it over. Its `key` hears every
+  key first (`App::on_key_capture`), unless the focused element's key starts with `OWN_KEYS`, which it checks; its
+  `commands` run by id through `Host::run_command`; `folder_items` sit on a folder's header in the session list (the
+  list's memo takes their `version`), `folder_menu` items open a folder's menu, and `home` sections follow the home
+  page's groups. A half is drawn and its
   poll runs while `GET /api/extensions` (read at start and by Settings) lists its folder as on, so a switch
   in Settings hides it at once. A new or changed half needs a rebuild; there is no live reload.
 

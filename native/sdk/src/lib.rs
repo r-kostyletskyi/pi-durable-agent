@@ -21,7 +21,7 @@ pub use serde_json;
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 
-use rune::{El, Icon, Ime, Tx, Waker};
+use rune::{El, Icon, Ime, KeyEvent, Tx, Waker};
 use serde_json::Value;
 
 /// What the app hands a half: everything a half reads or changes goes through it.
@@ -69,7 +69,13 @@ pub trait Host: 'static {
     fn actions(&self) -> Actions;
     /// Wakes the app's `poll` from another thread; `None` in a test.
     fn waker(&self) -> Option<Waker>;
+    /// Runs a half's command by its id (web's `runShellCommand`); false when no folder that is on has it.
+    fn run_command(&mut self, tx: &mut Tx, id: &str) -> bool;
 }
+
+/// The start of the key of an element that keeps every key while it has the keyboard, a shortcut's prefix too
+/// (web's `data-own-keys`): a terminal's screen.
+pub const OWN_KEYS: &str = "own-keys/";
 
 /// A toast's kind (web's `toast.error`, `toast.warning`, `toast.success`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +133,13 @@ impl Actions {
 }
 
 /// A page as a half draws it: overlays go to the layer, `None` while it shows none.
-pub type Page<S> = fn(&S, &mut Vec<El>) -> Option<El>;
+pub type Page<S> = fn(&S, &PageCx, &mut Vec<El>) -> Option<El>;
+
+/// What a page is drawn for.
+pub struct PageCx {
+    /// A finger, not a mouse, drives the window (`Cx::touch_controls`).
+    pub touch: bool,
+}
 
 /// What one half adds to the app.
 pub struct Half<S> {
@@ -151,6 +163,47 @@ pub struct Half<S> {
     pub page: Option<Page<S>>,
     /// What the input method composes for a caret the half draws itself (`El::ime_cursor`): true when it took it.
     pub ime: Option<fn(&mut S, &Ime, &mut Tx) -> bool>,
+    /// Every key before the focused element sees it (`App::on_key_capture`): true when the half took it.
+    pub key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
+    /// Commands a shortcut runs by id, `extension.<folder>.<name>` (web's `useShellCommand`).
+    pub commands: Vec<Command<S>>,
+    /// Items on a folder's header in the session list (web's `folderItems`).
+    pub folder_items: Vec<FolderItem<S>>,
+    /// Items of a folder's menu, above the app's own (web's `folderMenu`).
+    pub folder_menu: Vec<FolderMenuItem<S>>,
+    /// Sections of the home page, under its groups (web's `home`).
+    pub home: Vec<HomeSection<S>>,
+}
+
+/// A command a shortcut runs.
+pub struct Command<S> {
+    pub id: &'static str,
+    pub run: fn(&mut S, &mut Tx),
+}
+
+/// An item on a folder's header. The list is kept while nothing it reads changes, so `version` says what the item
+/// reads: the list is built again when it moves.
+pub struct FolderItem<S> {
+    pub id: &'static str,
+    /// The folder's path; `None` draws nothing.
+    pub view: fn(&S, &str) -> Option<El>,
+    pub version: fn(&S) -> u64,
+}
+
+/// An item of a folder's menu.
+pub struct FolderMenuItem<S> {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub icon: &'static Icon,
+    /// Runs for the folder's path; a failure is the half's to say.
+    pub run: fn(&mut S, &mut Tx, &str),
+}
+
+/// A section of the home page.
+pub struct HomeSection<S> {
+    pub id: &'static str,
+    /// `None` draws no section.
+    pub view: fn(&S) -> Option<El>,
 }
 
 impl<S> Default for Half<S> {
@@ -168,6 +221,11 @@ impl<S> Default for Half<S> {
             poll: None,
             page: None,
             ime: None,
+            key: None,
+            commands: Vec::new(),
+            folder_items: Vec::new(),
+            folder_menu: Vec::new(),
+            home: Vec::new(),
         }
     }
 }

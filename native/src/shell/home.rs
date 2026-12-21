@@ -123,7 +123,8 @@ pub fn view(s: &State, narrow: bool, lights: f32) -> El {
                 .iter()
                 .filter(|group| !group.rows.is_empty())
                 .map(|group| group_view(s, group)),
-        );
+        )
+        .children(crate::extensions::home(s));
     col()
         .key("home")
         .grow(1.0)

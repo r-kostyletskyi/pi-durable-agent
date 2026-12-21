@@ -167,7 +167,8 @@ fn main() {
             drag_regions: true,
             ..Chrome::DEFAULT
         })
-        .on_ime(extensions::ime);
+        .on_ime(extensions::ime)
+        .on_key_capture(extensions::key);
     let handle = app.handle();
     app.on_ready(move |_| {
         handle.update(|s, tx| {

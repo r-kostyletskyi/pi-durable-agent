@@ -94,6 +94,22 @@ pub fn extensions(s: &State, row: &SessionSummary, mut menu: Menu) -> Menu {
     if any { menu.separator() } else { menu }
 }
 
+/// The extensions' items of a folder's menu, above the app's and apart from them, as a session's.
+pub fn folder_extensions(s: &State, cwd: &str, mut menu: Menu) -> Menu {
+    let mut any = false;
+    for (folder, item) in crate::extensions::folder_menu(s) {
+        let (path, run) = (cwd.to_owned(), item.run);
+        menu = menu.item(
+            MenuItem::new(item.label)
+                .key(format!("folder-menu/{folder}:{}", item.id))
+                .lead(lead(&s.theme, item.icon))
+                .on_select_tx(move |s: &mut State, tx: &mut Tx| run(s, tx, &path)),
+        );
+        any = true;
+    }
+    if any { menu.separator() } else { menu }
+}
+
 /// A session's: Rename, Archive or Restore, Delete.
 pub fn session(t: &Theme, id: u64, archived: bool, pending: bool, menu: Menu) -> Menu {
     menu.item(

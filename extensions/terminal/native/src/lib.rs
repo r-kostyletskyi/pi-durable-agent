@@ -4,19 +4,24 @@
 
 mod keys;
 mod link;
+mod page;
+mod places;
 mod screen;
 
 use std::collections::HashMap;
 
+use libghostty_vt::key::Mods as GMods;
+use libghostty_vt::mouse;
 use pi_durable_agent_native_sdk::rune::{
-    Cursor, El, Family, Icon, Ime, Key, KeyEvent, Latest, TextStyle, Tx, WakeKey, WheelEvent, col,
-    el, grid, row, text,
+    Cursor, Drag, El, Family, Icon, Ime, Key, KeyEvent, Latest, Mods, Phase, PointerButton,
+    TextEdit, TextStyle, Tx, WakeKey, WheelEvent, col, el, grid, icon, row, text, text_input,
 };
 use pi_durable_agent_native_sdk::rune_kit::ButtonVariant;
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
 use pi_durable_agent_native_sdk::{
-    Actions, Half, Host, StatusItem, alert, icon_button, text_button,
+    Actions, Command, FolderItem, FolderMenuItem, Half, HomeSection, Host, PageCx, SessionMenuItem,
+    StatusItem, alert, format, icon_button, text_button,
 };
 use serde::Deserialize;
 
@@ -34,13 +39,26 @@ static PLUS: Icon = Icon {
     view: 24.0,
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M5 12h14"/><path d="M12 5v14"/></g>"#,
 };
+/// Lucide's `chevron-up` and `chevron-down` (ISC, `LICENSE.lucide`).
+static CHEVRON_UP: Icon = Icon {
+    name: "lucide-chevron-up",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m18 15-6-6-6 6"/></g>"#,
+};
+static CHEVRON_DOWN: Icon = Icon {
+    name: "lucide-chevron-down",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m6 9 6 6 6-6"/></g>"#,
+};
 static X: Icon = Icon {
     name: "lucide-x",
     view: 24.0,
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></g>"#,
 };
 
-const SCREEN: &str = "terminal-screen";
+/// The screen keeps every key, a shortcut's prefix too: its key starts with the SDK's `OWN_KEYS`.
+const SCREEN: &str = "own-keys/terminal-screen";
+const FIND: &str = "terminal-find";
 /// Room around the grid, as web's page pads xterm.
 const PAD: f32 = 8.0;
 /// While the page shows, the tabs are read this often (seconds), so a title follows what runs (web's 2 s).
@@ -117,6 +135,11 @@ struct Panel {
     cell: Option<(f32, f32)>,
     focused: bool,
     wants_focus: bool,
+    /// The find bar is open, looking for `query`.
+    finding: bool,
+    query: TextEdit,
+    /// The key row's Ctrl, held for the next key.
+    ctrl: bool,
 }
 
 impl Panel {
@@ -135,11 +158,36 @@ pub fn half<S: Host>() -> Half<S> {
             id: "terminal",
             slot: "header",
             order: 0,
-            view: header::<S>,
+            view: page::header::<S>,
         }],
-        page: Some(page::<S>),
+        page: Some(page::page::<S>),
         poll: Some(poll::<S>),
         ime: Some(ime::<S>),
+        commands: vec![Command {
+            id: "extension.terminal.open",
+            run: page::toggle::<S>,
+        }],
+        folder_items: vec![FolderItem {
+            id: "terminals",
+            view: places::folder_item::<S>,
+            version: places::folder_version::<S>,
+        }],
+        folder_menu: vec![FolderMenuItem {
+            id: "new-terminal",
+            label: "New terminal",
+            icon: &SQUARE_TERMINAL,
+            run: places::new_in_folder::<S>,
+        }],
+        session_menu: vec![SessionMenuItem {
+            id: "new-terminal",
+            label: |_| "New terminal".to_owned(),
+            icon: |_| &SQUARE_TERMINAL,
+            run: places::new_in_session::<S>,
+        }],
+        home: vec![HomeSection {
+            id: "terminals",
+            view: places::home::<S>,
+        }],
         ..Half::default()
     }
 }
@@ -156,7 +204,13 @@ fn parse<T: for<'de> Deserialize<'de>>(
 }
 
 fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
+    let mut changed = places::poll(s, tx);
     let (session, cwd, revision) = (s.session(), s.cwd().map(str::to_owned), s.revision());
+    // A page asked for from a list or a menu opens once its folder's session is the open one.
+    let places = s.store_mut().get_mut::<places::Places>();
+    let intent = places
+        .intent
+        .take_if(|(folder, _)| cwd.as_deref() == Some(folder.as_str()));
     let (actions, waker, theme) = (s.actions(), s.waker(), *s.theme());
     let held = s.store_mut().get_mut::<Panel>();
     if let Some(waker) = &waker {
@@ -165,7 +219,6 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         held.asked.set_waker(waker.clone());
         held.removed.set_waker(waker.clone());
     }
-    let mut changed = false;
     if held.cwd != cwd {
         // Another folder's shells: the threads of these stop, the server keeps the shells.
         *held = Panel {
@@ -177,6 +230,17 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     let Some(session) = session else {
         return changed;
     };
+    if let Some((_, tab)) = intent {
+        held.open = true;
+        held.wants_focus = true;
+        held.list_at = 0.0;
+        match tab {
+            Some(id) => held.active = Some(id),
+            None if !held.creating => create(held, &actions, session),
+            None => {}
+        }
+        changed = true;
+    }
     let cell = *held.cell.get_or_insert_with(cell);
     let due = held.open && tx.clock() >= held.list_at;
     if held.revision != Some(revision) || due {
@@ -314,10 +378,17 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     if let Some(tab) = held.screen() {
         changed |= tab.screen.draw(&theme, style());
     }
+    let shown = held.active.filter(|_| held.open).zip(cwd);
     // Once the grid is drawn: a focus asked for before it exists goes nowhere.
     if held.wants_focus && held.screen().is_some_and(|tab| tab.ready) {
         held.wants_focus = false;
         tx.focus(SCREEN, false);
+    }
+    if let Some((id, cwd)) = shown {
+        s.store_mut()
+            .get_mut::<places::Places>()
+            .last
+            .insert(cwd, id);
     }
     if let Some(error) = failure {
         s.notify(tx, error);
@@ -365,340 +436,6 @@ fn with<S: Host>(s: &mut S, f: impl FnOnce(&mut Panel, &Actions, u64)) {
     if let Some(session) = session {
         f(s.store_mut().get_mut::<Panel>(), &actions, session);
     }
-}
-
-/// The header's button: opens the page, or goes back to the conversation; the folder's tab count beside it.
-fn header<S: Host>(s: &S, _: &mut Vec<El>) -> Option<El> {
-    s.session()?;
-    let t = s.theme();
-    let held = panel(s);
-    let open = held.is_some_and(|held| held.open);
-    let count = held.map_or(0, |held| held.tabs.len());
-    let button = icon_button::view(
-        t,
-        "terminal-open",
-        "Terminal",
-        &SQUARE_TERMINAL,
-        icon_button::ICON,
-        Some(open),
-    )
-    .on_press(|s: &mut S, tx: &mut Tx| {
-        let held = s.store_mut().get_mut::<Panel>();
-        held.open = !held.open;
-        held.wants_focus = held.open;
-        // Read the tabs now, not at the next tick.
-        held.list_at = 0.0;
-        tx.instant();
-    });
-    let badge = (count > 0).then(|| {
-        text(count.to_string())
-            .font(type_::META)
-            .color(t.on_accent)
-            .fill(t.accent)
-            .radius(8.0)
-            .px(4.0)
-            .absolute(18.0, -4.0)
-            .a11y_hidden()
-    });
-    Some(el().child(button).children(badge))
-}
-
-fn page<S: Host>(s: &S, _: &mut Vec<El>) -> Option<El> {
-    let held = panel(s)?;
-    if !held.open {
-        return None;
-    }
-    let t = s.theme();
-    let tab = held.active.and_then(|id| held.attached.get(&id));
-    let listed = held
-        .active
-        .and_then(|id| held.tabs.iter().find(|each| each.id == id));
-    let mut notes = Vec::new();
-    if let Some((_, program)) = &held.confirm {
-        notes.push(confirm::<S>(t, program));
-    }
-    if let Some(error) = tab.and_then(|tab| tab.failed.as_deref()) {
-        notes.push(alert::view(t, error));
-    }
-    let stopped = tab.is_some_and(|tab| tab.exited) || listed.is_some_and(|tab| tab.exited);
-    if stopped {
-        notes.push(restart::<S>(t));
-    }
-    let shown = tab.filter(|tab| tab.ready && !stopped);
-    let body = viewport::<S>(t, held, shown.map(|tab| &tab.screen));
-    Some(
-        col()
-            .key("terminal-page")
-            .grow(1.0)
-            .min_h(0.0)
-            .w_full()
-            .fill(tab.map_or(t.sunken, |tab| tab.screen.background))
-            .child(strip::<S>(t, held))
-            .children(notes)
-            .child(body),
-    )
-}
-
-/// The tabs: each with what runs in it and its own close, then `+`.
-fn strip<S: Host>(t: &Theme, held: &Panel) -> El {
-    let tabs = held.tabs.iter().map(|tab| {
-        let id = tab.id;
-        let on = held.active == Some(id);
-        let title = if tab.title.is_empty() {
-            "shell"
-        } else {
-            &tab.title
-        };
-        row()
-            .key(format!("terminal-tab/{id}"))
-            .gap(2.0)
-            .pl(10.0)
-            .pr(2.0)
-            .h(28.0)
-            .center_y()
-            .radius(6.0)
-            .fill(if on { t.raised } else { t.panel })
-            .role("tab")
-            .label(title.to_owned())
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                let held = s.store_mut().get_mut::<Panel>();
-                held.active = Some(id);
-                held.confirm = None;
-                held.wants_focus = true;
-                tx.instant();
-            })
-            .child(
-                text(title.to_owned())
-                    .font(type_::META)
-                    .color(if on { t.ink } else { t.muted })
-                    .max_lines(1),
-            )
-            .child(
-                icon_button::view(
-                    t,
-                    &format!("terminal-close/{id}"),
-                    "Close tab",
-                    &X,
-                    icon_button::ICON_SM,
-                    None,
-                )
-                .on_press(move |s: &mut S| close(s, id)),
-            )
-    });
-    let plus = icon_button::view(
-        t,
-        "terminal-new",
-        "New terminal",
-        &PLUS,
-        icon_button::ICON_SM,
-        None,
-    )
-    .on_press(|s: &mut S| {
-        with(s, |held, actions, session| {
-            if !held.creating {
-                create(held, actions, session);
-            }
-        });
-    });
-    row()
-        .key("terminal-tabs")
-        .role("tablist")
-        .w_full()
-        .gap(4.0)
-        .px(8.0)
-        .py(4.0)
-        .center_y()
-        .fill(t.panel)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
-        .children(tabs)
-        .child(plus)
-}
-
-/// Close asks the shell what runs first: a program other than the shell gets a question (web's stop dialog).
-fn close<S: Host>(s: &mut S, tab: u64) {
-    with(s, |held, actions, session| {
-        let actions = actions.clone();
-        held.asked.request((), move |()| {
-            (
-                tab,
-                parse(
-                    "state",
-                    call(&actions, session, "state", &json!({ "tab": tab })),
-                ),
-            )
-        });
-    });
-}
-
-fn confirm<S: Host>(t: &Theme, program: &str) -> El {
-    row()
-        .key("terminal-confirm")
-        .role("alertdialog")
-        .w_full()
-        .gap(8.0)
-        .px(12.0)
-        .py(6.0)
-        .center_y()
-        .fill(t.warn.alpha(0.1))
-        .child(
-            text(format!("{program} is running. Close the tab anyway?"))
-                .font(type_::META)
-                .color(t.warn)
-                .grow(1.0),
-        )
-        .child(
-            text_button::destructive(t, "Close")
-                .build(t.kit())
-                .key("terminal-confirm-close")
-                .on_press(|s: &mut S| {
-                    with(s, |held, actions, session| {
-                        if let Some((tab, _)) = held.confirm.take() {
-                            remove(held, actions, session, tab);
-                        }
-                    });
-                }),
-        )
-        .child(
-            text_button::plain("Cancel", ButtonVariant::Ghost)
-                .build(t.kit())
-                .key("terminal-confirm-cancel")
-                .on_press(|s: &mut S, tx: &mut Tx| {
-                    let held = s.store_mut().get_mut::<Panel>();
-                    held.confirm = None;
-                    tx.focus(SCREEN, false);
-                }),
-        )
-}
-
-/// A stopped shell keeps its tab until a new one is asked for (web's "Start a new shell").
-fn restart<S: Host>(t: &Theme) -> El {
-    row()
-        .key("terminal-stopped")
-        .w_full()
-        .gap(8.0)
-        .px(12.0)
-        .py(6.0)
-        .center_y()
-        .child(
-            text("The shell stopped.")
-                .font(type_::META)
-                .color(t.muted)
-                .grow(1.0),
-        )
-        .child(
-            text_button::primary(t, "Start a new shell")
-                .build(t.kit())
-                .key("terminal-restart")
-                .on_press(|s: &mut S| {
-                    let held = s.store_mut().get_mut::<Panel>();
-                    if let Some(id) = held.active {
-                        // A new `open` starts a new shell in the tab.
-                        held.attached.remove(&id);
-                        for tab in held.tabs.iter_mut().filter(|tab| tab.id == id) {
-                            tab.exited = false;
-                        }
-                        held.wants_focus = true;
-                    }
-                }),
-        )
-}
-
-/// The page's room, measured even before a screen is attached; the grid, and the input method's caret on the
-/// cursor while the screen has the keyboard.
-fn viewport<S: Host>(t: &Theme, held: &Panel, screen: Option<&Screen>) -> El {
-    let (cell_w, cell_h) = held.cell.unwrap_or_else(cell);
-    let drawn = screen.map(|screen| {
-        let mut drawn = grid(screen.cols, cell_w, cell_h, screen.rows.clone())
-            .key(SCREEN)
-            .focusable(true)
-            .no_focus_ring()
-            .label("Terminal")
-            .color(t.ink)
-            .on_focus_change(|s: &mut S, focused: bool, _: &mut Tx| {
-                s.store_mut().get_mut::<Panel>().focused = focused;
-            })
-            .on_key(key::<S>);
-        if let Some((x, y)) = screen.cursor {
-            // The caret a screen reader and the input method follow; the block is drawn into the row.
-            drawn = drawn.grid_caret(x, y);
-        }
-        let caret = screen.cursor.filter(|_| held.focused).map(|(x, y)| {
-            el().key("terminal-ime")
-                .absolute(f32::from(x) * cell_w, f32::from(y) * cell_h)
-                .size(cell_w, cell_h)
-                .a11y_hidden()
-                .ime_cursor()
-        });
-        el().child(drawn).children(caret)
-    });
-    el().key("terminal-viewport")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
-        .padding(PAD)
-        .cursor(Cursor::Text)
-        .on_layout_tx(move |s: &mut S, rect: [f32; 4], _: &mut Tx| {
-            fit(s, rect, (cell_w, cell_h));
-        })
-        .on_wheel(move |s: &mut S, ev: WheelEvent, tx: &mut Tx| {
-            let held = s.store_mut().get_mut::<Panel>();
-            if let Some(tab) = held.screen() {
-                let arrows = tab.screen.wheel(ev.dy, cell_h);
-                tab.link.write(arrows);
-            }
-            tx.instant();
-            true
-        })
-        .on_press(|_: &mut S, tx: &mut Tx| tx.focus(SCREEN, false))
-        .children(drawn)
-}
-
-/// The page's room in cells: the shell and the screen take it when it changes.
-fn fit<S: Host>(s: &mut S, [_, _, w, h]: [f32; 4], cell: (f32, f32)) {
-    let cols = ((w - PAD * 2.0) / cell.0).floor().clamp(2.0, 500.0) as u16;
-    let lines = ((h - PAD * 2.0) / cell.1).floor().clamp(2.0, 500.0) as u16;
-    let held = s.store_mut().get_mut::<Panel>();
-    if held.fit == Some((cols, lines)) {
-        return;
-    }
-    held.fit = Some((cols, lines));
-    for tab in held.attached.values_mut() {
-        tab.screen.resize(cols, lines, cell);
-        tab.link.resize(cols, lines);
-    }
-}
-
-fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let theme = *s.theme();
-    let m = ev.mods;
-    let paste = ev.key == Key::Command('v')
-        && if cfg!(target_os = "macos") {
-            m.cmd && !m.shift
-        } else {
-            m.ctrl && m.shift
-        };
-    if paste {
-        tx.read_clipboard(|s: &mut S, content, _| {
-            let theme = *s.theme();
-            if let Some(tab) = s.store_mut().get_mut::<Panel>().screen() {
-                let bytes = tab.screen.paste(content.text());
-                tab.link.write(bytes);
-                tab.screen.draw(&theme, style());
-            }
-        });
-        return true;
-    }
-    let Some(press) = keys::press(ev) else {
-        return false;
-    };
-    let Some(tab) = s.store_mut().get_mut::<Panel>().screen() else {
-        return false;
-    };
-    let bytes = tab.screen.key(&press);
-    tab.link.write(bytes);
-    tab.screen.draw(&theme, style());
-    tx.instant();
-    true
 }
 
 /// What the input method composed goes to the shell as typed; a multi-line commit (dictation) as a paste.
