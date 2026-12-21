@@ -68,7 +68,10 @@ const LISTING: WakeKey = WakeKey::new(0x7465_726d_696e_616c);
 /// The terminal's own type, as web's `terminal-theme.ts` mirrors the Ghostty config: the Nerd Font when it is
 /// installed, the app's JetBrains Mono otherwise. Ligatures off, so every glyph keeps its cell.
 const FAMILY: &str =
-    "JetBrainsMonoNL Nerd Font, JetBrainsMono Nerd Font, JetBrains Mono, Symbols Nerd Font Mono";
+    "JetBrainsMonoNL Nerd Font, JetBrainsMono Nerd Font, JetBrains Mono, Symbols Nerd Font";
+/// The icons a prompt, lazygit or nvim draw (Private Use Area) for a device without a Nerd Font installed: iOS
+/// sees only its system fonts. Rune parses it only once a shaped line holds such a codepoint (`LICENSE.nerd-fonts`).
+static SYMBOLS: [&[u8]; 1] = [include_bytes!("../../assets/SymbolsNerdFont-Regular.ttf")];
 const SIZE: f32 = 14.5;
 const WEIGHT: f32 = 300.0;
 
@@ -196,6 +199,7 @@ pub fn half<S: Host>() -> Half<S> {
     // `half` runs once, as the app's state is made, before the window takes a key.
     #[cfg(target_os = "macos")]
     repeat_held_keys();
+    pi_durable_agent_native_sdk::rune::text::register_lazy_pua_fonts(&SYMBOLS);
     Half {
         status: vec![StatusItem {
             id: "terminal",

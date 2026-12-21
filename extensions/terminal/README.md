@@ -102,6 +102,9 @@ for instance, closes this one, so closing that one goes back to the conversation
   Rune's `grid` draws it, rebuilding only the rows Ghostty marks changed. Colours are the theme's: `ink`, `sunken`,
   `accent` for the cursor, and `Theme::ansi` for the ANSI sixteen, as web's `terminal-theme.ts` maps them. The type
   is web's: `JetBrainsMonoNL Nerd Font` Light 14.5, else `JetBrainsMono Nerd Font`, else the app's JetBrains Mono.
+  The icons (Private Use Area) fall back to `assets/SymbolsNerdFont-Regular.ttf`, Nerd Fonts' Symbols Only v3.5.1
+  built into the app, so a phone or tablet without a Nerd Font installed (iOS sees only its system fonts) still
+  draws lazygit's and nvim's icons. Rune parses it only once a line holds such an icon.
 - **A tab is attached while the page shows it**, as web mounts only the tab on screen: once the page has measured
   its room, so the scrollback replays at the size it is shown at (replayed queries are not answered), and again each
   time it is shown, so the shell takes this device's size back and a full-screen program redraws for it. The page
