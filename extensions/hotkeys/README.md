@@ -62,6 +62,12 @@ seconds and shows in the status bar's end, the prefix twice passes the key on, t
 or is eaten. A key without the prefix is a shortcut only while no text field has the keyboard. An element whose key
 starts with the SDK's `OWN_KEYS` (the terminal's screen) keeps every key.
 
+On macOS, outside the terminal's screen, a PC-style Ctrl chord is sent again as the chord it stands for, as
+Karabiner's PC-Style rules map them: Ctrl+A, C, V, X, Z as ⌘, Ctrl+Y as ⇧⌘Z, Ctrl+Left, Right, Backspace and Delete as
+Option, Ctrl+Up and Down as ⌘. It is meant for a Karabiner that leaves this app out, so the terminal gets its Ctrl.
+The letter is the physical key, whatever the layout. The ⌘ chord comes back through the keymap, so with a `meta+a`
+prefix Ctrl+A arms it too, and Ctrl+A twice selects all.
+
 A command runs only when a half of the native client has it (`Half::commands`): today `extension.terminal.open`.
 The core's own commands (`session.new`, `session.prev`, `sidebar.toggle`, …) are not commands there yet, so their
 keys do nothing natively; a prefixed one is still eaten. The file is read once, at start.

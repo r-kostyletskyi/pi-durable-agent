@@ -180,6 +180,11 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }) else {
         return false;
     };
+    if let Some(sent) = pc_style(ev, code) {
+        // It comes back through here as ⌘, so ⌘A's prefix arms for Ctrl+A too.
+        tx.send_key(sent);
+        return true;
+    }
     let (clock, repeat, typing) = (tx.clock(), tx.key_repeat(), tx.text_focused());
     let held = s.store_mut().get_mut::<Hotkeys>();
     let mods = ev.mods;
@@ -230,6 +235,41 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     command.is_some_and(|command| s.run_command(tx, &command))
 }
 
+/// On macOS, a PC-style Ctrl chord as the ⌘ or Option chord it stands for, as Karabiner's PC-Style rules map them:
+/// select all, copy, paste, cut, undo, redo, and the word and line moves. Karabiner leaves this app out so the
+/// terminal gets its Ctrl; the terminal's screen never reaches here.
+fn pc_style(ev: &KeyEvent, code: PhysicalKeyCode) -> Option<KeyEvent> {
+    let m = ev.mods;
+    if !cfg!(target_os = "macos") || !m.ctrl || m.cmd || m.alt || m.logo {
+        return None;
+    }
+    let cmd = Mods {
+        cmd: true,
+        logo: true,
+        shift: m.shift,
+        ..Mods::default()
+    };
+    let (key, mods) = match &ev.key {
+        Key::Left | Key::Right | Key::Backspace | Key::Delete => (
+            ev.key.clone(),
+            Mods {
+                alt: true,
+                shift: m.shift,
+                ..Mods::default()
+            },
+        ),
+        Key::Up | Key::Down => (ev.key.clone(), cmd),
+        _ if Some(code) == code_of("y") => (Key::Command('z'), Mods { shift: true, ..cmd }),
+        _ => {
+            let letter = ['a', 'c', 'v', 'x', 'z']
+                .into_iter()
+                .find(|letter| Some(code) == code_of(&letter.to_string()))?;
+            (Key::Command(letter), cmd)
+        }
+    };
+    Some(KeyEvent { key, mods })
+}
+
 /// The armed prefix in the status bar, as web's readout.
 fn armed<S: Host>(s: &S, _: &mut Vec<El>) -> Option<El> {
     let held = s.store().get::<Hotkeys>()?;
@@ -265,5 +305,54 @@ mod tests {
         };
         assert!(matches(&prefix, PhysicalKeyCode::KeyA, ctrl));
         assert!(!matches(&prefix, PhysicalKeyCode::KeyA, Mods::default()));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_pc_style_ctrl_chord_is_sent_as_its_command_chord() {
+        let ctrl = |key: Key| KeyEvent {
+            key,
+            mods: Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+        };
+        let sent = |key: Key, code| pc_style(&ctrl(key), code).map(|ev| (ev.key.clone(), ev.mods));
+        let cmd = Mods {
+            cmd: true,
+            logo: true,
+            ..Mods::default()
+        };
+        // By the physical key, whatever the layout typed.
+        assert_eq!(
+            sent(Key::Text("с".into()), PhysicalKeyCode::KeyC),
+            Some((Key::Command('c'), cmd))
+        );
+        assert_eq!(
+            sent(Key::Text("y".into()), PhysicalKeyCode::KeyY),
+            Some((Key::Command('z'), Mods { shift: true, ..cmd }))
+        );
+        assert_eq!(
+            sent(Key::Left, PhysicalKeyCode::ArrowLeft),
+            Some((
+                Key::Left,
+                Mods {
+                    alt: true,
+                    ..Mods::default()
+                }
+            ))
+        );
+        // Ctrl chords with no PC meaning stay Ctrl, and ⌘ is left alone.
+        assert_eq!(sent(Key::Text("u".into()), PhysicalKeyCode::KeyU), None);
+        assert!(
+            pc_style(
+                &KeyEvent {
+                    key: Key::Command('c'),
+                    mods: cmd
+                },
+                PhysicalKeyCode::KeyC
+            )
+            .is_none()
+        );
     }
 }
