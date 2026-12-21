@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the native client for one platform. Usage: native/build.sh <target> [options]
 #
-#   iphone, ipad  build, sign, install and launch on a paired device, over Wi-Fi or the cable
-#                 [--release] [--no-install: build, bundle and sign only, no device needed]
+#   iphone, ipad  release build, signed, installed and launched on a paired device, over Wi-Fi or the cable
+#                 [--no-install: build, bundle and sign only, no device needed]
 #   sim           build for the booted iOS Simulator, install and launch [--release]
 #   mac           release build, bundled as target/mac/PiDurable.app [--install: copy to /Applications]
 #   windows       Windows x64 cross-build, served on the LAN at :8790 until its page's Stop
@@ -19,10 +19,12 @@ TARGET="${1:-}"
 [[ $# -gt 0 ]] && shift
 PROFILE=debug INSTALL=1 ONCE=0 ALL=0
 [[ $TARGET == mac ]] && INSTALL=0
+# Devices get release builds only: a debug one is slower and misreports how the app runs.
+[[ $TARGET == iphone || $TARGET == ipad ]] && PROFILE=release
 die() { echo "build $TARGET: $*" >&2; exit 1; }
 for arg in "$@"; do
     case "$TARGET:$arg" in
-        iphone:--release | ipad:--release | sim:--release) PROFILE=release ;;
+        sim:--release) PROFILE=release ;;
         iphone:--no-install | ipad:--no-install) INSTALL=0 ;;
         mac:--install) INSTALL=1 ;;
         windows:--once) ONCE=1 ;;

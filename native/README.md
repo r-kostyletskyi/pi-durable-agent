@@ -47,10 +47,9 @@ cargo run -- --snap target/slash.png --scene slash     # a `/` typed: the comman
 cargo run -- --snap target/mention.png --scene mention # an `@` mention: the files that fit it
 cargo run -- --snap target/picker.png --scene picker   # the model picker, its scoped tab
 cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, another model marked
-./build.sh iphone                       # build, sign, install and launch on the paired iPhone, over Wi-Fi or the cable
+./build.sh iphone                       # release build, signed, installed and launched on the paired iPhone, over Wi-Fi or the cable
 ./build.sh ipad                         # the same on the paired iPad
-./build.sh iphone --release
-./build.sh iphone --release --no-install   # build, bundle and sign only: no device needed
+./build.sh iphone --no-install          # build, bundle and sign only: no device needed
 ./build.sh sim                          # build for the booted iOS Simulator (an iPad), install and launch
 ./build.sh mac                          # release build, bundled as target/mac/PiDurable.app
 ./build.sh mac --install                # and copied to /Applications
@@ -66,7 +65,7 @@ cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, an
 Headless runs use a virtual clock and do not wait for the network, so a `--snap` without a scene
 shows `Loading sessions…`; the `sample` scene fills the list instead.
 
-The first build takes about 40 s; `build.sh iphone` after that about 10 s.
+The first build takes about 40 s; `build.sh iphone`, a release build, about 3 min after a change to `src/`.
 
 ## What has been checked
 
@@ -503,8 +502,9 @@ One `src/main.rs` for all of them; what differs is the target of `build.sh` that
   where an ad-hoc one changes with each binary, and macOS keeps asking again about what it was allowed to do.
   `--install` quits a running copy, replaces `/Applications/PiDurable.app` and leaves opening to you.
   A release binary is 59 MiB (no `strip`, no LTO; `strip -x` would make it 48 MiB), the bundle 58 MiB.
-- **iPhone** (`build.sh iphone`): `--release` builds and signs (checked: 51 MiB binary, 52 MiB bundle, against a debug
-  binary of 82 MiB and a bundle of 211 MiB). `--no-install` stops after the bundle, for a machine without the iPhone.
+- **iPhone** (`build.sh iphone`): always a release build (51 MiB binary, 52 MiB bundle, against a debug binary of 82 MiB
+  and a bundle of 211 MiB); a debug one is slower and misreports how the app runs. `--no-install` stops after the
+  bundle, for a machine without the iPhone.
 - **Bundle ids**: `build.sh iphone` and `ipad` default to `dev.vantuh` (the one its provisioning profile is for), `sim`
   and `mac` to `dev.vantuh.pi-durable`, so the simulator's container path and prefs differ from the iPhone's.
 - **iPad** (`build.sh sim`, then `build.sh ipad` for a real one: an iPhone app bundle from `ios-app` has
