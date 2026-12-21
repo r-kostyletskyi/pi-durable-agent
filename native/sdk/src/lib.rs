@@ -9,6 +9,7 @@ pub mod command;
 pub mod diff;
 pub mod format;
 pub mod icon_button;
+pub mod popover;
 pub mod progress;
 pub mod session_switch;
 pub mod spinner;

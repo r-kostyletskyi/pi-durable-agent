@@ -10,7 +10,7 @@ use pi_durable_agent_native_sdk::rune::{
 use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
 use pi_durable_agent_native_sdk::serde_json::{self, Value};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
-use pi_durable_agent_native_sdk::{Half, Host, StatusItem, progress};
+use pi_durable_agent_native_sdk::{Half, Host, StatusItem, popover, progress};
 use serde::Deserialize;
 
 /// Lucide's `chevron-right`, as `lucide-react` 1.88.0 ships it (ISC, `LICENSE.lucide`).
@@ -365,22 +365,22 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
             .font(type_::CODE)
             .color(t.faint),
         );
+    let popover = Popover::new("context-popover")
+        .label("Context breakdown")
+        .trigger(chip)
+        .open(held.open)
+        .placement(Placement::Top)
+        .width(WIDTH)
+        .padding(0.0)
+        .close_on_escape(true)
+        .focus_return(true)
+        .on_close(|s: &mut S| {
+            let held = s.store_mut().get_mut::<Meter>();
+            held.open = false;
+            held.unfolded.clear();
+        });
     Some(
-        Popover::new("context-popover")
-            .label("Context breakdown")
-            .trigger(chip)
-            .open(held.open)
-            .placement(Placement::Top)
-            .width(WIDTH)
-            .padding(0.0)
-            .close_on_escape(true)
-            .focus_return(true)
-            .on_close(|s: &mut S| {
-                let held = s.store_mut().get_mut::<Meter>();
-                held.open = false;
-                held.unfolded.clear();
-            })
-            .child(popup::<S>(t, data, &held.unfolded))
+        popover::lazy(popover, held.open, || popup::<S>(t, data, &held.unfolded))
             .build(t.kit(), layer),
     )
 }

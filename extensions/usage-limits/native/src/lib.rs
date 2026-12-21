@@ -11,7 +11,7 @@ use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::text_button::{answer, plain, primary};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::medium};
 use pi_durable_agent_native_sdk::{
-    Actions, DetailsCx, Half, Host, StatusItem, alert, icon_button, progress, switch,
+    Actions, DetailsCx, Half, Host, StatusItem, alert, icon_button, popover, progress, switch,
 };
 use serde::Deserialize;
 
@@ -622,20 +622,17 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
                     .color(t.faint),
             ),
     };
-    Some(
-        Popover::new("usage-popover")
-            .label("Provider usage")
-            .trigger(chip)
-            .open(held.open)
-            .placement(Placement::Top)
-            .width(WIDTH)
-            .padding(0.0)
-            .close_on_escape(true)
-            .focus_return(true)
-            .on_close(|s: &mut S| s.store_mut().get_mut::<Usage>().open = false)
-            .child(panel::<S>(t, held, reader))
-            .build(t.kit(), layer),
-    )
+    let popover = Popover::new("usage-popover")
+        .label("Provider usage")
+        .trigger(chip)
+        .open(held.open)
+        .placement(Placement::Top)
+        .width(WIDTH)
+        .padding(0.0)
+        .close_on_escape(true)
+        .focus_return(true)
+        .on_close(|s: &mut S| s.store_mut().get_mut::<Usage>().open = false);
+    Some(popover::lazy(popover, held.open, || panel::<S>(t, held, reader)).build(t.kit(), layer))
 }
 
 /// `details.tsx`: which providers the status bar item and its popover show.

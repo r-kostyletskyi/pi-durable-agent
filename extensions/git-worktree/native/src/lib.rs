@@ -15,7 +15,7 @@ use pi_durable_agent_native_sdk::text_button::{answer, destructive, plain};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::medium};
 use pi_durable_agent_native_sdk::{
     Actions, Half, Host, NewSessionOption, PickerCx, Place, StatusItem, Tone, alert, command,
-    icon_button,
+    icon_button, popover,
 };
 use serde::Deserialize;
 
@@ -569,18 +569,21 @@ fn mark<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
                 .max_lines(1)
                 .shrink(),
         );
-    let popover = Popover::new("worktree-popover")
-        .label("Worktree")
-        .trigger(badge)
-        .open(held.open && !busy)
-        .placement(Placement::BottomStart)
-        .width(WIDTH)
-        .padding(4.0)
-        .close_on_escape(true)
-        .focus_return(true)
-        .on_close(|s: &mut S| s.store_mut().get_mut::<Worktrees>().open = false)
-        .child(popover_body::<S>(t, held, worktree, cwd))
-        .build(t.kit(), layer);
+    let popover = popover::lazy(
+        Popover::new("worktree-popover")
+            .label("Worktree")
+            .trigger(badge)
+            .open(held.open && !busy)
+            .placement(Placement::BottomStart)
+            .width(WIDTH)
+            .padding(4.0)
+            .close_on_escape(true)
+            .focus_return(true)
+            .on_close(|s: &mut S| s.store_mut().get_mut::<Worktrees>().open = false),
+        held.open && !busy,
+        || popover_body::<S>(t, held, worktree, cwd),
+    )
+    .build(t.kit(), layer);
     // Beside the pill, not in it: the pill is the popover's trigger.
     let remove = (worktree.ours && !worktree.gone).then(|| {
         // Web's `size-3.5` button with a `size-3` ×, in the faint ink.

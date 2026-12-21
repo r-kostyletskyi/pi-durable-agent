@@ -9,7 +9,7 @@ use pi_durable_agent_native_sdk::serde_json::{Value, json};
 use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
 use pi_durable_agent_native_sdk::{
-    Actions, DetailsCx, Half, Host, StatusItem, alert, serde_json, switch,
+    Actions, DetailsCx, Half, Host, StatusItem, alert, popover, serde_json, switch,
 };
 use serde::Deserialize;
 
@@ -248,42 +248,41 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
         );
     let problem = held.error.as_deref().or(current.problem.as_deref());
     let busy = held.busy.as_deref();
-    let body = col()
-        .w_full()
-        .children(problem.map(|problem| alert::view(t, problem)))
-        .children((current.servers.is_empty() && problem.is_none()).then(|| {
-            text("No servers in mcp.json.")
-                .font(type_::META)
-                .color(t.faint)
-                .px(8.0)
-                .py(6.0)
-        }))
-        .child(
-            col()
-                .w_full()
-                .max_h(ROW * 3.0)
-                .scroll(ScrollSpec::default())
-                .children(
-                    current
-                        .servers
-                        .iter()
-                        .map(|server| server_row::<S>(t, server, busy)),
-                ),
-        );
-    Some(
-        Popover::new("mcp-popover")
-            .label("MCP servers")
-            .trigger(chip)
-            .open(held.open)
-            .placement(Placement::Top)
-            .width(WIDTH)
-            .padding(4.0)
-            .close_on_escape(true)
-            .focus_return(true)
-            .on_close(|s: &mut S| s.store_mut().get_mut::<Mcp>().open = false)
-            .child(body)
-            .build(t.kit(), layer),
-    )
+    let body = || {
+        col()
+            .w_full()
+            .children(problem.map(|problem| alert::view(t, problem)))
+            .children((current.servers.is_empty() && problem.is_none()).then(|| {
+                text("No servers in mcp.json.")
+                    .font(type_::META)
+                    .color(t.faint)
+                    .px(8.0)
+                    .py(6.0)
+            }))
+            .child(
+                col()
+                    .w_full()
+                    .max_h(ROW * 3.0)
+                    .scroll(ScrollSpec::default())
+                    .children(
+                        current
+                            .servers
+                            .iter()
+                            .map(|server| server_row::<S>(t, server, busy)),
+                    ),
+            )
+    };
+    let popover = Popover::new("mcp-popover")
+        .label("MCP servers")
+        .trigger(chip)
+        .open(held.open)
+        .placement(Placement::Top)
+        .width(WIDTH)
+        .padding(4.0)
+        .close_on_escape(true)
+        .focus_return(true)
+        .on_close(|s: &mut S| s.store_mut().get_mut::<Mcp>().open = false);
+    Some(popover::lazy(popover, held.open, body).build(t.kit(), layer))
 }
 
 /// `details.tsx`: the servers from mcp.json, each with a switch.

@@ -8,7 +8,9 @@ use pi_durable_agent_native_sdk::rune::{
 use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
-use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, Tone, icon_button, switch};
+use pi_durable_agent_native_sdk::{
+    Actions, Half, Host, StatusItem, Tone, icon_button, popover, switch,
+};
 use serde::Deserialize;
 
 /// Lucide's `flame` and `x`, as `lucide-react` 1.88.0 ships them (ISC, `LICENSE.lucide`).
@@ -339,18 +341,18 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
         })
         .child(icon(&FLAME, 14.0).color(ink))
         .child(text("warm").font(type_::CODE).color(ink));
+    let popover = Popover::new("warm-popover")
+        .label("Keep warm")
+        .trigger(chip)
+        .open(held.open)
+        .placement(Placement::Top)
+        .width(WIDTH)
+        .padding(0.0)
+        .close_on_escape(true)
+        .focus_return(true)
+        .on_close(|s: &mut S| s.store_mut().get_mut::<Warm>().open = false);
     Some(
-        Popover::new("warm-popover")
-            .label("Keep warm")
-            .trigger(chip)
-            .open(held.open)
-            .placement(Placement::Top)
-            .width(WIDTH)
-            .padding(0.0)
-            .close_on_escape(true)
-            .focus_return(true)
-            .on_close(|s: &mut S| s.store_mut().get_mut::<Warm>().open = false)
-            .child(panel::<S>(t, warm, current, now))
+        popover::lazy(popover, held.open, || panel::<S>(t, warm, current, now))
             .build(t.kit(), layer),
     )
 }

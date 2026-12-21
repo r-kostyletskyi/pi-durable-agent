@@ -7,7 +7,7 @@ use pi_durable_agent_native_sdk::rune::{
 use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
-use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, command};
+use pi_durable_agent_native_sdk::{Actions, Half, Host, StatusItem, command, popover};
 use serde::Deserialize;
 
 /// Lucide's `git-branch`, `folder-git-2`, `check` and `plus`, as `lucide-react` 1.88.0 ships them (ISC,
@@ -342,44 +342,44 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
                 .max_lines(1)
                 .shrink(),
         );
-    let rows = entries(held);
-    let search = command::search(
-        t,
-        &held.query,
-        "branch-search",
-        "Search branches",
-        |s: &mut S| &mut s.store_mut().get_mut::<GitBranch>().query,
-    )
-    .on_key_preview(keys::<S>)
-    // A new query marks its first row again, as cmdk does.
-    .on_input_change(|s: &mut S, _: &mut Tx| s.store_mut().get_mut::<GitBranch>().marked = 0);
-    let list = col()
-        .w_full()
-        .max_h(LIST)
-        .scroll(ScrollSpec::default())
-        .pb(4.0)
-        .children(
-            rows.iter()
-                .enumerate()
-                .map(|(at, entry)| entry_row::<S>(t, at, entry, current, at == held.marked)),
+    let body = || {
+        let rows = entries(held);
+        let search = command::search(
+            t,
+            &held.query,
+            "branch-search",
+            "Search branches",
+            |s: &mut S| &mut s.store_mut().get_mut::<GitBranch>().query,
         )
-        .children(
-            (held.listed && rows.is_empty()).then(|| command::empty(t, "No branch matches.")),
-        );
-    Some(
-        Popover::new("branch-popover")
-            .label("Branch")
-            .trigger(badge)
-            .open(held.open && !busy)
-            .placement(Placement::BottomStart)
-            .width(WIDTH)
-            .padding(4.0)
-            .close_on_escape(true)
-            .focus_return(true)
-            .on_close(|s: &mut S| s.store_mut().get_mut::<GitBranch>().open = false)
-            .child(col().w_full().child(search).child(list))
-            .build(t.kit(), layer),
-    )
+        .on_key_preview(keys::<S>)
+        // A new query marks its first row again, as cmdk does.
+        .on_input_change(|s: &mut S, _: &mut Tx| s.store_mut().get_mut::<GitBranch>().marked = 0);
+        let list = col()
+            .w_full()
+            .max_h(LIST)
+            .scroll(ScrollSpec::default())
+            .pb(4.0)
+            .children(
+                rows.iter()
+                    .enumerate()
+                    .map(|(at, entry)| entry_row::<S>(t, at, entry, current, at == held.marked)),
+            )
+            .children(
+                (held.listed && rows.is_empty()).then(|| command::empty(t, "No branch matches.")),
+            );
+        col().w_full().child(search).child(list)
+    };
+    let popover = Popover::new("branch-popover")
+        .label("Branch")
+        .trigger(badge)
+        .open(held.open && !busy)
+        .placement(Placement::BottomStart)
+        .width(WIDTH)
+        .padding(4.0)
+        .close_on_escape(true)
+        .focus_return(true)
+        .on_close(|s: &mut S| s.store_mut().get_mut::<GitBranch>().open = false);
+    Some(popover::lazy(popover, held.open && !busy, body).build(t.kit(), layer))
 }
 
 pub fn half<S: Host>() -> Half<S> {

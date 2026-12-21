@@ -4,7 +4,7 @@ use pi_durable_agent_native_sdk::rune::{Color, El, Icon, Tx, col, el, icon, row,
 use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
 use pi_durable_agent_native_sdk::session_switch::{self, SessionSwitch};
 use pi_durable_agent_native_sdk::theme::text as type_;
-use pi_durable_agent_native_sdk::{Half, Host, StatusItem, Store, switch};
+use pi_durable_agent_native_sdk::{Half, Host, StatusItem, Store, popover, switch};
 
 /// `web/icon.tsx`'s unicorn. Lucide has no horse, so the body is Tabler Icons' `horse` (Copyright (c) 2020-2026
 /// Paweł Kuna, MIT, https://github.com/tabler/tabler-icons), with the horn and its notch added.
@@ -70,51 +70,50 @@ fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
         .on_press(press::<S>)
         .child(icon(&UNICORN, 14.0).color(ink))
         .child(text("ponytail").font(type_::CODE).color(ink));
-    let body = col()
-        .w_full()
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(12.0)
-                .child(
-                    text("Ponytail mode")
-                        .font(type_::CODE)
-                        .color(t.ink)
-                        .grow(1.0),
-                )
-                .child(switch::view(
-                    t,
-                    "ponytail-switch".to_owned(),
-                    "Ponytail mode".to_owned(),
-                    on,
-                    move |s: &mut S| session_switch::toggle(s, !on, voice),
-                )),
-        )
-        .child(el().w_full().h(1.0).mt(8.0).fill(t.edge_soft))
-        .child(
-            text(
-                "The smallest change that works. Applies to every conversation, subagents included.",
-            )
-            .font(type_::CODE)
-            .color(t.faint)
-            .wrap()
+    let body = || {
+        col()
             .w_full()
-            .pt(8.0),
-        );
-    Some(
-        Popover::new("ponytail-popover")
-            .label("Ponytail mode")
-            .trigger(chip)
-            .open(held.open)
-            .placement(Placement::Top)
-            .width(WIDTH)
-            .close_on_escape(true)
-            .focus_return(true)
-            .on_close(|s: &mut S| s.store_mut().get_mut::<Ponytail>().open = false)
-            .child(body)
-            .build(t.kit(), layer),
-    )
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(12.0)
+                    .child(
+                        text("Ponytail mode")
+                            .font(type_::CODE)
+                            .color(t.ink)
+                            .grow(1.0),
+                    )
+                    .child(switch::view(
+                        t,
+                        "ponytail-switch".to_owned(),
+                        "Ponytail mode".to_owned(),
+                        on,
+                        move |s: &mut S| session_switch::toggle(s, !on, voice),
+                    )),
+            )
+            .child(el().w_full().h(1.0).mt(8.0).fill(t.edge_soft))
+            .child(
+                text(
+                    "The smallest change that works. Applies to every conversation, subagents included.",
+                )
+                .font(type_::CODE)
+                .color(t.faint)
+                .wrap()
+                .w_full()
+                .pt(8.0),
+            )
+    };
+    let popover = Popover::new("ponytail-popover")
+        .label("Ponytail mode")
+        .trigger(chip)
+        .open(held.open)
+        .placement(Placement::Top)
+        .width(WIDTH)
+        .close_on_escape(true)
+        .focus_return(true)
+        .on_close(|s: &mut S| s.store_mut().get_mut::<Ponytail>().open = false);
+    Some(popover::lazy(popover, held.open, body).build(t.kit(), layer))
 }
 
 pub fn half<S: Host>() -> Half<S> {
