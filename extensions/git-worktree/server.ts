@@ -114,13 +114,16 @@ async function enter(host: Host, id: number, path: string, moved: boolean): Prom
         throw new ActionError("the agent is working; wait for it to finish");
     }
 
+    // Read before the move: a session without entries has no agent that saw the old folder.
+    const empty = (await host.sessionContext(id))?.length === 0;
+
     if (moved) {
         await host.setSessionCwd(id, path);
     }
 
     host.notifySessionChanged(id);
 
-    return { moved, path };
+    return { moved, path, empty };
 }
 
 /** A deleted worktree still belongs to its remembered repository, but is no longer a current choice. */

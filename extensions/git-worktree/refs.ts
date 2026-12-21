@@ -55,7 +55,8 @@ export type WorktreeState = {
 };
 
 /** What moving a session to a worktree did: the folder it works in now, and whether it moved at all. */
-export type Entered = { moved: boolean; path: string };
+/** `empty`: the session had no entries yet, so there is no agent to tell about the new folder. */
+export type Entered = { moved: boolean; path: string; empty: boolean };
 
 /**
  * The worktree `cwd` works in: this server's, someone else's, or its repository's main checkout; null for
@@ -113,9 +114,10 @@ function enteredFrom(value: unknown): Entered {
     if (typeof value === "object" && value !== null) {
         const moved: unknown = Reflect.get(value, "moved");
         const path: unknown = Reflect.get(value, "path");
+        const empty: unknown = Reflect.get(value, "empty");
 
-        if (typeof moved === "boolean" && typeof path === "string") {
-            return { moved, path };
+        if (typeof moved === "boolean" && typeof path === "string" && typeof empty === "boolean") {
+            return { moved, path, empty };
         }
     }
 

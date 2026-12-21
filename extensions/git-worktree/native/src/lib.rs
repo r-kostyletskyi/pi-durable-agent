@@ -88,6 +88,7 @@ struct Worktree {
 struct Entered {
     moved: bool,
     path: String,
+    empty: bool,
 }
 
 /// `refs.ts`'s `slugOf`: what a new worktree and its branch would be called.
@@ -245,7 +246,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             Ok(entered) => {
                 held.open = false;
                 // The agent still has the old folder in its head; the draft tells it, and the person sends it.
-                if entered.moved {
+                if entered.moved && !entered.empty {
                     s.append_draft(id, &format!("Worktree changed to {}.", entered.path));
                 }
             }

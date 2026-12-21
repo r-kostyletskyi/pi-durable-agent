@@ -29,7 +29,8 @@ own folder. It shows on a phone too, and only for a session whose folder is in a
 
 - The badge is a searchable menu over folder name and branch. Picking one moves the session there at
   once, keeping its place inside the repository, and appends `Worktree changed to <folder>` to the
-  unsent draft. Nothing is sent for you.
+  unsent draft. Nothing is sent for you. A session with no messages yet gets no draft: its agent
+  never saw the old folder.
 - A name no listed worktree has offers `Create worktree "<slug>"`: it makes one at the current
   commit and moves the session into it, or into its root when the session's folder is not in the new
   worktree.
