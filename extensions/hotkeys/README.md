@@ -53,3 +53,15 @@ defaults above: `{ "prefix": "ctrl+a", "keys": { "<command>": ["<binding>", …]
 - A field inside `[data-own-keys]`, such as the terminal, keeps every key, the prefix included.
 - Dialogs keep the keyboard unless a prefix sequence was already armed.
 - Composition input and repeated key presses do not run commands.
+
+## Native client
+
+`native/` reads the same `keymap` and runs it over every key before the focused element sees it (the SDK's `key`
+hook, Rune's `App::on_key_capture`), by the physical key as web binds `KeyboardEvent.code`: the prefix arms for 1.5
+seconds and shows in the status bar's end, the prefix twice passes the key on, the key after it runs its command
+or is eaten. A key without the prefix is a shortcut only while no text field has the keyboard. An element whose key
+starts with the SDK's `OWN_KEYS` (the terminal's screen) keeps every key.
+
+A command runs only when a half of the native client has it (`Half::commands`): today `extension.terminal.open`.
+The core's own commands (`session.new`, `session.prev`, `sidebar.toggle`, …) are not commands there yet, so their
+keys do nothing natively; a prefixed one is still eaten. The file is read once, at start.

@@ -1,0 +1,269 @@
+//! The native half of `web.tsx`: the server's keymap (`keymap`) on the app's keys, a prefix and then a key, each
+//! running a half's command by name. The rules are `refs.ts`'s `step`: the prefix arms for 1.5 seconds, the prefix
+//! again passes the key on, an unbound key cancels and is eaten; an element whose key starts with `OWN_KEYS` (a
+//! terminal) keeps every key. A command no half of this app has leaves its key alone.
+
+use std::collections::BTreeMap;
+
+use pi_durable_agent_native_sdk::rune::{
+    El, Key, KeyEvent, Latest, Mods, PhysicalKeyCode, Tx, WakeKey, physical_key_from_dom, text,
+};
+use pi_durable_agent_native_sdk::serde_json::{self, Value};
+use pi_durable_agent_native_sdk::theme::text as type_;
+use pi_durable_agent_native_sdk::{Half, Host, OWN_KEYS, StatusItem};
+use serde::Deserialize;
+
+/// Web's `ARMED_MS`, in seconds.
+const ARMED: f64 = 1.5;
+const DISARM: WakeKey = WakeKey::new(0x686f_746b_6579);
+
+#[derive(Debug, Deserialize)]
+struct Keymap {
+    prefix: String,
+    keys: BTreeMap<String, Vec<String>>,
+}
+
+/// `refs.ts`'s `Binding`, with the key as Rune names it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Binding {
+    prefixed: bool,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    meta: bool,
+    code: PhysicalKeyCode,
+}
+
+/// `refs.ts`'s `codeOf`: the `KeyboardEvent.code` a key of a binding names.
+fn code_of(key: &str) -> Option<PhysicalKeyCode> {
+    let code = match key {
+        "left" => "ArrowLeft".to_owned(),
+        "right" => "ArrowRight".to_owned(),
+        "up" => "ArrowUp".to_owned(),
+        "down" => "ArrowDown".to_owned(),
+        "escape" => "Escape".to_owned(),
+        "enter" => "Enter".to_owned(),
+        "tab" => "Tab".to_owned(),
+        "space" => "Space".to_owned(),
+        "," => "Comma".to_owned(),
+        "." => "Period".to_owned(),
+        "-" => "Minus".to_owned(),
+        "/" => "Slash".to_owned(),
+        "[" => "BracketLeft".to_owned(),
+        "]" => "BracketRight".to_owned(),
+        letter if letter.len() == 1 && letter.chars().all(|ch| ch.is_ascii_lowercase()) => {
+            format!("Key{}", letter.to_ascii_uppercase())
+        }
+        digit if digit.len() == 1 && digit.chars().all(|ch| ch.is_ascii_digit()) => {
+            format!("Digit{digit}")
+        }
+        _ => return None,
+    };
+    physical_key_from_dom(&code)
+}
+
+/// `refs.ts`'s `parseBinding`; the server's keymap is already checked, so a binding that does not parse is skipped.
+fn parse(text: &str) -> Option<Binding> {
+    let lower = text.to_lowercase();
+    let mut parts: Vec<&str> = lower.split('+').map(str::trim).collect();
+    let code = code_of(parts.pop()?)?;
+    let mut binding = Binding {
+        prefixed: false,
+        ctrl: false,
+        alt: false,
+        shift: false,
+        meta: false,
+        code,
+    };
+    for part in parts {
+        match part {
+            "prefix" => binding.prefixed = true,
+            "ctrl" => binding.ctrl = true,
+            "alt" => binding.alt = true,
+            "shift" => binding.shift = true,
+            "meta" => binding.meta = true,
+            _ => return None,
+        }
+    }
+    Some(binding)
+}
+
+fn matches(binding: &Binding, code: PhysicalKeyCode, mods: Mods) -> bool {
+    binding.code == code
+        && binding.ctrl == mods.ctrl
+        && binding.alt == mods.alt
+        && binding.shift == mods.shift
+        && binding.meta == mods.logo
+}
+
+#[derive(Default)]
+struct Hotkeys {
+    asked: bool,
+    read: Latest<Result<Value, String>>,
+    prefix_text: String,
+    prefix: Option<Binding>,
+    bindings: Vec<(String, Binding)>,
+    /// When the prefix was pressed (`Tx::clock`), while it waits for the next key.
+    armed: Option<f64>,
+}
+
+pub fn half<S: Host>() -> Half<S> {
+    Half {
+        status: vec![StatusItem {
+            id: "hotkeys",
+            slot: "end",
+            order: 0,
+            view: armed::<S>,
+        }],
+        poll: Some(poll::<S>),
+        key: Some(key::<S>),
+        ..Half::default()
+    }
+}
+
+fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
+    let (actions, waker) = (s.actions(), s.waker());
+    let held = s.store_mut().get_mut::<Hotkeys>();
+    if let Some(waker) = waker {
+        held.read.set_waker(waker);
+    }
+    if !held.asked {
+        held.asked = true;
+        held.read.request((), move |()| {
+            actions.call("hotkeys", "keymap", None, &Value::Null)
+        });
+    }
+    let mut changed = false;
+    // A keymap that cannot be read binds nothing here: the defaults are the server's to merge.
+    if let Some(Ok(answer)) = held.read.take()
+        && let Ok(keymap) = serde_json::from_value::<Keymap>(answer)
+    {
+        held.prefix = parse(&keymap.prefix).filter(|binding| !binding.prefixed);
+        held.prefix_text = keymap.prefix;
+        held.bindings = keymap
+            .keys
+            .into_iter()
+            .flat_map(|(command, texts)| {
+                texts
+                    .iter()
+                    .filter_map(|text| parse(text))
+                    .map(|binding| (command.clone(), binding))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        changed = true;
+    }
+    if let Some(at) = held.armed {
+        if tx.clock() >= at + ARMED {
+            held.armed = None;
+            changed = true;
+        } else {
+            tx.wake_at_key(DISARM, at + ARMED);
+        }
+    }
+    changed
+}
+
+fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if tx.focused().is_some_and(|key| key.starts_with(OWN_KEYS)) {
+        return false;
+    }
+    // A key a script or an input method made may carry no physical key: the character's own key stands in.
+    let Some(code) = tx.physical_key().or_else(|| match &ev.key {
+        // A Ctrl chord may arrive as its control character.
+        Key::Text(text) => match text.chars().next() {
+            Some(ch @ '\u{1}'..='\u{1a}') => code_of(&char::from(ch as u8 + 0x60).to_string()),
+            _ => code_of(&text.to_lowercase()),
+        },
+        Key::Command(ch) => code_of(&ch.to_string()),
+        _ => None,
+    }) else {
+        return false;
+    };
+    let (clock, repeat, typing) = (tx.clock(), tx.key_repeat(), tx.text_focused());
+    let held = s.store_mut().get_mut::<Hotkeys>();
+    let mods = ev.mods;
+    let armed = held.armed.is_some_and(|at| clock < at + ARMED);
+    if armed {
+        held.armed = None;
+        if repeat {
+            held.armed = Some(clock);
+            return true;
+        }
+        // The prefix twice passes the key on, as tmux does.
+        if held
+            .prefix
+            .is_some_and(|prefix| matches(&prefix, code, mods))
+        {
+            return false;
+        }
+        let command = held
+            .bindings
+            .iter()
+            .find(|(_, binding)| binding.prefixed && matches(binding, code, mods))
+            .map(|(command, _)| command.clone());
+        if let Some(command) = command {
+            s.run_command(tx, &command);
+        }
+        tx.instant();
+        // Bound or not, the key after the prefix is the shortcut's.
+        return true;
+    }
+    if held
+        .prefix
+        .is_some_and(|prefix| matches(&prefix, code, mods))
+    {
+        held.armed = Some(clock);
+        tx.wake_at_key(DISARM, clock + ARMED);
+        tx.instant();
+        return true;
+    }
+    // A field owns the keys typed into it: a key without the prefix is a shortcut only outside one.
+    if typing || repeat {
+        return false;
+    }
+    let command = held
+        .bindings
+        .iter()
+        .find(|(_, binding)| !binding.prefixed && matches(binding, code, mods))
+        .map(|(command, _)| command.clone());
+    command.is_some_and(|command| s.run_command(tx, &command))
+}
+
+/// The armed prefix in the status bar, as web's readout.
+fn armed<S: Host>(s: &S, _: &mut Vec<El>) -> Option<El> {
+    let held = s.store().get::<Hotkeys>()?;
+    held.armed?;
+    let t = s.theme();
+    Some(
+        text(held.prefix_text.clone())
+            .font(type_::CODE)
+            .color(t.accent)
+            .help("Prefix key pressed: waiting for the next key"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_binding_names_a_physical_key_and_its_modifiers() {
+        let prefix = parse("ctrl+a").expect("a prefix");
+        assert_eq!(prefix.code, PhysicalKeyCode::KeyA);
+        assert!(prefix.ctrl && !prefix.prefixed);
+        let open = parse("prefix+t").expect("a prefixed key");
+        assert!(open.prefixed && open.code == PhysicalKeyCode::KeyT);
+        assert_eq!(
+            parse("prefix+,").map(|binding| binding.code),
+            Some(PhysicalKeyCode::Comma)
+        );
+        assert_eq!(parse("hyper+x"), None);
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        assert!(matches(&prefix, PhysicalKeyCode::KeyA, ctrl));
+        assert!(!matches(&prefix, PhysicalKeyCode::KeyA, Mods::default()));
+    }
+}
