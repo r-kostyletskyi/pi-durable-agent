@@ -56,7 +56,7 @@ static X: Icon = Icon {
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></g>"#,
 };
 
-/// The screen keeps every key, a shortcut's prefix too: its key starts with the SDK's `OWN_KEYS`.
+/// The screen keeps every key but a shortcut's prefix and the key after it: its key starts with the SDK's `OWN_KEYS`.
 const SCREEN: &str = "own-keys/terminal-screen";
 const FIND: &str = "terminal-find";
 /// Room around the grid, as web's page pads xterm.

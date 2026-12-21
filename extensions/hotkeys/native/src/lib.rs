@@ -1,7 +1,8 @@
 //! The native half of `web.tsx`: the server's keymap (`keymap`) on the app's keys, a prefix and then a key, each
 //! running a half's command by name. The rules are `refs.ts`'s `step`: the prefix arms for 1.5 seconds, the prefix
 //! again passes the key on, an unbound key cancels and is eaten; an element whose key starts with `OWN_KEYS` (a
-//! terminal) keeps every key. A command no half of this app has leaves its key alone.
+//! terminal) keeps every key but the prefix and the key after it. A command no half of this app has leaves its key
+//! alone.
 
 use std::collections::BTreeMap;
 
@@ -138,7 +139,9 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     if let Some(Ok(answer)) = held.read.take()
         && let Ok(keymap) = serde_json::from_value::<Keymap>(answer)
     {
-        held.prefix = parse(&keymap.prefix).filter(|binding| !binding.prefixed);
+        held.prefix = parse(&keymap.prefix)
+            .filter(|binding| !binding.prefixed)
+            .map(primary);
         held.prefix_text = keymap.prefix;
         held.bindings = keymap
             .keys
@@ -164,10 +167,26 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     changed
 }
 
-fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if tx.focused().is_some_and(|key| key.starts_with(OWN_KEYS)) {
-        return false;
+/// Off macOS, `meta` in the prefix is Ctrl, the platform's primary modifier: one keymap arms on ⌘A and on Ctrl+A.
+fn primary(mut binding: Binding) -> Binding {
+    if !cfg!(target_os = "macos") && binding.meta {
+        binding.meta = false;
+        binding.ctrl = true;
     }
+    binding
+}
+
+/// Whether the key is the prefix, or on macOS the PC-style Ctrl chord standing for it: the terminal's screen gets
+/// no `pc_style` resend, so the same physical keys arm it there.
+fn is_prefix(prefix: Option<Binding>, ev: &KeyEvent, code: PhysicalKeyCode) -> bool {
+    prefix.is_some_and(|prefix| {
+        matches(&prefix, code, ev.mods)
+            || pc_style(ev, code).is_some_and(|sent| matches(&prefix, code, sent.mods))
+    })
+}
+
+fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let own = tx.focused().is_some_and(|key| key.starts_with(OWN_KEYS));
     // A key a script or an input method made may carry no physical key: the character's own key stands in.
     let Some(code) = tx.physical_key().or_else(|| match &ev.key {
         // A Ctrl chord may arrive as its control character.
@@ -180,7 +199,7 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }) else {
         return false;
     };
-    if let Some(sent) = pc_style(ev, code) {
+    if !own && let Some(sent) = pc_style(ev, code) {
         // It comes back through here as ⌘, so ⌘A's prefix arms for Ctrl+A too.
         tx.send_key(sent);
         return true;
@@ -196,10 +215,7 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         // The prefix twice passes the key on, as tmux does.
-        if held
-            .prefix
-            .is_some_and(|prefix| matches(&prefix, code, mods))
-        {
+        if is_prefix(held.prefix, ev, code) {
             return false;
         }
         let command = held
@@ -214,17 +230,14 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // Bound or not, the key after the prefix is the shortcut's.
         return true;
     }
-    if held
-        .prefix
-        .is_some_and(|prefix| matches(&prefix, code, mods))
-    {
+    if is_prefix(held.prefix, ev, code) {
         held.armed = Some(clock);
         tx.wake_at_key(DISARM, clock + ARMED);
         tx.instant();
         return true;
     }
     // A field owns the keys typed into it: a key without the prefix is a shortcut only outside one.
-    if typing || repeat {
+    if own || typing || repeat {
         return false;
     }
     let command = held
@@ -237,7 +250,7 @@ fn key<S: Host>(s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// On macOS, a PC-style Ctrl chord as the ⌘ or Option chord it stands for, as Karabiner's PC-Style rules map them:
 /// select all, copy, paste, cut, undo, redo, and the word and line moves. Karabiner leaves this app out so the
-/// terminal gets its Ctrl; the terminal's screen never reaches here.
+/// terminal gets its Ctrl; there it is only read to match the prefix.
 fn pc_style(ev: &KeyEvent, code: PhysicalKeyCode) -> Option<KeyEvent> {
     let m = ev.mods;
     if !cfg!(target_os = "macos") || !m.ctrl || m.cmd || m.alt || m.logo {
@@ -305,6 +318,38 @@ mod tests {
         };
         assert!(matches(&prefix, PhysicalKeyCode::KeyA, ctrl));
         assert!(!matches(&prefix, PhysicalKeyCode::KeyA, Mods::default()));
+    }
+
+    #[test]
+    fn a_meta_prefix_arms_on_ctrl_on_every_platform() {
+        let prefix = parse("meta+a").map(primary);
+        let ctrl = KeyEvent {
+            key: Key::Text("\u{1}".into()),
+            // Rune's primary modifier: off macOS it comes with Ctrl.
+            mods: Mods {
+                ctrl: true,
+                cmd: !cfg!(target_os = "macos"),
+                ..Mods::default()
+            },
+        };
+        assert!(is_prefix(prefix, &ctrl, PhysicalKeyCode::KeyA));
+        assert!(!is_prefix(prefix, &ctrl, PhysicalKeyCode::KeyB));
+        let plain = KeyEvent {
+            key: Key::Text("a".into()),
+            mods: Mods::default(),
+        };
+        assert!(!is_prefix(prefix, &plain, PhysicalKeyCode::KeyA));
+        if cfg!(target_os = "macos") {
+            let cmd = KeyEvent {
+                key: Key::Command('a'),
+                mods: Mods {
+                    cmd: true,
+                    logo: true,
+                    ..Mods::default()
+                },
+            };
+            assert!(is_prefix(prefix, &cmd, PhysicalKeyCode::KeyA));
+        }
     }
 
     #[test]

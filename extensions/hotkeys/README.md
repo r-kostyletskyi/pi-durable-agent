@@ -60,7 +60,9 @@ defaults above: `{ "prefix": "ctrl+a", "keys": { "<command>": ["<binding>", …]
 hook, Rune's `App::on_key_capture`), by the physical key as web binds `KeyboardEvent.code`: the prefix arms for 1.5
 seconds and shows in the status bar's end, the prefix twice passes the key on, the key after it runs its command
 or is eaten. A key without the prefix is a shortcut only while no text field has the keyboard. An element whose key
-starts with the SDK's `OWN_KEYS` (the terminal's screen) keeps every key.
+starts with the SDK's `OWN_KEYS` (the terminal's screen) keeps every key but the prefix and the key after it: the
+prefix twice sends it to the shell, so there Ctrl+A twice is the shell's Ctrl+A. Off macOS, `meta` in the prefix
+means Ctrl, so a `meta+a` prefix arms on ⌘A on a Mac and on Ctrl+A on Windows.
 
 On macOS, outside the terminal's screen, a PC-style Ctrl chord is sent again as the chord it stands for, as
 Karabiner's PC-Style rules map them: Ctrl+A, C, V, X, Z as ⌘, Ctrl+Y as ⇧⌘Z, Ctrl+Left, Right, Backspace and Delete as

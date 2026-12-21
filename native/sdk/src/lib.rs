@@ -82,8 +82,8 @@ pub trait Host: 'static {
     fn run_command(&mut self, tx: &mut Tx, id: &str) -> bool;
 }
 
-/// The start of the key of an element that keeps every key while it has the keyboard, a shortcut's prefix too
-/// (web's `data-own-keys`): a terminal's screen.
+/// The start of the key of an element that keeps every key while it has the keyboard but a shortcut's prefix and
+/// the key after it (web's `data-own-keys` keeps the prefix too): a terminal's screen.
 pub const OWN_KEYS: &str = "own-keys/";
 
 /// A toast's kind (web's `toast.error`, `toast.warning`, `toast.success`).
