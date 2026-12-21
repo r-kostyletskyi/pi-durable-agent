@@ -576,3 +576,71 @@ fn a_session_a_finger_picks_from_the_drawer_gets_the_keyboard_however_the_drawer
         assert_eq!(rt.presented_focus_key(), Some("draft"), "swipe: {swipe}");
     }
 }
+
+#[derive(Default)]
+struct Pop {
+    open: bool,
+}
+
+fn pop_view(s: &State, layer: &mut Vec<El>) -> Option<El> {
+    use pi_durable_agent_native_sdk::{Host, popover, rune_kit::Popover};
+    let open = s.store().get::<Pop>().is_some_and(|held| held.open);
+    let chip = el()
+        .key("pop")
+        .size(20.0, 20.0)
+        .on_press(|s: &mut State| s.store_mut().get_mut::<Pop>().open ^= true);
+    let pop = Popover::new("pop-popover")
+        .trigger(chip)
+        .open(open)
+        .on_close(|s: &mut State| s.store_mut().get_mut::<Pop>().open = false);
+    Some(
+        popover::lazy(pop, open, || el().key("pop-body").size(40.0, 40.0))
+            .build(s.theme.kit(), layer),
+    )
+}
+
+#[test]
+fn a_press_in_the_conversation_closes_a_status_bar_popover() {
+    use pi_durable_agent_native_sdk::{Half, Host, StatusItem};
+    let mut state = State::with(Prefs::memory());
+    scenes::sample(&mut state);
+    state.halves = vec![(
+        "pop",
+        Half {
+            status: vec![StatusItem {
+                id: "pop",
+                slot: "start",
+                order: 0,
+                view: pop_view,
+            }],
+            ..Half::default()
+        },
+    )];
+    state.settings.extensions.rows = Some(vec![protocol::ExtensionInfo {
+        name: "pop".to_owned(),
+        title: "pop".to_owned(),
+        description: String::new(),
+        toggle: false,
+        enabled: true,
+        installed: true,
+        error: None,
+    }]);
+    let mut rt = runtime(state, DESKTOP);
+    let open = |rt: &Runtime<State>| rt.state.store().get::<Pop>().is_some_and(|held| held.open);
+    rt.click("pop");
+    rt.frame(FRAME);
+    assert!(open(&rt));
+    assert!(rt.find("transcript").is_some());
+    rt.click("pop-body");
+    rt.frame(FRAME);
+    assert!(open(&rt));
+    rt.click("transcript");
+    rt.frame(FRAME);
+    assert!(!open(&rt));
+    // The chip's own press toggles, and is not also an outside press that closes.
+    rt.click("pop");
+    rt.frame(FRAME);
+    rt.click("pop");
+    rt.frame(FRAME);
+    assert!(!open(&rt));
+}

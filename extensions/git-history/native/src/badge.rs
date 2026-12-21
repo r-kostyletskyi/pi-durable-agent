@@ -303,6 +303,7 @@ fn sync_button<S: Host>(
         .padding(12.0)
         .close_on_escape(true)
         .focus_return(true)
+        .non_blocking_dismiss(true)
         .on_close(|s: &mut S| held_mut(s).sync = Sync::Idle)
         .child(
             col()
