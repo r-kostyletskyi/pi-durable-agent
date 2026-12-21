@@ -19,7 +19,8 @@ mod tests;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{El, GrowthSpec, ScrollSpec, TextEdit, col, el, memo, text};
+use rune::memo::memo_with_hash;
+use rune::{El, GrowthSpec, ScrollSpec, TextEdit, col, el, text};
 use rune_kit::{MenuState, ScrollBar};
 
 pub use actions::{ask_delete, start_rename};
@@ -159,7 +160,7 @@ fn listing_of(s: &State) -> listing::Listing<'_> {
 /// field inside a kept subtree loses the keyboard as it is kept, and its `TextEdit` is no version.
 pub fn list(s: &State, touch: bool) -> El {
     let rows = if s.sessions.naming.is_some() {
-        rows(s, touch)
+        rows(s, touch, None)
     } else {
         let version = (
             // Every edit of the rows, wherever it is made: `Rows` counts them.
@@ -183,7 +184,13 @@ pub fn list(s: &State, touch: bool) -> El {
             // What the extensions' items on the folders' headers read.
             crate::extensions::folder_items_version(s),
         );
-        memo("rows", version, || rows(s, touch))
+        let version = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            version.hash(&mut hasher);
+            hasher.finish()
+        };
+        memo_with_hash("rows", version, || rows(s, touch, Some(version)))
     };
     let list = col()
         .key("sessions")
@@ -279,12 +286,13 @@ fn items(s: &State) -> Vec<(String, Item)> {
     items
 }
 
-/// The lines as virtual rows: only those near the screen are built, however many sessions a search shows.
-fn rows(s: &State, touch: bool) -> El {
+/// The lines as virtual rows: only those near the screen are built, however many sessions a search shows. A row is
+/// built during layout, outside the list's `memo`, so each keeps its own under the list's `version`.
+fn rows(s: &State, touch: bool, version: Option<u64>) -> El {
     #[cfg(test)]
     BUILDS.with(|builds| builds.set(builds.get() + 1));
     let items: Rc<[(String, Item)]> = items(s).into();
-    let version = {
+    let keys_version = {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for (key, _) in items.iter() {
@@ -303,9 +311,17 @@ fn rows(s: &State, touch: bool) -> El {
             items.len(),
             row::HEIGHT,
             move |_: &State, i, emit| emit(&keys[i].0),
-            move |s: &State, i| item(s, &items[i].1, touch, holding),
+            move |s: &State, i| {
+                let (key, line) = &items[i];
+                match version {
+                    Some(version) => {
+                        memo_with_hash(key.as_str(), version, || item(s, line, touch, holding))
+                    }
+                    None => item(s, line, touch, holding),
+                }
+            },
         )
-        .virtual_rows_version(version)
+        .virtual_rows_version(keys_version)
 }
 
 fn item(s: &State, item: &Item, touch: bool, holding: Option<u64>) -> El {
