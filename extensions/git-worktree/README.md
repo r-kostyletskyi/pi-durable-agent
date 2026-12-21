@@ -31,6 +31,8 @@ own folder. It shows on a phone too, and only for a session whose folder is in a
   once, keeping its place inside the repository, and appends `Worktree changed to <folder>` to the
   unsent draft. Nothing is sent for you. A session with no messages yet gets no draft: its agent
   never saw the old folder.
+- When the badge's name changes, from this menu, a branch checkout that moves the session, or another
+  device, a `Worktree: <name>` toast says so. Opening a session does not.
 - A name no listed worktree has offers `Create worktree "<slug>"`: it makes one at the current
   commit and moves the session into it, or into its root when the session's folder is not in the new
   worktree.

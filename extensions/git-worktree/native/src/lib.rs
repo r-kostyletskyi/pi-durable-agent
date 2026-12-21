@@ -14,7 +14,8 @@ use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
 use pi_durable_agent_native_sdk::text_button::{answer, destructive, plain};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::medium};
 use pi_durable_agent_native_sdk::{
-    Actions, Half, Host, NewSessionOption, PickerCx, Place, StatusItem, alert, command, icon_button,
+    Actions, Half, Host, NewSessionOption, PickerCx, Place, StatusItem, Tone, alert, command,
+    icon_button,
 };
 use serde::Deserialize;
 
@@ -136,6 +137,17 @@ fn folder_name(choice: &Choice) -> String {
     }
 }
 
+/// What a toast says when the badge reads a new name: a worktree change, made here or anywhere else. A session's
+/// first read says nothing.
+fn switched(before: Option<&Worktree>, after: Option<&Worktree>) -> Option<String> {
+    match (before, after) {
+        (Some(before), Some(after)) if before.name != after.name => {
+            Some(format!("Worktree: {}", after.name))
+        }
+        _ => None,
+    }
+}
+
 /// What the badge was read for: a new folder, a run ending, and a change its own commits do not show.
 type Reading = (u64, String, bool, u64);
 
@@ -221,9 +233,11 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         }
     }
     let open_id = held.read_for.as_ref().map(|r| r.0);
+    let mut said = None;
     if let Some((id, found)) = held.reads.take()
         && Some(id) == open_id
     {
+        said = switched(held.worktree.as_ref(), found.as_ref());
         held.worktree = found;
         changed = true;
     }
@@ -236,6 +250,9 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             }
         }
         changed = true;
+    }
+    if let Some(said) = said {
+        s.toast(tx, Tone::Success, said);
     }
     let held = s.store_mut().get_mut::<Worktrees>();
     if let Some((id, answer)) = held.moves.take()
@@ -877,5 +894,24 @@ mod tests {
         assert_eq!(slug_of("x/-"), "x");
         assert_eq!(slug_of("a- b"), "a--b");
         assert_eq!(folder_of("feat/new-thing"), "feat-new-thing");
+    }
+
+    #[test]
+    fn only_a_new_name_after_a_first_read_says_the_worktree_changed() {
+        let named = |name: &str| Worktree {
+            name: name.to_owned(),
+            folder: format!("/repo/{name}"),
+            gone: false,
+            main: false,
+            ours: true,
+        };
+        let (fix, main) = (named("fix-auth"), named(MAIN));
+        assert_eq!(switched(None, Some(&fix)), None);
+        assert_eq!(switched(Some(&fix), Some(&fix)), None);
+        assert_eq!(switched(Some(&fix), None), None);
+        assert_eq!(
+            switched(Some(&fix), Some(&main)),
+            Some("Worktree: Main checkout".to_owned())
+        );
     }
 }
