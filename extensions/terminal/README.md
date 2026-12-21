@@ -109,7 +109,8 @@ web and the native client see the same shells.
   device's page resized it, a key, a paste or a press here gives it this page's size back.
 - **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes, `⌘C` (Ctrl+Shift+C)
   copies the selection, `⌘F` (Ctrl+Shift+F) finds. The input method works at the cursor (dead keys, CJK, dictation,
-  a phone's keyboard); a multi-line commit goes in as a paste. The screen's key starts with the SDK's `OWN_KEYS`, so
+  a phone's keyboard); a multi-line commit goes in as a paste. A held key repeats: on macOS the half registers
+  `ApplePressAndHoldEnabled = NO`, so the accent popup is off app-wide (the composer too) unless the user set it. The screen's key starts with the SDK's `OWN_KEYS`, so
   [Hotkeys](../hotkeys/README.md)' prefix stays with the shell there, as web's `data-own-keys`.
 - **The pointer.** A press and drag selects, two clicks a word, three a line, Option (Alt) a block; the selection
   is filled in `raised`, web's selection colour. `⌘`-click (Ctrl-click elsewhere) opens the link under it: the

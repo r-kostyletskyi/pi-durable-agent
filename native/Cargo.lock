@@ -665,6 +665,7 @@ version = "0.0.1"
 dependencies = [
  "libghostty-vt",
  "pi-durable-agent-native-sdk",
+ "rune-objc",
  "serde",
 ]
 

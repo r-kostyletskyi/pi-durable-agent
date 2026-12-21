@@ -169,7 +169,28 @@ fn panel<S: Host>(s: &S) -> Option<&Panel> {
     s.store().get::<Panel>()
 }
 
+/// A held key repeats instead of opening macOS's accent popup, as in Ghostty and kitty. App-wide: the composer
+/// repeats too. A registered default, not written to the user's preferences, so their own setting still wins.
+#[cfg(target_os = "macos")]
+fn repeat_held_keys() {
+    use rune_objc::foundation::{NSDictionary, NSNumber, NSUserDefaults};
+    use rune_objc::{NSString, autoreleasepool};
+    autoreleasepool(|| {
+        let key = NSString::from_str("ApplePressAndHoldEnabled");
+        let no = NSNumber::new_bool(false);
+        // SAFETY: one non-null `NSString *` key and one non-null `NSNumber *` value.
+        let values = unsafe {
+            NSDictionary::from_pairs(&[key.as_objc_ptr()], &[no.as_objc_ptr().cast_const()])
+        };
+        // SAFETY: a property-list dictionary: an `NSString` key and an `NSNumber` (Boolean) value.
+        unsafe { NSUserDefaults::standard_user_defaults().register_defaults(&values) };
+    });
+}
+
 pub fn half<S: Host>() -> Half<S> {
+    // `half` runs once, as the app's state is made, before the window takes a key.
+    #[cfg(target_os = "macos")]
+    repeat_held_keys();
     Half {
         status: vec![StatusItem {
             id: "terminal",
