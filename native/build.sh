@@ -205,13 +205,27 @@ PY
     echo "build mac: installed /Applications/PiDurable.app"
 }
 
-# Needs `cargo install cargo-xwin --locked`.
+# Needs `cargo install cargo-xwin --locked` and `brew install zig`.
 windows() {
     local target=x86_64-pc-windows-msvc
     command -v cargo-xwin >/dev/null || die "needs cargo-xwin: cargo install cargo-xwin --locked"
-    cargo xwin build --release --target "$target"
+    command -v zig >/dev/null || die "needs zig: brew install zig"
 
+    # Zig finds MSVC's headers and the Windows SDK only on Windows, so libghostty-vt (the terminal) fails here as
+    # windows-msvc: "'stdlib.h' not found". As windows-gnu it builds from Zig's own MinGW headers, and the archive
+    # imports only malloc-family CRT functions and ntdll/kernel32, which the MSVC link resolves. `ZIG` is
+    # libghostty-vt-sys's override of the zig command.
+    # shortcut: a Ghostty bump that adds a MinGW-only import fails the link; build as windows-msvc once Zig can.
     mkdir -p target/windows
+    cat >target/windows/zig <<'SH'
+#!/usr/bin/env bash
+args=()
+for a in "$@"; do [[ $a == -Dtarget=*-windows-msvc ]] && a=${a%msvc}gnu; args+=("$a"); done
+exec zig "${args[@]}"
+SH
+    chmod +x target/windows/zig
+    ZIG="$PWD/target/windows/zig" cargo xwin build --release --target "$target"
+
     EXE=target/windows/PiDurable.exe
     cp "target/$target/release/pi-durable-agent-native.exe" "$EXE"
 

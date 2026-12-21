@@ -89,7 +89,9 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   target by itself.
 - **Windows builds cross-compile on this Mac** with `cargo-xwin` (`cargo install cargo-xwin --locked`), which
   fetches the MSVC CRT and Windows SDK libraries once (about 1 GB in `~/Library/Caches/cargo-xwin`); the link is
-  Rune's `rust-lld` and nothing here compiles C for that target. `build.sh windows` serves the `.exe` over plain
+  Rune's `rust-lld`. The terminal's `libghostty-vt` is built by Zig as `x86_64-windows-gnu` (a `ZIG` wrapper
+  `build.sh` writes): Zig finds MSVC's headers and SDK only on Windows, and the archive imports nothing MinGW-only,
+  so the MSVC link takes it. `build.sh windows` serves the `.exe` over plain
   HTTP on `0.0.0.0`: anyone on the LAN can fetch it or press Stop. The app on Windows reads the server address from
   Settings, so it needs the Mac's LAN server (`pnpm preview:phone`) with mkcert's CA trusted in Windows' store.
 - **iPhone builds go through Rune's `scripts/ios-app`**, taken from the checkout Cargo already
