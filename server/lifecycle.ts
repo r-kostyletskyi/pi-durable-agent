@@ -2,6 +2,7 @@
 
 import { mkdir, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -20,6 +21,8 @@ type Options = {
     dataDir: string;
     host: string;
     port: number;
+    /** Serves HTTPS with this certificate instead of HTTP. */
+    tls?: { cert: Buffer; key: Buffer } | undefined;
     handle: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
 };
 
@@ -72,7 +75,7 @@ export async function listen(options: Options): Promise<Lifecycle> {
     let admitting = false;
     let stopping: Promise<void> | undefined;
 
-    const server = createServer((request, response) => {
+    const handler = (request: IncomingMessage, response: ServerResponse): void => {
         if (!admitting) {
             // A reset, like a port nobody listens on: an EventSource retries that, and gives up on a 503.
             request.socket.destroy();
@@ -89,7 +92,11 @@ export async function listen(options: Options): Promise<Lifecycle> {
                 response.end();
             }
         });
-    });
+    };
+    const server =
+        options.tls === undefined
+            ? createServer(handler)
+            : createSecureServer(options.tls, handler);
 
     try {
         await new Promise<void>((done, reject) => {

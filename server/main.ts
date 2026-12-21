@@ -3,6 +3,7 @@
  * extensions, and the core grows only when it must.
  */
 
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -31,7 +32,15 @@ const context = BACKGROUND_CONTEXT;
 const DIST = resolve(import.meta.dirname, "../dist");
 const PORT = Number(process.env["PORT"] ?? 8788);
 // No auth: `0.0.0.0` hands this machine's shell to everyone on the network.
-const HOST = process.env["HOST"] ?? "127.0.0.1";
+const HOST = process.env["PI_DURABLE_HOST"] ?? "127.0.0.1";
+const CERT = resolve(import.meta.dirname, "../.certs/lan.pem");
+const KEY = resolve(import.meta.dirname, "../.certs/lan-key.pem");
+// A LAN address is a secure context only over HTTPS; the certificate is the person's own mkcert one,
+// the same `vite preview` serves. Loopback stays plain HTTP, which Vite's dev proxy targets.
+const TLS =
+    process.env["PI_DURABLE_HOST"] !== undefined && existsSync(CERT) && existsSync(KEY)
+        ? { cert: readFileSync(CERT), key: readFileSync(KEY) }
+        : undefined;
 const DATA_DIR = resolve(process.env["PI_DURABLE_DATA_DIR"] ?? join(process.cwd(), "data"));
 const MODEL = process.env["MODEL"] ?? "openai/gpt-6.1-sol";
 /** How long stopping may wait for running work; what is still running resumes in the next process. */
@@ -298,6 +307,7 @@ async function main(): Promise<void> {
         dataDir: DATA_DIR,
         host: HOST,
         port: PORT,
+        tls: TLS,
         // Nothing is admitted before `ready()`, and `boot` has mounted every route by then.
         handle: getRequestListener((request, env) =>
             mounted === undefined
@@ -323,7 +333,7 @@ async function main(): Promise<void> {
     process.on("SIGTERM", () => {
         stop(0);
     });
-    console.log(`pi-durable-agent: http://${HOST}:${PORT} · ${MODEL}`);
+    console.log(`pi-durable-agent: ${TLS ? "https" : "http"}://${HOST}:${PORT} · ${MODEL}`);
 }
 
 main().catch((error: unknown) => {
