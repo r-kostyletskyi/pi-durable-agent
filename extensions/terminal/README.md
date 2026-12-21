@@ -92,7 +92,8 @@ node-pty builds from source the bit is already set and the step does nothing.
 
 `native/` draws the header's terminal button with the folder's tab count, and the Terminal page in the conversation's
 place: the tabs with their titles and own `×`, `+`, and the screen of the tab shown. It talks to the same actions, so
-web and the native client see the same shells.
+web and the native client see the same shells. The page belongs to the session it was opened in: opening another
+session shows that session's conversation, as web's does.
 
 - **The screen is Ghostty's.** `libghostty-vt` (Ghostty's VT core, built from source by Zig 0.17: `brew install zig`)
   parses what the shell sends, answers its queries (device attributes, size reports) and encodes keys for the modes

@@ -118,6 +118,8 @@ struct Attached {
 struct Panel {
     /// The folder whose tabs these are: another folder starts from nothing.
     cwd: Option<String>,
+    /// The session the page is open in: another session opens on its conversation, as web's page does.
+    session: Option<u64>,
     revision: Option<u64>,
     tabs: Vec<Tab>,
     listed: Latest<Listing>,
@@ -259,10 +261,11 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         held.asked.set_waker(waker.clone());
         held.removed.set_waker(waker.clone());
     }
-    if held.cwd != cwd {
-        // Another folder's shells: the threads of these stop, the server keeps the shells.
+    if held.cwd != cwd || held.session != session {
+        // Another folder's shells, or another session: the threads of these stop, the server keeps the shells.
         *held = Panel {
             cwd: cwd.clone(),
+            session,
             ..Panel::default()
         };
         changed = true;
