@@ -129,14 +129,28 @@ pub fn view(s: &State) -> El {
             }
         })
         .child(
-            col().w_full().items_center().child(
-                s.width
-                    .cap(col().key("turns").w_full())
-                    .padding(16.0)
-                    .gap(16.0)
-                    .growth(GrowthSpec::default())
-                    .virtual_rows(row_count(s), TURN_ESTIMATE, row_key, row_view),
-            ),
+            col()
+                .w_full()
+                .items_center()
+                // Content no taller than the viewport cannot scroll, so no scroll report hears it
+                // change: web's "tail too short to scroll" check.
+                .on_layout_tx(|s: &mut State, [.., height], tx: &mut Tx| {
+                    let asked = s.conversation.older;
+                    if height <= s.viewport.1 {
+                        ask_older(s, false, tx.clock());
+                    }
+                    if s.conversation.older == asked {
+                        tx.live_only();
+                    }
+                })
+                .child(
+                    s.width
+                        .cap(col().key("turns").w_full())
+                        .padding(16.0)
+                        .gap(16.0)
+                        .growth(GrowthSpec::default())
+                        .virtual_rows(row_count(s), TURN_ESTIMATE, row_key, row_view),
+                ),
         )
         .scroll_bar(s.theme.kit())
 }

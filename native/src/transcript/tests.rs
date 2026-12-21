@@ -41,6 +41,10 @@ fn entries(entries: &str) -> ServerEvent {
 }
 
 fn runtime(event: ServerEvent) -> Runtime<State> {
+    runtime_sized(event, WINDOW)
+}
+
+fn runtime_sized(event: ServerEvent, window: (f32, f32)) -> Runtime<State> {
     let mut state = State::with(Prefs::memory());
     state.current = Some(1);
     *state.rows.edit() = serde_json::from_str(
@@ -51,7 +55,7 @@ fn runtime(event: ServerEvent) -> Runtime<State> {
     let mut rt = Runtime::new(
         state,
         shell::view,
-        WINDOW,
+        window,
         Env {
             system_dark: true,
             scale: 1.0,
@@ -254,6 +258,48 @@ fn scrolling_near_the_top_fetches_the_page_above_and_prepends_it() {
     settle(&mut rt);
     assert_eq!(rt.state.conversation.entries.len(), 66);
     assert_eq!(rt.state.conversation.older, crate::paging::Older::Exhausted);
+}
+
+#[test]
+fn a_transcript_too_short_to_scroll_fetches_older_pages_until_it_fills_the_window() {
+    // Every page is one turn with more above it: a window it does not fill asks for the next one.
+    let page = format!(r#"{{"entries":[{}],"more":true}}"#, turns(91, 1));
+    let (url, asked) = serving(page);
+    // No hello yet: the session is opening, as after a pick in the sidebar.
+    let mut rt = runtime_sized(entries(""), (700.0, 1400.0));
+    rt.update(|s, _| {
+        s.servers = Servers::new(&url, None);
+        s.waker = Some(Arc::new(|| {}));
+    });
+    settle(&mut rt);
+    // One turn under the room fits the window: nothing scrolls, so no scroll report asks.
+    rt.update(|s, _| s.conversation.apply(hello(&turns(101, 1), true)));
+    settle(&mut rt);
+
+    let mut requests = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !requests
+        .iter()
+        .any(|line: &String| line.contains("before=91"))
+        && Instant::now() < deadline
+    {
+        requests.extend(asked.try_iter());
+        answers(&mut rt.state, &mut Tx::default());
+        settle(&mut rt);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        requests
+            .iter()
+            .any(|line| line == "GET /api/history?session=1&before=101 HTTP/1.1"),
+        "{requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|line| line == "GET /api/history?session=1&before=91 HTTP/1.1"),
+        "a page that leaves the window unfilled asks for the next: {requests:?}"
+    );
 }
 
 #[test]
