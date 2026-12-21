@@ -367,6 +367,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pi-durable-agent-git-worktree"
+version = "0.0.1"
+dependencies = [
+ "pi-durable-agent-native-sdk",
+ "serde",
+]
+
+[[package]]
 name = "pi-durable-agent-keep-warm"
 version = "0.0.1"
 dependencies = [
@@ -396,6 +404,7 @@ dependencies = [
  "pi-durable-agent-context-meter",
  "pi-durable-agent-finished",
  "pi-durable-agent-git-branch",
+ "pi-durable-agent-git-worktree",
  "pi-durable-agent-keep-warm",
  "pi-durable-agent-mcp",
  "pi-durable-agent-native-sdk",

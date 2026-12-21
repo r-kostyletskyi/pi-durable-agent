@@ -51,6 +51,8 @@ pub trait Host: 'static {
     fn now(&self) -> f64;
     /// Every session, unfiltered: the sidebar leaves out those started from another session.
     fn sessions(&self) -> Vec<SessionRow<'_>>;
+    /// The folder the new-session picker has picked so far, while it is open.
+    fn picker(&self) -> Option<String>;
     /// Whether the Settings sheet is open: a section reads what it shows each time it opens, as web's does.
     fn settings_open(&self) -> bool;
     /// The folder whose details page is on screen.
@@ -129,6 +131,7 @@ pub struct Half<S> {
     pub composer: Vec<ComposerItem<S>>,
     pub session_menu: Vec<SessionMenuItem<S>>,
     pub settings: Vec<SettingsSection<S>>,
+    pub new_session: Vec<NewSessionOption<S>>,
     pub tool_views: Vec<ToolView<S>>,
     pub tool_icons: Vec<ToolIcon>,
     /// Its page in the Extensions dialog (web's `details.tsx`), also shown while the folder is off.
@@ -148,6 +151,7 @@ impl<S> Default for Half<S> {
             composer: Vec::new(),
             session_menu: Vec::new(),
             settings: Vec::new(),
+            new_session: Vec::new(),
             tool_views: Vec::new(),
             tool_icons: Vec::new(),
             details: None,
@@ -175,6 +179,34 @@ pub struct SettingsSection<S> {
     pub title: &'static str,
     /// `None` draws no section, as a web section that returns `null`.
     pub view: fn(&S) -> Option<El>,
+}
+
+/// Where a new session starts, worked out off the UI thread on Open from the folder picked so far: the folder
+/// to start in, or why it cannot.
+pub type Place = Box<dyn FnOnce(&Actions, &str) -> Result<String, String> + Send>;
+
+/// The folders among a list's that an option keeps out of the picker.
+pub type Omit = fn(&Actions, &[String]) -> Result<Vec<String>, String>;
+
+/// What a new-session option is drawn for.
+pub struct PickerCx<'a> {
+    /// The folder picked so far; `None` while the list is still being read.
+    pub cwd: Option<&'a str>,
+    /// Why this option cannot go ahead: its own `blocked`, or what its `place` said last time.
+    pub refused: Option<&'a str>,
+}
+
+/// An option in the new-session folder picker, above its footer (web's `newSession`). What it collected lives
+/// in the half's own state; `Host::picker` says which folder it is for, and `None` once the picker closes.
+pub struct NewSessionOption<S> {
+    pub id: &'static str,
+    pub view: fn(&S, &PickerCx<'_>, &mut Vec<El>) -> El,
+    /// Why Open cannot go ahead with what it collected; `None` when it can. Open waits while it says one.
+    pub blocked: fn(&S) -> Option<String>,
+    /// The folders among these the picker leaves out of its lists, worked out off the UI thread.
+    pub omit: Option<Omit>,
+    /// What to do on Open; `None` when it collected nothing and the folder as picked is the one.
+    pub place: fn(&S) -> Option<Place>,
 }
 
 /// What a details page is drawn for (web's `ExtensionDetailsProps`).

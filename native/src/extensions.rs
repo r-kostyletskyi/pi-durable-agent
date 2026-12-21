@@ -2,7 +2,8 @@
 //! core names none of them; `halves` is generated from the folders.
 
 use pi_durable_agent_native_sdk::{
-    Actions, DetailsCx, Half, Host, SessionMenuItem, SessionRow, StatusItem, Store, ToolView,
+    Actions, DetailsCx, Half, Host, NewSessionOption, SessionMenuItem, SessionRow, StatusItem,
+    Store, ToolView,
 };
 use rune::{El, Icon, Tx, Waker, el, row};
 
@@ -10,6 +11,7 @@ use crate::State;
 use crate::api;
 use crate::composer;
 use crate::composer::notice::{self, Tone};
+use crate::shell::folder_picker::FolderPicker;
 use crate::theme::Theme;
 use pi_durable_agent_native_sdk as sdk;
 
@@ -67,6 +69,13 @@ impl Host for State {
 
     fn sessions(&self) -> Vec<SessionRow<'_>> {
         self.rows.iter().map(row_of).collect()
+    }
+
+    fn picker(&self) -> Option<String> {
+        match &self.folder_picker {
+            FolderPicker::Open(browse) => Some(browse.here()),
+            _ => None,
+        }
     }
 
     fn settings_open(&self) -> bool {
@@ -231,6 +240,12 @@ pub fn settings_sections(s: &State) -> Vec<(&'static str, El)> {
             })
         })
         .collect()
+}
+
+/// The new-session options of the folders that are on, each with its folder.
+pub fn new_session(s: &State) -> impl Iterator<Item = (&'static str, &NewSessionOption<State>)> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.new_session.iter().map(move |option| (folder, option)))
 }
 
 /// The halves' layers over the whole window.

@@ -528,3 +528,120 @@ fn stars_are_written_in_order_by_one_writer_and_a_failed_write_says_so() {
         ))
     );
 }
+
+#[test]
+fn a_folder_an_option_leaves_out_is_offered_nowhere_but_the_one_the_picker_opened_on_stays() {
+    let mut browse = Browse::new(
+        "/home/me/app-wt",
+        vec!["/home/me/notes-wt".into(), "/home/me/app".into()],
+    );
+    let answer = page("/home/me", Some("/home"), &["app", "app-wt", "notes-wt"]);
+    assert_eq!(browse.land("/home/me", false, Ok(answer)), Land::Shown);
+    browse.favourites = vec!["/home/me/notes-wt".into()];
+    browse.left_out = ["/home/me/app-wt", "/home/me/notes-wt"]
+        .map(str::to_owned)
+        .into();
+
+    let subs: Vec<String> = browse.subs().into_iter().map(|dir| dir.path).collect();
+    // The folder the picker opened on stays: Enter means it, worktree or not.
+    assert_eq!(subs, ["/home/me/app", "/home/me/app-wt"]);
+    assert_eq!(browse.recents(), [&"/home/me/app".to_owned()]);
+    browse.selected = Some("/home/me/notes-wt".into());
+    assert_eq!(browse.here(), "/home/me", "a folder left out is no target");
+}
+
+/// A half with one new-session option: it leaves `/home/me/notes` out of the lists, and places a session in
+/// `/home/me/made` or fails, as `place_fails` says.
+fn optioned(url: &str, place_fails: bool) -> State {
+    use pi_durable_agent_native_sdk::{Half, NewSessionOption, Place};
+    let mut s = State::with(Prefs::memory());
+    scenes::sample(&mut s);
+    s.servers = Servers::new(url, None);
+    let place: fn(&State) -> Option<Place> = if place_fails {
+        |_| Some(Box::new(|_, _| Err("Name taken.".to_owned())))
+    } else {
+        |_| Some(Box::new(|_, cwd: &str| Ok(format!("{cwd}/made"))))
+    };
+    s.halves = vec![(
+        "option",
+        Half {
+            new_session: vec![NewSessionOption {
+                id: "where",
+                view: |_, _, _| rune::el(),
+                blocked: |_| None,
+                omit: Some(|_, folders| {
+                    Ok(folders
+                        .iter()
+                        .filter(|folder| folder.ends_with("/notes"))
+                        .cloned()
+                        .collect())
+                }),
+                place,
+            }],
+            ..Half::default()
+        },
+    )];
+    s.settings.extensions.rows = Some(vec![crate::protocol::ExtensionInfo {
+        name: "option".into(),
+        title: "Option".into(),
+        description: String::new(),
+        toggle: true,
+        enabled: true,
+        installed: true,
+        error: None,
+    }]);
+    let mut browse = Browse::new("/home/me/pi", vec![]);
+    browse.refocus = false;
+    s.folder_picker = FolderPicker::Open(Box::new(browse));
+    fetch(&mut s);
+    s
+}
+
+fn listed(s: &State) -> bool {
+    matches!(&s.folder_picker, FolderPicker::Open(browse) if browse.fresh())
+}
+
+#[test]
+fn an_option_leaves_folders_out_of_the_lists_and_says_where_the_session_starts() {
+    let (url, requests) = served();
+    let mut rt = runtime(optioned(&url, false));
+    until(&mut rt, listed);
+    rt.update(|s, _| offer(s));
+    until(
+        &mut rt,
+        |s| matches!(&s.folder_picker, FolderPicker::Open(browse) if browse.left_out.contains("/home/me/notes")),
+    );
+    let subs: Vec<String> = rt
+        .state_browse()
+        .subs()
+        .into_iter()
+        .map(|dir| dir.path)
+        .collect();
+    assert_eq!(
+        subs,
+        ["/home/me/pi"],
+        "the favourite /home/me/notes is left out of the listing too"
+    );
+
+    rt.update(|s, _| open_in(s, "/home/me/pi"));
+    until(&mut rt, |s| matches!(s.folder_picker, FolderPicker::Closed));
+    let created = std::iter::from_fn(|| requests.recv_timeout(Duration::from_secs(10)).ok())
+        .find(|request| request.line.starts_with("POST /api/sessions"))
+        .expect("a session was asked for");
+    assert_eq!(created.json()["cwd"], "/home/me/pi/made");
+}
+
+#[test]
+fn an_option_that_cannot_place_keeps_the_picker_open_and_says_why() {
+    let (url, _requests) = served();
+    let mut rt = runtime(optioned(&url, true));
+    until(&mut rt, listed);
+    rt.update(|s, _| open_in(s, "/home/me/pi"));
+    until(
+        &mut rt,
+        |s| matches!(&s.folder_picker, FolderPicker::Open(browse) if browse.problem.is_some()),
+    );
+    let browse = rt.state_browse();
+    assert_eq!(browse.problem, Some(("where", "Name taken.".to_owned())));
+    assert!(!browse.opening, "Open can be pressed again");
+}

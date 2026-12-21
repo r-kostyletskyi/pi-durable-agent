@@ -77,3 +77,11 @@ again.
   nothing removes it.
 - This is not a tool sandbox: after a worktree is deleted, calls using other existing paths still
   work.
+
+## Native client
+
+`native/` draws the worktree badge beside the session's title, its popover to move to another of the
+repository's worktrees or make one, the × and the question before a removal, and the option in the
+new-session picker that starts the session in an existing worktree or a new one, which also leaves the
+worktrees out of the picker's lists, as `web.tsx` does. A refusal from Open stays beside the option until
+Open is pressed again, where web clears it when the name changes.

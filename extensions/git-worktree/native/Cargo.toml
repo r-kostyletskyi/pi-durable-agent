@@ -1,0 +1,11 @@
+[package]
+name = "pi-durable-agent-git-worktree"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+workspace = "../../../native"
+
+[dependencies]
+pi-durable-agent-native-sdk = { path = "../../../native/sdk" }
+serde = { version = "1.0.230", features = ["derive"] }

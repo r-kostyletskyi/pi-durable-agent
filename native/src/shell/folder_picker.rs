@@ -10,6 +10,9 @@
 mod tests;
 mod view;
 
+use std::collections::HashSet;
+
+use pi_durable_agent_native_sdk as sdk;
 use rune::Tx;
 
 use crate::api::{FolderPage, Health};
@@ -90,6 +93,14 @@ pub struct Browse {
     /// The stored list is here: a star pressed before it would save one folder over all of them.
     pub favourites_loaded: bool,
     pub recent: Vec<String>,
+    /// The folders an extension's option keeps out of the lists (a worktree, whose main checkout is the folder to
+    /// pick), and the lists they were asked for.
+    pub left_out: HashSet<String>,
+    pub offer_asked: Option<String>,
+    /// An option's `place` is running: a second Open would ask every option twice.
+    pub opening: bool,
+    /// What an option's `place` said last time: the option, and its words.
+    pub problem: Option<(&'static str, String)>,
 }
 
 impl Browse {
@@ -108,7 +119,16 @@ impl Browse {
             favourites: Vec::new(),
             favourites_loaded: false,
             recent,
+            left_out: HashSet::new(),
+            offer_asked: None,
+            opening: false,
+            problem: None,
         }
+    }
+
+    /// Whether the lists keep `folder`: one an option leaves out is not offered.
+    pub fn offered(&self, folder: &str) -> bool {
+        !self.left_out.contains(folder)
     }
 
     /// The rows on screen answer for `path`; before they do, they name the folder before it.
@@ -130,6 +150,10 @@ impl Browse {
             .page
             .as_ref()
             .map_or_else(Vec::new, |page| page.dirs.clone());
+        // The folder the picker opened on stays, even when an option leaves it out: Enter means it.
+        subs.retain(|dir| {
+            self.about.as_deref() == Some(dir.path.as_str()) || self.offered(&dir.path)
+        });
         if let Some(about) = &self.about
             && parent_of(about).as_deref() == Some(self.picked())
             && !subs.iter().any(|dir| dir.path == *about)
@@ -153,6 +177,7 @@ impl Browse {
             .iter()
             .filter(|folder| seen.insert(folder.as_str()))
             .filter(|folder| !self.favourites.contains(folder))
+            .filter(|folder| self.offered(folder))
             .collect()
     }
 
@@ -164,7 +189,12 @@ impl Browse {
             shown.push("/".to_owned());
         }
         shown.extend(self.subs().into_iter().map(|dir| dir.path));
-        shown.extend(self.favourites.iter().cloned());
+        shown.extend(
+            self.favourites
+                .iter()
+                .filter(|folder| self.offered(folder))
+                .cloned(),
+        );
         shown.extend(self.recents().into_iter().cloned());
         shown
     }
@@ -426,13 +456,114 @@ pub fn toggle_favourite(s: &mut State, folder: &str) {
     s.sessions.favourites_saver.send(context, list);
 }
 
-/// Starts a session in `folder` and closes the picker; the session opens once the server has made it.
+/// Starts a session in `folder` and closes the picker; the session opens once the server has made it. An
+/// extension's option that collected something says where first, off the UI thread, and its failure keeps the
+/// picker open and is said beside the option.
 pub fn open_in(s: &mut State, folder: &str) {
-    if !matches!(s.folder_picker, FolderPicker::Open(_)) {
+    let FolderPicker::Open(browse) = &s.folder_picker else {
+        return;
+    };
+    let options: Vec<_> = crate::extensions::new_session(s)
+        .map(|(_, option)| (option.id, option.blocked, option.place))
+        .collect();
+    if browse.opening || options.iter().any(|(_, blocked, _)| blocked(s).is_some()) {
         return;
     }
-    s.folder_picker = FolderPicker::Closed;
-    commands::new_session(s, Some(folder.to_owned()));
+    let places: Vec<_> = options
+        .iter()
+        .filter_map(|(id, _, place)| place(s).map(|place| (*id, place)))
+        .collect();
+    if places.is_empty() {
+        s.folder_picker = FolderPicker::Closed;
+        commands::new_session(s, Some(folder.to_owned()));
+        return;
+    }
+    if let FolderPicker::Open(browse) = &mut s.folder_picker {
+        browse.opening = true;
+        browse.problem = None;
+    }
+    let folder = folder.to_owned();
+    background(
+        s,
+        move |servers| {
+            let actions = sdk::Actions {
+                server: servers.current(),
+                call: api::action,
+            };
+            places.into_iter().try_fold(folder, |at, (id, place)| {
+                place(&actions, &at).map_err(|message| (id, message))
+            })
+        },
+        |s, _, answer| {
+            let FolderPicker::Open(browse) = &mut s.folder_picker else {
+                return false;
+            };
+            browse.opening = false;
+            match answer {
+                Ok(at) => {
+                    s.folder_picker = FolderPicker::Closed;
+                    commands::new_session(s, Some(at));
+                }
+                Err(problem) => browse.problem = Some(problem),
+            }
+            true
+        },
+    );
+}
+
+/// Asks the options which folders of the lists to leave out, once for each set of folders the lists hold.
+pub fn offer(s: &mut State) {
+    let FolderPicker::Open(browse) = &s.folder_picker else {
+        return;
+    };
+    let mut folders: Vec<String> = browse.favourites.clone();
+    folders.extend(browse.recent.iter().cloned());
+    folders.extend(
+        browse
+            .page
+            .iter()
+            .flat_map(|page| page.dirs.iter().map(|dir| dir.path.clone())),
+    );
+    folders.sort();
+    folders.dedup();
+    // A NUL is the one byte a folder's name cannot hold.
+    let asked = folders.join("\0");
+    if browse.offer_asked.as_deref() == Some(asked.as_str()) {
+        return;
+    }
+    let omits: Vec<_> = crate::extensions::new_session(s)
+        .filter_map(|(_, option)| option.omit)
+        .collect();
+    if let FolderPicker::Open(browse) = &mut s.folder_picker {
+        browse.offer_asked = Some(asked.clone());
+    }
+    if omits.is_empty() {
+        return;
+    }
+    background(
+        s,
+        move |servers| {
+            let actions = sdk::Actions {
+                server: servers.current(),
+                call: api::action,
+            };
+            // An option that cannot answer leaves the folders as they are.
+            omits
+                .iter()
+                .flat_map(|omit| omit(&actions, &folders).unwrap_or_default())
+                .collect::<HashSet<String>>()
+        },
+        move |s, _, left_out| {
+            let FolderPicker::Open(browse) = &mut s.folder_picker else {
+                return false;
+            };
+            if browse.offer_asked.as_deref() != Some(asked.as_str()) {
+                return false;
+            }
+            browse.left_out = left_out;
+            true
+        },
+    );
 }
 
 pub fn close(s: &mut State) {

@@ -1,6 +1,7 @@
 //! The picker's dialog: `rune-kit`'s `Dialog` (the whole window on a phone, a card from `sm` up), the Up button and the
 //! breadcrumb, two lists, and the footer with Show hidden, Cancel and Open.
 
+use pi_durable_agent_native_sdk as sdk;
 use std::rc::Rc;
 
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, el, icon, row, text};
@@ -57,7 +58,7 @@ pub fn layer(s: &State, cx: &Cx<State>) -> Option<El> {
             focus_return: "home-new",
         },
         body,
-        Some(footer(t, browse)),
+        Some(footer(s, browse)),
         |s: &mut State| close(s),
     ))
 }
@@ -223,9 +224,14 @@ fn lists(s: &State, browse: &Browse) -> El {
             icon(&LAPTOP, 16.0).color(t.muted),
             kept == Some("/"),
         ));
-    if !browse.favourites.is_empty() {
+    let favourites: Vec<&String> = browse
+        .favourites
+        .iter()
+        .filter(|folder| browse.offered(folder))
+        .collect();
+    if !favourites.is_empty() {
         left = left.child(section(t, "Favourites"));
-        for folder in &browse.favourites {
+        for folder in favourites {
             left = left.child(left_row(
                 t,
                 format!("pick/fav/{folder}"),
@@ -354,13 +360,35 @@ fn scroll(key: &str, content: El) -> El {
         .child(content.growth(GrowthSpec::default()))
 }
 
-fn footer(t: &Theme, browse: &Browse) -> El {
+/// The extensions' options above the row of buttons (web's footer), each given the folder picked so far and why it
+/// cannot go ahead; Open waits while one says so, or while their `place` runs.
+fn footer(s: &State, browse: &Browse) -> El {
+    let t = &s.theme;
     let here = browse.here();
+    let cwd = browse.fresh().then_some(here.as_str());
+    let mut layer = Vec::new();
+    let mut held = browse.opening;
+    let options: Vec<El> = crate::extensions::new_session(s)
+        .map(|(folder, option)| {
+            let blocked = (option.blocked)(s);
+            held |= blocked.is_some();
+            let refused = match &browse.problem {
+                Some((id, message)) if *id == option.id => Some(message.as_str()),
+                _ => blocked.as_deref(),
+            };
+            let cx = sdk::PickerCx { cwd, refused };
+            row()
+                .key(format!("pick/option/{folder}:{}", option.id))
+                .w_full()
+                .child((option.view)(s, &cx, &mut layer))
+        })
+        .collect();
     let open = answer(primary(t, "Open"), "Open", true)
+        .disabled(held)
         .on_press(move |s: &mut State| open_in(s, &here))
         .build(t.kit())
         .key("pick/open");
-    row()
+    let buttons = row()
         .w_full()
         .gap(12.0)
         .center_y()
@@ -381,5 +409,11 @@ fn footer(t: &Theme, browse: &Browse) -> El {
                 .build(t.kit())
                 .key("pick/cancel"),
         )
-        .child(open)
+        .child(open);
+    col()
+        .w_full()
+        .gap(8.0)
+        .children(options)
+        .child(buttons)
+        .children(layer)
 }

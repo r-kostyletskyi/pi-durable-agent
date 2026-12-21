@@ -71,6 +71,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= shell::sessions::poll(s, tx);
     changed |= composer::notice::expire(s, tx);
     changed |= extensions::poll(s, tx);
+    shell::folder_picker::offer(s);
     // A picture that arrived is held under the bound, and the viewer can size the one it shows.
     s.images.trim();
     changed |= lightbox::sized(s);
