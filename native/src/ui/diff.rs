@@ -7,7 +7,7 @@ pub use pi_durable_agent_native_sdk::diff::counts;
 use pi_durable_agent_native_sdk::diff::look;
 use rune::tok::TextStyle;
 use rune::{El, col, row, text};
-use rune_kit::diff::{DiffLabel, DiffMode, DiffState, DiffView, FoldRow, parse};
+use rune_kit::diff::{DiffMode, DiffState, DiffView, parse};
 
 use super::markdown::syntax_theme;
 use crate::State;
@@ -52,6 +52,15 @@ pub fn prepare(s: &mut State, entry: u64, diff: &str, path: Option<&str>) {
     for file in &mut files {
         file.old_path = path.map(str::to_owned);
         file.new_path = path.map(str::to_owned);
+        // rune-kit draws a fold row ("N unchanged lines @@ … @@") for every line a hunk skips. Packed
+        // from line 1, the hunks skip none; the gutter still shows each line's own number.
+        let (mut old, mut new) = (1, 1);
+        for hunk in &mut file.hunks {
+            hunk.old_start = old - u32::from(hunk.old_count == 0);
+            hunk.new_start = new - u32::from(hunk.new_count == 0);
+            old += hunk.old_count;
+            new += hunk.new_count;
+        }
     }
     let mut state = DiffState::new(files);
     state.set_mode(mode_for(s.diff_layout, card_width(s.viewport.0, s.width)));
@@ -161,13 +170,7 @@ pub fn view(s: &State, key: &str, entry: u64, diff: &str, path: Option<&str>) ->
             },
         )
         .key(format!("{key}/lines"))
-        // A fold between hunks is blank space, no count, no `@@`. rune-kit always draws the row and
-        // replaces a blank label with its English one, so the label is a zero-width space.
-        .fold_row(FoldRow::LineInfo)
-        .labels(|label| {
-            matches!(label, DiffLabel::UnmodifiedLines(_)).then(|| "\u{200B}".to_owned())
-        })
-        .look(look(t).separator(t.sunken))
+        .look(look(t))
         .syntax_theme(syntax_theme(t))
         .code_font(TextStyle {
             line_height: LEADING_DIFF,
@@ -203,6 +206,7 @@ pub fn view(s: &State, key: &str, entry: u64, diff: &str, path: Option<&str>) ->
 mod tests {
     use super::*;
     use crate::prefs::Prefs;
+    use rune_kit::diff::DiffRowKind;
 
     #[test]
     fn two_sides_need_the_layout_asked_for_and_a_card_with_room_for_them() {
@@ -239,6 +243,24 @@ mod tests {
         assert_eq!(file.new_path.as_deref(), Some("src/a.rs"));
         assert_eq!((file.additions(), file.deletions()), (2, 1));
         assert_eq!(state.mode(), DiffMode::Split);
+
+        // Hunks at lines 3 and 20 draw no fold row, and keep their own numbers.
+        prepare(
+            &mut s,
+            9,
+            "  3 a\n-4 b\n+4 c\n    ...\n 20 d\n-21 e\n+21 f",
+            None,
+        );
+        let rows: Vec<_> = (0..).map_while(|i| s.diffs[&9].row_meta(i)).collect();
+        assert!(
+            rows.iter()
+                .all(|row| !matches!(row.kind, DiffRowKind::Gap(_)))
+        );
+        let lines = rows
+            .iter()
+            .filter(|row| matches!(row.kind, DiffRowKind::Line));
+        let numbers: Vec<_> = lines.filter_map(|row| row.old_line).collect();
+        assert_eq!(numbers, [3, 4, 20, 21]);
 
         // A second ask keeps the card the reader may have scrolled or folded.
         prepare(&mut s, 7, "-1 other", None);
