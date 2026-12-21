@@ -47,7 +47,7 @@ import { holdingRow, sidebarSessions, workingChildren } from "@/lib/session-nest
 import { newestFirst } from "@/lib/session-order.ts";
 import { ago, MINUTE } from "@/lib/time.ts";
 import { useShellCommand } from "@/sdk/commands.ts";
-import { restoreComposerFocus } from "@/sdk/composer.ts";
+import { focusComposer, restoreComposerFocus } from "@/sdk/composer.ts";
 import type { StatusProps } from "@/sdk/types.ts";
 import { ItemBoundary } from "@/ui/item-boundary.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
@@ -130,6 +130,8 @@ export const Sessions = memo(function Sessions({
     const search = useSessionSearch(expand);
     const { searching, query, searchBox, stopSearch } = search;
     const list = useRef<HTMLDivElement>(null);
+    // The keyboard walks the rows: each arrow opens the next session, Enter hands the caret to the composer.
+    const [cursor, setCursor] = useState(false);
     const openRow = useCallback(
         (id: number): void => {
             onSelect(id);
@@ -379,6 +381,50 @@ export const Sessions = memo(function Sessions({
     useShellCommand("session.next", () => {
         stepTo(1);
     });
+    useShellCommand("sidebar.focus", () => {
+        if (!visible.some((session) => session.id === focus)) {
+            stepTo(1);
+        }
+
+        setCursor(true);
+    });
+    useEffect(() => {
+        if (cursor) {
+            list.current?.querySelector<HTMLElement>(".session-row a[aria-current]")?.focus();
+        }
+    }, [cursor, focus]);
+    // Registered again each render, so the arrows step through the rows as they are drawn now.
+    useEffect(() => {
+        const rows = list.current;
+
+        if (!cursor || rows === null) {
+            return undefined;
+        }
+
+        const onKey = (event: KeyboardEvent): void => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                stepTo(event.key === "ArrowDown" ? 1 : -1);
+            } else if (event.key === "Enter" && event.target instanceof HTMLAnchorElement) {
+                // The row is already the open session: Enter only gives the caret back.
+                event.preventDefault();
+                focusComposer();
+            }
+        };
+        const onLeave = (event: FocusEvent): void => {
+            if (!(event.relatedTarget instanceof Node && rows.contains(event.relatedTarget))) {
+                setCursor(false);
+            }
+        };
+
+        rows.addEventListener("keydown", onKey);
+        rows.addEventListener("focusout", onLeave);
+
+        return () => {
+            rows.removeEventListener("keydown", onKey);
+            rows.removeEventListener("focusout", onLeave);
+        };
+    });
 
     const controls = (
         <>
@@ -434,7 +480,7 @@ export const Sessions = memo(function Sessions({
                 />
 
                 <ScrollArea ref={list} className="min-h-0 flex-1">
-                    <nav className="p-1.5">
+                    <nav className="p-1.5" data-keeps-focus={cursor ? "" : undefined}>
                         {shown.length === 0 ? (
                             <Empty
                                 className="px-2 py-3"

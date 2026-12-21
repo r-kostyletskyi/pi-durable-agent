@@ -22,12 +22,18 @@ Commands and their default bindings (`ctrl+a` is the prefix):
 | `session.prev`               | `shift+left`, `prefix+p`  | Previous session                             |
 | `session.next`               | `shift+right`, `prefix+n` | Next session                                 |
 | `sidebar.toggle`             | `prefix+b`                | Collapses or expands the sidebar to its rail |
+| `sidebar.focus`              | `prefix+s`                | Puts the keyboard on the open session's row  |
 | `extension.git-history.open` | `prefix+g`                | [Git history](../git-history/README.md) list |
 | `extension.terminal.open`    | `prefix+t`                | [Terminal](../terminal/README.md) page       |
 
 `sidebar.toggle` is the same toggle as the button in the sidebar header and saves the same state. The
 rail exists from `lg` up; below that the sidebar is a full-screen sheet, where the key flips the
 saved state and nothing on screen moves.
+
+`sidebar.focus` outlines the open session's row (the first row when it has none on screen). Up and
+Down open the previous or next session while the row keeps the keyboard; the composer does not take
+it. Enter gives the caret to the composer. Moving focus out of the list ends it. Below `lg` the
+closed sheet has no rows to outline.
 
 An extension's own command is named `extension.<folder>.<command>`. The core knows no extension by
 name; this file is the only place a key is given to one. It is bound here rather than by the

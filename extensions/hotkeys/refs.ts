@@ -15,6 +15,7 @@ export const COMMANDS = [
     "session.prev",
     "session.next",
     "sidebar.toggle",
+    "sidebar.focus",
     // An extension's own command, named `extension.<folder>.<command>`. The core names none of them.
     "extension.git-history.open",
     "extension.terminal.open",
@@ -36,6 +37,7 @@ export const DEFAULT_KEYMAP: Keymap = {
         "session.prev": ["shift+left", "prefix+p"],
         "session.next": ["shift+right", "prefix+n"],
         "sidebar.toggle": ["prefix+b"],
+        "sidebar.focus": ["prefix+s"],
         // Git history's commit list, for the conversation on screen.
         "extension.git-history.open": ["prefix+g"],
         // The Terminal page, with the tabs of the folder on screen.

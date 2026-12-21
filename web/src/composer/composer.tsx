@@ -82,9 +82,12 @@ export const Composer = memo(function Composer({
     const history = useHistory(sessionId);
     const [mode, setMode] = useState<SendMode>("steer");
     const field = useRef<HTMLTextAreaElement>(null);
-    // App keys the composer by session, so this runs on every session switch.
+    // App keys the composer by session, so this runs on every session switch. A list being walked with
+    // the keyboard keeps it: the session changes under the cursor, the caret comes only when asked.
     useEffect(() => {
-        field.current?.focus({ preventScroll: true });
+        if ((document.activeElement?.closest("[data-keeps-focus]") ?? null) === null) {
+            field.current?.focus({ preventScroll: true });
+        }
     }, []);
     useEffect(
         () =>
