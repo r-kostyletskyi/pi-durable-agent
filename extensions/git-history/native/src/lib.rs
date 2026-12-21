@@ -61,6 +61,11 @@ static CHEVRON_RIGHT: Icon = Icon {
     view: 24.0,
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m9 18 6-6-6-6"/></g>"#,
 };
+static CHEVRON_DOWN: Icon = Icon {
+    name: "lucide-chevron-down",
+    view: 24.0,
+    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m6 9 6 6 6-6"/></g>"#,
+};
 static CHECK: Icon = Icon {
     name: "lucide-check",
     view: 24.0,
@@ -193,6 +198,8 @@ struct GitHistory {
     histories: Latest<(u64, Result<History, String>)>,
     /// The list put the keyboard on a row once; a refresh must not take it again.
     landed: bool,
+    /// The last commit shown when "Load older commits" was pressed: the keyboard goes to the one after it.
+    older_from: Option<String>,
     /// The targets opened in this folder, newest first, and the last one: the list ticks and rings them.
     seen: Vec<String>,
     viewed: Option<String>,

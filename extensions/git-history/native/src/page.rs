@@ -121,6 +121,7 @@ pub(crate) fn open<S: Host>(s: &mut S, tx: &mut Tx, target: Option<String>) {
         held.seen = seen;
         held.viewed = viewed;
         held.limit = FIRST_PAGE;
+        held.older_from = None;
         // A target asked for lands the keyboard there, not on the list.
         held.landed = target.is_some();
         read(s);
@@ -173,6 +174,11 @@ fn refresh<S: Host>(s: &mut S, tx: &mut Tx) {
 fn more<S: Host>(s: &mut S, _: &mut Tx) {
     let held = held_mut(s);
     held.limit = (held.limit + PAGE_STEP).min(MOST);
+    held.older_from = held
+        .history
+        .as_ref()
+        .and_then(|history| history.commits.last())
+        .map(|commit| commit.hash.clone());
     read(s);
 }
 
@@ -228,6 +234,19 @@ pub(crate) fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             if let Some(landing) = landing {
                 focus_row(tx, landing);
             }
+        }
+        // "Load older commits" hands the keyboard to the first commit it brought in, drawn where it stood.
+        if let Some(last) = held.older_from.take()
+            && held.place == Place::List
+            && let Some(first) = held.history.as_ref().and_then(|history| {
+                let at = history
+                    .commits
+                    .iter()
+                    .position(|commit| commit.hash == last)?;
+                history.commits.get(at + 1)
+            })
+        {
+            focus_row(tx, &first.hash);
         }
         changed = true;
     }
@@ -391,23 +410,32 @@ fn list<S: Host>(t: &Theme, held: &GitHistory) -> El {
         .filter(|history| history.more)
         .map(|_| {
             let last = held.limit >= MOST;
-            el().padding(12.0).child(
-                page_button(
-                    t,
-                    if last {
-                        "Showing the newest 200 commits"
-                    } else {
-                        "Load older commits"
-                    },
-                )
-                .key(MORE)
-                .opacity(if last || held.loading { 0.4 } else { 1.0 })
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    if !last && !held_mut(s).loading {
+            let label = if last {
+                "Showing the newest 200 commits"
+            } else if held.loading {
+                "Loading older commits…"
+            } else {
+                "Load older commits"
+            };
+            // A row like the commits', not a boxed button: centred, and whole when scrolled to.
+            let line = row().key(MORE).w_full().h(ROW).gap(6.0).center();
+            if last {
+                return line.child(text(label).font(type_::INTERFACE).color(t.faint));
+            }
+            line.role("button")
+                .label(label)
+                .child(icon(&CHEVRON_DOWN, 14.0).color(t.muted))
+                .child(text(label).font(type_::INTERFACE).color(t.muted))
+                .hover_fill(t.raised)
+                .focusable(true)
+                .keyboard_focus_only()
+                .focus_ring(2.0, -2.0, t.accent)
+                .press_on_return()
+                .on_press(|s: &mut S, tx: &mut Tx| {
+                    if !held_mut(s).loading {
                         more(s, tx);
                     }
-                }),
-            )
+                })
         });
     col()
         .w_full()
