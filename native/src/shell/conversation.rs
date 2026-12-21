@@ -52,34 +52,69 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
                 status_field::view(t, field, key, false)
             }),
     );
-    let header = row()
-        .key("conversation-header")
-        .w_full()
-        .min_h(HEADER)
-        .px(12.0)
-        .py(2.0)
-        .pl(12.0_f32.max(lights + 8.0))
-        .gap(8.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
-        .window_drag()
-        .children(narrow.then(|| sessions_button(s)))
-        .child(
+    let title = text(title.unwrap_or("New session"))
+        .font(medium(type_::INTERFACE))
+        .color(t.ink)
+        .max_lines(1)
+        .shrink();
+    let items = crate::extensions::status_views(s, "header", &mut layer);
+    let header =
+        if narrow {
+            // A phone has no width for the title, its line and the header's items side by side: the items go under.
+            let second = (!below.is_empty() || !items.is_empty()).then(|| {
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .center_y()
+                            .min_w(0.0)
+                            .shrink()
+                            .clip_rounded(0.0)
+                            .children(below),
+                    )
+                    .child(el().grow(1.0))
+                    .children(items)
+            });
             col()
-                .gap(2.0)
-                .min_w(0.0)
-                .shrink()
+                .key("conversation-header")
+                .w_full()
+                .min_h(HEADER)
+                .px(12.0)
+                .py(4.0)
+                .pl(12.0_f32.max(lights + 8.0))
+                .gap(4.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
+                .window_drag()
                 .child(
-                    text(title.unwrap_or("New session"))
-                        .font(medium(type_::INTERFACE))
-                        .color(t.ink)
-                        .max_lines(1)
-                        .shrink(),
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(sessions_button(s))
+                        .child(title),
                 )
-                .children((!below.is_empty()).then(|| row().gap(8.0).center_y().children(below))),
-        )
-        .child(el().grow(1.0))
-        .children(crate::extensions::status_views(s, "header", &mut layer));
+                .children(second)
+        } else {
+            row()
+                .key("conversation-header")
+                .w_full()
+                .min_h(HEADER)
+                .px(12.0)
+                .py(2.0)
+                .pl(12.0_f32.max(lights + 8.0))
+                .gap(8.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
+                .window_drag()
+                .child(col().gap(2.0).min_w(0.0).shrink().child(title).children(
+                    (!below.is_empty()).then(|| row().gap(8.0).center_y().children(below)),
+                ))
+                .child(el().grow(1.0))
+                .children(items)
+        };
     let touch = cx.touch_controls();
     let page = crate::extensions::page(
         s,
