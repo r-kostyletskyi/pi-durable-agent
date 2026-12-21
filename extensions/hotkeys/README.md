@@ -76,6 +76,8 @@ Option, Ctrl+Up and Down as ⌘. It is meant for a Karabiner that leaves this ap
 The letter is the physical key, whatever the layout. The ⌘ chord comes back through the keymap, so with a `meta+a`
 prefix Ctrl+A arms it too, and Ctrl+A twice selects all.
 
-A command runs only when a half of the native client has it (`Half::commands`): today `extension.terminal.open`.
-The core's own commands (`session.new`, `session.prev`, `sidebar.toggle`, …) are not commands there yet, so their
-keys do nothing natively; a prefixed one is still eaten. The file is read once, at start.
+A command runs only when a half of the native client has it (`Half::commands`): today `extension.terminal.open`,
+or when the native shell has it: today `sidebar.focus`. The core's other commands (`session.new`, `session.prev`,
+`sidebar.toggle`, …) are not commands there yet, so their keys do nothing natively; a prefixed one is still eaten.
+Natively, Up, Down and Return walk any session row that has the keyboard, a Tab included, not only after
+`sidebar.focus`. The file is read once, at start.

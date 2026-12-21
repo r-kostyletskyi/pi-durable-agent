@@ -138,6 +138,11 @@ impl Host for State {
     }
 
     fn run_command(&mut self, tx: &mut Tx, id: &str) -> bool {
+        // The shell's own commands, as web's `useShellCommand` in the core.
+        if id == "sidebar.focus" {
+            crate::shell::sessions::cursor::start(self, tx);
+            return true;
+        }
         let found = halves_on(self)
             .flat_map(|(_, half)| half.commands.iter())
             .find(|command| command.id == id)

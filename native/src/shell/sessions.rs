@@ -3,6 +3,7 @@
 //! the other files draw it and answer what is pressed.
 
 mod actions;
+pub mod cursor;
 mod dialogs;
 mod folder;
 mod layout;
@@ -206,7 +207,7 @@ pub fn list(s: &State, touch: bool) -> El {
         );
         memo("rows", version, || body(s, touch))
     };
-    col()
+    let list = col()
         .key("sessions")
         .w_full()
         .grow(1.0)
@@ -216,7 +217,8 @@ pub fn list(s: &State, touch: bool) -> El {
             stick_bottom: false,
         })
         .child(rows)
-        .scroll_bar(s.theme.kit())
+        .scroll_bar(s.theme.kit());
+    cursor::keys(list)
 }
 
 #[cfg(test)]

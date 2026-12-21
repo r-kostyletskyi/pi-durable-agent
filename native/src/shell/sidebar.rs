@@ -56,7 +56,7 @@ pub fn rail(s: &State, lights: f32) -> El {
             let ids: Rc<[u64]> = sessions::rail_rows(s).into();
             let keys = Rc::clone(&ids);
             let working = working_counts(&s.rows);
-            col()
+            let rows = col()
                 .key("rail-rows")
                 .w_full()
                 .grow(1.0)
@@ -80,7 +80,8 @@ pub fn rail(s: &State, lights: f32) -> El {
                             },
                         ),
                 )
-                .scroll_bar(s.theme.kit())
+                .scroll_bar(s.theme.kit());
+            sessions::cursor::keys(rows)
         }
         Status::Loading | Status::Failed(_) => col().w_full().grow(1.0),
     };

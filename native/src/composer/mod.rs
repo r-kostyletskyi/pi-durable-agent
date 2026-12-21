@@ -169,13 +169,16 @@ pub fn view(s: &State, cx: &mut Cx<State>, session: u64) -> El {
     // Web focuses the field as its composer mounts, which it does for each session. A finger would raise the software
     // keyboard over the transcript each time, which web's mobile browsers do not do; an open overlay keeps what it has.
     // The marker mounts once per session and says, in the build that mounts it, whether to focus: one that stays
-    // mounted does not take the keyboard from an overlay that closes later.
+    // mounted does not take the keyboard from an overlay that closes later. A session row the keyboard walks keeps it.
     let due = !cx.touch_controls() && !overlay_open(s);
     let focus = el()
         .key(format!("focus-on-open/{session}"))
         .a11y_hidden()
         .on_mount_any(move |tx: &mut Tx| {
-            if due {
+            let walking = tx
+                .focused()
+                .is_some_and(|key| crate::shell::sessions::cursor::row_of(key).is_some());
+            if due && !walking {
                 tx.focus_when_shown("draft", false);
             }
         });

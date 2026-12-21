@@ -539,3 +539,48 @@ fn the_rename_form_opens_under_its_row_and_the_keyboard_goes_back_to_its_button_
     assert!(rt.state.sessions.renaming.is_none());
     assert_eq!(rt.presented_focus_key(), Some("row/12/menu"));
 }
+
+#[test]
+fn the_sidebar_key_walks_the_rows_and_return_hands_the_keyboard_to_the_composer() {
+    use pi_durable_agent_native_sdk::Host;
+    let mut rt = window("http://127.0.0.1:9");
+    let rows = super::listing::visible(&super::listing_of(&rt.state));
+    let first = rt.state.current.expect("a session is open");
+    let at = rows
+        .iter()
+        .position(|id| *id == first)
+        .expect("its row is drawn");
+    let next = rows[(at + 1) % rows.len()];
+    let press = |rt: &mut Runtime<State>, key: Key| {
+        rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        for _ in 0..3 {
+            rt.frame(FRAME);
+        }
+    };
+
+    rt.update(|s, tx| {
+        s.run_command(tx, "sidebar.focus");
+    });
+    rt.frame(FRAME);
+    let open_row = format!("row/{first}/open");
+    assert_eq!(rt.presented_focus_key(), Some(open_row.as_str()));
+
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.state.current, Some(next), "Down opens the next session");
+    let next_row = format!("row/{next}/open");
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(next_row.as_str()),
+        "its row keeps the keyboard; the composer does not take it"
+    );
+
+    press(&mut rt, Key::Up);
+    assert_eq!(rt.state.current, Some(first));
+
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.current, Some(first), "Return stays on the session");
+    assert_eq!(rt.presented_focus_key(), Some("draft"));
+}

@@ -590,7 +590,7 @@ depends on it:
   row (they wait for the extensions' native halves);
 - the shell and the session list: dragging a folder to a section or to a new place (web's dnd-kit; here the folder's
   menu moves it, which web's has too), the fold and the page opening with motion, the extensions' menu items, row
-  marks, folder items and filters, the shortcuts of web's commands (`sidebar.toggle`, `session.search`,
+  marks, folder items and filters, the shortcuts of web's commands but `sidebar.focus` (`sidebar.toggle`, `session.search`,
   `session.new`, `session.prev`, `session.next`, `session.rename`), the working-state mark's motion (the mark is
   web's reduced-motion look), the favicon on the collapsed rail (it is on Home), extensions' status items, header items and home groups, the
   folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);
