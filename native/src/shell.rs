@@ -116,7 +116,9 @@ fn split(s: &State, cx: &mut Cx<State>, window: f32, lights: f32) -> El {
     } else {
         0.0
     };
-    let main = conversation::view(s, cx, false, past_rail);
+    // The sidebar folding widens the conversation: it lands at its new width at once and slides, rather than
+    // wrapping its text again on every frame.
+    let main = conversation::view(s, cx, false, past_rail).hold_landing_width();
     let mut pane = s.shell.sidebar;
     pane.set_open(!collapsed);
     let cap = sidebar_width::cap(window);
@@ -157,6 +159,14 @@ fn split(s: &State, cx: &mut Cx<State>, window: f32, lights: f32) -> El {
                 tx.live_only();
             }
         })
-        // The kit's frame fills its parent: the column gives it what the rail leaves.
-        .child(col().h_full().grow(1.0).min_w(0.0).child(split))
+        // The kit's frame fills its parent: the column gives it what the rail leaves. Keyed, so the rail coming
+        // in before it does not remount the conversation.
+        .child(
+            col()
+                .key("shell-frame")
+                .h_full()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(split),
+        )
 }
