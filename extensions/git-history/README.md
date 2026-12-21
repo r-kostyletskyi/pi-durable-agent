@@ -191,7 +191,8 @@ same actions as web.
 
 - **Badge.** It shows the same counts and colours, and its title is web's description. Push and Pull ask in a
   popover, which also shows Git's refusal. Stats are read again on agent activity, on `revision`, after a sync,
-  and once a minute.
+  and once a minute. The header stays above the page, so a second press on the badge, like the shortcut, goes
+  back to the conversation.
 - **List.** It shows the upstream counts (the branch is in the header, from git-branch), Refresh, uncommitted changes first, then the commits
   (a `virtual_rows`), and Load older commits. Ticks and the ring are kept per folder on this device
   (`extension.git-history.seen.<folder>`, `extension.git-history.viewed.<folder>`). The list stays mounted, hidden,

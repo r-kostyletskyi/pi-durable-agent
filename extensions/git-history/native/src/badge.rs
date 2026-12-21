@@ -1,4 +1,4 @@
-//! The header's badge (web's `web/badge.tsx`): `+added −deleted ↑ahead ↓behind`, which opens the page, and Push
+//! The header's badge (web's `web/badge.tsx`): `+added −deleted ↑ahead ↓behind`, which opens or closes the page, and Push
 //! or Pull beside it, asked for in a popover that also says what Git refused.
 
 use pi_durable_agent_native_sdk::rune::{Color, El, col, icon, row, text};
@@ -183,9 +183,9 @@ pub(crate) fn view<S: Host>(s: &S, layer: &mut Vec<El>) -> Option<El> {
         .focusable(true)
         .keyboard_focus_only()
         .press_on_return()
-        // The diff while there is one (its Back leads to the list), else the list.
+        // The diff while there is one (its Back leads to the list), else the list; the conversation while it shows.
         .on_press(move |s: &mut S, tx: &mut Tx| {
-            page::open(s, tx, changed.then(|| WORKING.to_owned()));
+            toggle(s, tx, changed.then(|| WORKING.to_owned()));
         })
         .child(icon(&GIT_COMPARE, 14.0).color(t.muted))
         .child(
