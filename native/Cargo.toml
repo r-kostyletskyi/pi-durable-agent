@@ -64,3 +64,6 @@ members = ["sdk", "../extensions/*/native"]
 # so its incremental builds stay fast. 2, not 1: Rune's Cargo.toml says rustc 1.99.1 on aarch64 miscompiles at 1.
 [profile.dev.package."*"]
 opt-level = 2
+# Their debug info is most of a debug build's size (a clean macOS one: 5.2 GB with it, 1.9 GB without), and an
+# optimised dependency steps badly in a debugger anyway.
+debug = false

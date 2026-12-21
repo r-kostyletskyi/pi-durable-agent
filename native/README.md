@@ -55,7 +55,8 @@ cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, an
 ./build.sh mac --install                # and copied to /Applications
 ./build.sh windows                      # Windows x64 build, served on the LAN at :8790 until its page's Stop
 ./build.sh windows --once               # and stops after the first full download
-./build.sh clean                        # delete every platform's debug build (tens of GB), keep release ones
+./build.sh clean                        # delete every platform's debug build (tens of GB), keep release ones;
+                                        # run it after a Rune or toolchain bump, which leaves the old copy behind
 ./build.sh clean --all                  # cargo clean: everything in target/
 ```
 
@@ -395,7 +396,8 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
 - **Debug builds optimise their dependencies** (`[profile.dev.package."*"] opt-level = 2`): a session switch is
   text shaping and layout inside Rune, which an unoptimised build runs 10-50x slower (a switch took 120 ms at the
   median, 720 at the worst, and 9 and 41 now). A clean build goes from about 50 s to about 2 min, once; this crate's
-  own rebuilds are as fast as before.
+  own rebuilds are as fast as before. They carry no debug info (`debug = false`): it made a clean macOS debug build
+  5.2 GB instead of 1.9 GB, and Cargo keeps a copy per platform and per Rune revision until `./build.sh clean`.
 - **Prefs are Rune's `prefs` store** (`src/prefs.rs`), not a serde struct of our own: it already puts
   `prefs.json` in `~/Library/Application Support/pi-durable-agent` on macOS, the app sandbox's
   `Library/Application Support` on iOS and `%APPDATA%\pi-durable-agent` on Windows, writes it
