@@ -100,6 +100,8 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 }
 
 fn main() {
+    // Metal starts on its own thread while the fonts and prefs below load; Rune would wait for its event loop.
+    rune::prewarm_gpu();
     // Process-wide, so before the first window shapes any text.
     for font in theme::MONO_FONTS {
         rune::text::add_static_font(font);

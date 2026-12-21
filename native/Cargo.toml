@@ -67,3 +67,10 @@ opt-level = 2
 # Their debug info is most of a debug build's size (a clean macOS one: 5.2 GB with it, 1.9 GB without), and an
 # optimised dependency steps badly in a debugger anyway.
 debug = false
+
+# Only the workspace root's profiles apply, so Rune's own release profile does not reach this app. Not
+# `panic = "abort"`: Rune catches panics.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
