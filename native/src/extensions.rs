@@ -82,6 +82,10 @@ impl Host for State {
         self.shell.settings
     }
 
+    fn window_focused(&self) -> bool {
+        self.shell.focused
+    }
+
     fn details_open(&self) -> Option<&str> {
         self.settings.finder.as_ref()?;
         self.settings.extensions.selected.as_deref()

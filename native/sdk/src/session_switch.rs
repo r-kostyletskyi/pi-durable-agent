@@ -199,6 +199,9 @@ mod tests {
         fn settings_open(&self) -> bool {
             false
         }
+        fn window_focused(&self) -> bool {
+            true
+        }
         fn details_open(&self) -> Option<&str> {
             None
         }

@@ -107,7 +107,8 @@ session shows that session's conversation, as web's does.
   comes back to the tab the folder showed last on this device. A reader thread long-polls `read` with a 10-second
   `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order.
 - **The device in use has the size.** Every answer says the size the shell has (`cols`, `rows`); when another
-  device's page resized it, a key, a paste or a press here gives it this page's size back.
+  device's page resized it, a key, a paste, a press or the window coming to the front gives it this page's size
+  back. So does `open`'s answer, when the page was measured again while it was on its way.
 - **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes, `⌘C` (Ctrl+Shift+C)
   copies the selection, `⌘F` (Ctrl+Shift+F) finds. The input method works at the cursor (dead keys, CJK, dictation,
   a phone's keyboard); a multi-line commit goes in as a paste. A held key repeats: on macOS the half registers

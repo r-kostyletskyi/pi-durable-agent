@@ -59,6 +59,8 @@ pub trait Host: 'static {
     fn picker(&self) -> Option<String>;
     /// Whether the Settings sheet is open: a section reads what it shows each time it opens, as web's does.
     fn settings_open(&self) -> bool;
+    /// Whether the window is in front: the person is using this device.
+    fn window_focused(&self) -> bool;
     /// The folder whose details page is on screen.
     fn details_open(&self) -> Option<&str>;
     /// Adds `text` to `session`'s draft, a blank line after what is there (web's `appendComposerDraft`).

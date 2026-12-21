@@ -144,6 +144,8 @@ struct Panel {
     query: TextEdit,
     /// The key row's Ctrl, held for the next key.
     ctrl: bool,
+    /// The window was in front at the last poll.
+    front: bool,
 }
 
 impl Panel {
@@ -254,6 +256,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
     // The tab this folder showed last, on this device: the page comes back to it, as web's does.
     let last = cwd.as_ref().and_then(|cwd| places.last.get(cwd).copied());
     let (actions, waker, theme) = (s.actions(), s.waker(), *s.theme());
+    let front = s.window_focused();
     let held = s.store_mut().get_mut::<Panel>();
     if let Some(waker) = &waker {
         held.listed.set_waker(waker.clone());
@@ -270,6 +273,11 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         };
         changed = true;
     }
+    // Coming back to the front is using this device, as a key is: a phone may have resized the shell meanwhile.
+    if front && !held.front {
+        held.claim();
+    }
+    held.front = front;
     let Some(session) = session else {
         return changed;
     };
@@ -390,6 +398,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         changed = true;
     }
     let mut ended = None;
+    let mut opened = false;
     for (id, tab) in &mut held.attached {
         for came in tab.link.take() {
             match came {
@@ -399,6 +408,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
                     tab.ready = true;
                     tab.exited = output.exited;
                     tab.failed = None;
+                    opened = true;
                 }
                 Came::Opened(Err(error)) | Came::Failed(error) if error.contains(GONE) => {
                     tab.exited = true
@@ -417,6 +427,11 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
         if tab.exited && ended.is_none() {
             ended = Some(*id);
         }
+    }
+    // Web's check after `open`: the page may have been measured again while it was on its way, and a resize sent
+    // then can reach the server before it, so the shell has the size `open` carried.
+    if opened {
+        held.claim();
     }
     // Web's rule: the folder's only tab goes with its shell, and the page with it.
     if let Some(id) = ended
