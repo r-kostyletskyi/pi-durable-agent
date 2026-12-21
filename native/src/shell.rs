@@ -71,9 +71,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = col()
         .w_full()
         .h_full()
-        .pt(top)
         .pr(right)
-        .pb(bottom)
         .pl(left)
         .fill(t.sunken)
         // Files dropped anywhere in the window join the open conversation, as web's window-wide drop does.
@@ -87,8 +85,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sessions::read_layout(s);
             }
         })
+        // The notch and the home indicator take the colour of the header and the status bar beside them.
+        .child(el().w_full().h(top).fill(t.canvas))
         .child(col().w_full().grow(1.0).min_h(0.0).child(frame))
-        .child(status_bar::view(s, window, cx.touch_controls()));
+        .child(status_bar::view(s, window, cx.touch_controls()))
+        .child(el().w_full().h(bottom).fill(t.panel));
     if !wide {
         root = drawer::edge_swipe(s, root, window);
     }
