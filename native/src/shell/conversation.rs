@@ -78,7 +78,13 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
                 )
                 .children((!below.is_empty()).then(|| row().gap(8.0).center_y().children(below))),
         )
-        .child(el().grow(1.0));
+        .child(el().grow(1.0))
+        .children(crate::extensions::status_views(s, "header", &mut layer));
+    let page = crate::extensions::page(s, &mut layer);
+    let body = match page {
+        Some(page) => vec![page],
+        None => vec![transcript::view(s), composer::view(s, cx, id)],
+    };
     col()
         .key("conversation")
         .grow(1.0)
@@ -87,7 +93,6 @@ pub fn view(s: &State, cx: &mut Cx<State>, narrow: bool, lights: f32) -> El {
         .h_full()
         .fill(t.canvas)
         .child(header)
-        .child(transcript::view(s))
-        .child(composer::view(s, cx, id))
+        .children(body)
         .children(layer)
 }

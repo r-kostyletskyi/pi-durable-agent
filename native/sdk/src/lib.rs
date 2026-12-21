@@ -20,7 +20,7 @@ pub use serde_json;
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 
-use rune::{El, Icon, Tx, Waker};
+use rune::{El, Icon, Ime, Tx, Waker};
 use serde_json::Value;
 
 /// What the app hands a half: everything a half reads or changes goes through it.
@@ -125,6 +125,9 @@ impl Actions {
     }
 }
 
+/// A page as a half draws it: overlays go to the layer, `None` while it shows none.
+pub type Page<S> = fn(&S, &mut Vec<El>) -> Option<El>;
+
 /// What one half adds to the app.
 pub struct Half<S> {
     pub status: Vec<StatusItem<S>>,
@@ -142,6 +145,11 @@ pub struct Half<S> {
     /// Runs on each of the app's polls while the folder is on: starts reads, takes their answers. True when
     /// what the half shows changed.
     pub poll: Option<fn(&mut S, &mut Tx) -> bool>,
+    /// The open session's page in place of its transcript and composer (web's `pages`, opened by a header item);
+    /// `None` while the half shows none. Overlays go to the layer. The first folder that draws one wins.
+    pub page: Option<Page<S>>,
+    /// What the input method composes for a caret the half draws itself (`El::ime_cursor`): true when it took it.
+    pub ime: Option<fn(&mut S, &Ime, &mut Tx) -> bool>,
 }
 
 impl<S> Default for Half<S> {
@@ -157,6 +165,8 @@ impl<S> Default for Half<S> {
             details: None,
             overlay: None,
             poll: None,
+            page: None,
+            ime: None,
         }
     }
 }
@@ -164,7 +174,8 @@ impl<S> Default for Half<S> {
 /// One item of a place of the status bar (web's `StatusItem`).
 pub struct StatusItem<S> {
     pub id: &'static str,
-    /// `start`, `center` or `end`, the places of a server field.
+    /// `start`, `center` or `end`, the places of a server field; `title`, the line under the conversation's title;
+    /// `header`, the conversation header's end (web's header items).
     pub slot: &'static str,
     /// Lower first among the items of a place; the folder decides among equals. Web's unset is `0`.
     pub order: i32,

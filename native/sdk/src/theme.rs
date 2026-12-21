@@ -272,6 +272,8 @@ pub struct Theme {
     pub code_parameter: Color,
     pub code_function: Color,
     pub code_punctuation: Color,
+    /// A terminal's ANSI sixteen, black to bright white, as `extensions/terminal/web/terminal-theme.ts` names them.
+    pub ansi: [Color; 16],
 }
 
 impl Theme {
@@ -481,6 +483,24 @@ impl Theme {
             code_parameter: c(p.maroon),
             code_function: c(p.blue),
             code_punctuation: c(p.overlay2),
+            ansi: [
+                c(p.surface1),
+                c(p.red),
+                c(p.green),
+                c(p.yellow),
+                c(p.blue),
+                c(p.pink),
+                c(p.teal),
+                c(p.subtext1),
+                c(p.surface2),
+                c(p.red),
+                c(p.green),
+                c(p.yellow),
+                c(p.blue),
+                c(p.pink),
+                c(p.teal),
+                c(p.subtext0),
+            ],
         }
     }
 }

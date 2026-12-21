@@ -465,7 +465,9 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   the theme (`native/sdk/src/theme.rs`, which the app uses too), the sessions, the server's actions
   (`api::action`, web's `callAction`), toasts, the draft and its own state in a `Store` keyed by type. The
   app's parts halves draw with live in the SDK too: `switch`, `alert`, `icon_button`, `text_button`,
-  `progress` and `format`. A half is drawn and its
+  `progress` and `format`. A status item in the `header` slot sits at the end of the conversation's header (web's
+  header items); a half's `page` takes the transcript's and the composer's place while it returns one, and its `ime`
+  hears the input method for a caret it draws (`El::ime_cursor`), as `App::on_ime` hands it over. A half is drawn and its
   poll runs while `GET /api/extensions` (read at start and by Settings) lists its folder as on, so a switch
   in Settings hides it at once. A new or changed half needs a rebuild; there is no live reload.
 
@@ -579,7 +581,7 @@ Left for later, on purpose:
   own sections of the sheet (React components). The sheet and its dialogs above a phone's keyboard are not tried on a
   device.
 - **What the extensions' native halves can reach** grows with the halves: `Host` and `native/sdk/` hold what
-  the ported ones need and nothing more. A slot web has and the SDK does not (panels, pages, the folder
-  picker's options, the session row's items) is added by the first half that needs it.
+  the ported ones need and nothing more. A slot web has and the SDK does not (panels, the session row's
+  items) is added by the first half that needs it.
 - **Protocol types.** `shared/protocol.ts` is mirrored by hand in Rust as the client needs each
   type; generate them only when the copies start to drift.

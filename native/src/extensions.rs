@@ -5,7 +5,7 @@ use pi_durable_agent_native_sdk::{
     Actions, DetailsCx, Half, Host, NewSessionOption, SessionMenuItem, SessionRow, StatusItem,
     Store, ToolView,
 };
-use rune::{El, Icon, Tx, Waker, el, row};
+use rune::{El, Icon, Ime, Tx, Waker, el, row};
 
 use crate::State;
 use crate::api;
@@ -261,6 +261,18 @@ pub fn overlays(s: &State) -> Option<El> {
             .h_full()
             .children(layer)
     })
+}
+
+/// The page a folder that is on shows in place of the transcript and composer; the first folder wins.
+pub fn page(s: &State, layer: &mut Vec<El>) -> Option<El> {
+    halves_on(s)
+        .find_map(|(folder, half)| Some(half.page?(s, layer)?.key(format!("page/{folder}"))))
+}
+
+/// Hands what the input method composed to the halves that are on, until one takes it.
+pub fn ime(s: &mut State, ime: &Ime, tx: &mut Tx) -> bool {
+    let handlers: Vec<_> = halves_on(s).filter_map(|(_, half)| half.ime).collect();
+    handlers.into_iter().any(|handler| handler(s, ime, tx))
 }
 
 /// Runs the polls of the halves that are on.

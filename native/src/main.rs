@@ -162,10 +162,12 @@ fn main() {
     spec.poll = Some(poll);
     // Only the headers' `.window_drag()` move and zoom the window: with AppKit's titlebar band dragging too, a
     // double click there zoomed twice, out and straight back.
-    let app = App::new(spec).chrome(Chrome {
-        drag_regions: true,
-        ..Chrome::DEFAULT
-    });
+    let app = App::new(spec)
+        .chrome(Chrome {
+            drag_regions: true,
+            ..Chrome::DEFAULT
+        })
+        .on_ime(extensions::ime);
     let handle = app.handle();
     app.on_ready(move |_| {
         handle.update(|s, tx| {
