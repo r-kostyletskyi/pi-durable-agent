@@ -179,6 +179,51 @@ void describe("the routes", () => {
     });
 });
 
+void describe("the native client's actions", () => {
+    void it("hand a recording's parts to the same installation that transcribes it", async () => {
+        const dir = await tempDir("dictation-actions");
+        const disposed: Disposal[] = [];
+        const host = hostOf(dir, disposed);
+
+        try {
+            dictation(host);
+
+            const { audio, transcribe } = actions(host);
+
+            assert.ok(audio && transcribe);
+            assert.deepEqual(
+                await audio({
+                    args: {
+                        id: "native-take-1",
+                        seq: 0,
+                        pcm: Buffer.from([1, 2]).toString("base64"),
+                    },
+                    session: null,
+                }),
+                { bytes: 2 },
+            );
+            const send = async () =>
+                await transcribe({ args: { id: "native-take-1" }, session: null });
+
+            await assert.rejects(
+                send,
+                { status: 400, message: "Too short to transcribe." },
+                "the part arrived where transcribe takes it from",
+            );
+            await assert.rejects(send, {
+                status: 400,
+                message: "That recording is gone. Send it again.",
+            });
+        } finally {
+            for (const dispose of disposed) {
+                await dispose();
+            }
+
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});
+
 void describe("the settings", () => {
     let dir: string;
     let store: DictationStore;

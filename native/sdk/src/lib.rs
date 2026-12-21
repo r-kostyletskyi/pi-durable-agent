@@ -20,6 +20,7 @@ pub use serde_json;
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
+use std::ops::Range;
 
 use rune::{El, Icon, Ime, KeyEvent, Tx, Waker};
 use serde_json::Value;
@@ -60,6 +61,10 @@ pub trait Host: 'static {
     fn details_open(&self) -> Option<&str>;
     /// Adds `text` to `session`'s draft, a blank line after what is there (web's `appendComposerDraft`).
     fn append_draft(&mut self, session: u64, text: &str);
+    /// The open session's draft and its selection in bytes (web's composer `field`); `None` on the home page.
+    fn draft(&self) -> Option<(&str, Range<usize>)>;
+    /// Replaces the open session's draft as one undo step, the caret at byte `caret` (web's composer `setText`).
+    fn set_draft(&mut self, text: String, caret: usize);
     /// Says that `session` did something, as a toast whose press opens it (web's `showSessionAlert`).
     fn alert_session(&mut self, tx: &mut Tx, session: u64, title: String, description: String);
     /// The halves' own state, one value per type.

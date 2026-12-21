@@ -87,6 +87,8 @@ echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","si
 plist="$app/PiDurable.app/Info.plist"
 plutil -replace CFBundleIcons -json '{"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60"],"CFBundleIconName":"AppIcon"}}' "$plist"
 plutil -replace 'CFBundleIcons~ipad' -json '{"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60","AppIcon76x76"],"CFBundleIconName":"AppIcon"}}' "$plist"
+# Dictation's microphone: without the key iOS ends the app at the first recording.
+plutil -replace NSMicrophoneUsageDescription -string "Dictation records your voice and sends it to your Pi Durable server to transcribe." "$plist"
 codesign --force --sign "$identity" --entitlements "$work/entitlements.plist" "$app/PiDurable.app"
 
 [[ $INSTALL == 1 ]] || { echo "ios-device: built $app/PiDurable.app"; exit 0; }

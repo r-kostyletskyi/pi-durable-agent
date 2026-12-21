@@ -39,12 +39,34 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
 
 - `server.ts` holds the model, the routes (`warm`, `audio`, `transcribe` under
   `/api/extensions/dictation/http/`) and the actions `settings` and `saveSettings`, which validate
-  every field with the rules the file is read with. `details.tsx` asks for them only while the
+  every field with the rules the file is read with. The three routes are actions too, for the
+  native client, which reaches the server through actions only. `details.tsx` asks for them only while the
   extension is installed and on.
 - Audio arrives in numbered parts of 300 000 bytes, joined in number order and refused past 32 MiB.
   Unfinished uploads older than ten minutes are discarded when another part arrives. Anything under
   0.35 s is a tap, not a word.
 - A failed model load is tried again at the next dictation. A chosen model whose file is gone says
   which path it wanted.
+
+## Native client
+
+`native/` draws the mic beside Send and the Extensions dialog's page, as `web.tsx` and `details.tsx` do.
+
+- **Recording** is Rune's echo-cancelled voice unit (`rune::media::voice`, macOS and iOS), opened at 16 kHz
+  mono, so nothing is resampled here. The same unit plays web's two tones. A thread reads the microphone
+  and stops by itself at the server's 32 MiB cap. It then sends the parts and asks for the text through
+  the `audio` and `transcribe` actions.
+- **The words** go in at the caret by `web/insert.ts`'s rules (`native/src/insert.rs`), in whichever
+  conversation is open when they come, as one undo step. Opening the home page drops a recording
+  unsent, as web's unmounted mic does.
+- **Turning the extension off** ends a recording within about 2 s, unsent. The thread wakes the app's
+  poll each second, and only the poll of a folder that is on says it saw the take. An app the system
+  stops polling, such as iOS in the background, loses its recording the same way.
+- **The page** picks the language with a segmented control and the model with radio rows, where web
+  has two dropdowns: a details page has no layer for a menu. A save or read that fails is a toast.
+- **The bundles** carry `NSMicrophoneUsageDescription` (`mac-app.sh`, `ios-device.sh`, `ios-sim.sh`).
+  Without it the system ends the app at the first recording.
+- **Unlike web**: the button has no ping ring. Actions time out at 15 s, so a model that loads slower
+  than that fails the first dictation; the next one finds it loaded. A cold load took 0.6 s here.
 
 The design follows Pi Pocket's `local-dictation`.

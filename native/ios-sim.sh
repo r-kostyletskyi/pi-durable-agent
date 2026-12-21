@@ -42,6 +42,8 @@ app="target/ios/sim/$PROFILE/PiDurable.app"
 plist="$app/Info.plist"
 plutil -replace CFBundleIcons -json '{"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60"],"CFBundleIconName":"AppIcon"}}' "$plist"
 plutil -replace 'CFBundleIcons~ipad' -json '{"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60x60","AppIcon76x76"],"CFBundleIconName":"AppIcon"}}' "$plist"
+# Dictation's microphone: without the key iOS ends the app at the first recording.
+plutil -replace NSMicrophoneUsageDescription -string "Dictation records your voice and sends it to your Pi Durable server to transcribe." "$plist"
 codesign --force --sign - --timestamp=none "$app"
 xcrun simctl install booted "$app"
 xcrun simctl launch booted "${BUNDLE_ID:-dev.vantuh.pi-durable}"

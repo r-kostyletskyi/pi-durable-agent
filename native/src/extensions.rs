@@ -97,6 +97,19 @@ impl Host for State {
         composer::set_draft(self, session, &next);
     }
 
+    fn draft(&self) -> Option<(&str, std::ops::Range<usize>)> {
+        self.current?;
+        let (start, end) = self.draft.range();
+        Some((&self.draft.text, start..end))
+    }
+
+    fn set_draft(&mut self, text: String, caret: usize) {
+        if self.current.is_some() {
+            self.draft.replace_text_recorded(text);
+            self.draft.set_caret(caret);
+        }
+    }
+
     fn alert_session(&mut self, tx: &mut Tx, session: u64, title: String, description: String) {
         notice::say_session(self, tx, Tone::Success, session, title, Some(description));
     }

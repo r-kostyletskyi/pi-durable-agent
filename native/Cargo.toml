@@ -48,6 +48,7 @@ pi-durable-agent-web-fetch = { path = "../extensions/web-fetch/native" }
 pi-durable-agent-web-search = { path = "../extensions/web-search/native" }
 pi-durable-agent-terminal = { path = "../extensions/terminal/native" }
 pi-durable-agent-hotkeys = { path = "../extensions/hotkeys/native" }
+pi-durable-agent-dictation = { path = "../extensions/dictation/native" }
 
 # One workspace, so `--workspace` checks and tests the SDK and the halves with the app. A half sets
 # `package.workspace = "../../../native"`.

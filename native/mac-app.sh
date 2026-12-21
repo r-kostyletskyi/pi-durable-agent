@@ -55,7 +55,8 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import mac_app_install
 args = argparse.Namespace(name="PiDurable", id=sys.argv[3], exe="PiDurable", bin="target/release/pi-durable-agent-native",
-                          bundle=None, icon="target/mac/icon.icns", scheme=None, mic=None)
+                          bundle=None, icon="target/mac/icon.icns", scheme=None,
+                          mic="Dictation records your voice and sends it to your Pi Durable server to transcribe.")
 mac_app_install.build(Path(sys.argv[2]), args)
 PY
 codesign --verify --strict "$app" || die "the bundle's signature does not verify"
