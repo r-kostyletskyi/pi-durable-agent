@@ -398,8 +398,17 @@ async function handle(
 
 export const actions = (host: Host): Record<string, Action> => {
     const store = new DictationStore(host.dataDir);
+    // The routes again, for the native client, whose halves reach the server through actions only.
+    const route =
+        (name: string): Action =>
+        async ({ args }) =>
+            await handle(manager(host), name, recordOf(args) ?? {});
 
     return {
+        warm: route("warm"),
+        audio: route("audio"),
+        transcribe: route("transcribe"),
+
         async settings() {
             return settingsAnswer(await store.read());
         },

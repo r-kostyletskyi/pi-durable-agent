@@ -39,7 +39,8 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
 
 - `server.ts` holds the model, the routes (`warm`, `audio`, `transcribe` under
   `/api/extensions/dictation/http/`) and the actions `settings` and `saveSettings`, which validate
-  every field with the rules the file is read with. `details.tsx` asks for them only while the
+  every field with the rules the file is read with. The three routes are actions too, for the
+  native client, which reaches the server through actions only. `details.tsx` asks for them only while the
   extension is installed and on.
 - Audio arrives in numbered parts of 300 000 bytes, joined in number order and refused past 32 MiB.
   Unfinished uploads older than ten minutes are discarded when another part arrives. Anything under
