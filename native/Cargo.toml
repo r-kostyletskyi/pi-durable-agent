@@ -41,6 +41,7 @@ pi-durable-agent-ponytail = { path = "../extensions/ponytail/native" }
 pi-durable-agent-context-meter = { path = "../extensions/context-meter/native" }
 pi-durable-agent-finished = { path = "../extensions/finished/native" }
 pi-durable-agent-git-branch = { path = "../extensions/git-branch/native" }
+pi-durable-agent-git-history = { path = "../extensions/git-history/native" }
 pi-durable-agent-git-worktree = { path = "../extensions/git-worktree/native" }
 pi-durable-agent-keep-warm = { path = "../extensions/keep-warm/native" }
 pi-durable-agent-codemode = { path = "../extensions/codemode/native" }

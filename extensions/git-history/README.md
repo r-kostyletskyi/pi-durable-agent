@@ -183,3 +183,32 @@ its optional AI/provider actions are separate from merely opening a review.
 
 The commit rewrite in `server/git.ts` and the Reword form are ported from pi-pocket's
 `extensions/git-history` (MIT, `LICENSE.pi-pocket`).
+
+## Native client
+
+`native/` draws the header badge with Push or Pull, and the Git history page in the conversation's place, from the
+same actions as web.
+
+- **Badge.** It shows the same counts and colours, and its title is web's description. Push and Pull ask in a
+  popover, which also shows Git's refusal. Stats are read again on agent activity, on `revision`, after a sync,
+  and once a minute.
+- **List.** It shows the upstream counts (the branch is in the header, from git-branch), Refresh, uncommitted changes first, then the commits
+  (a `virtual_rows`), and Load older commits. Ticks and the ring are kept per folder on this device
+  (`extension.git-history.seen.<folder>`, `extension.git-history.viewed.<folder>`). The list stays mounted, hidden,
+  under an open commit, so it comes back where it was.
+- **Commit.** A back arrow, the message and Reword sit above the diff. Reword shows only for a commit the upstream
+  cannot reach. The page then shows the summary, the size note, and the binary or cut files without a diff. The
+  diff is `rune-kit`'s `DiffView` in the edit cards' look (`sdk::diff::look`), with sticky file headers that fold.
+  It is split only when Appearance says so and there is room for 560 points. On a page 768 points wide with more
+  than one file, `rune-kit`'s `Tree` of changed files sits beside the diff in a `SplitView`. Its width is kept in
+  `extension.git-history.tree-width`, and picking a file unfolds it and scrolls to it.
+- **Keys.** They follow web's table. `extension.git-history.open` opens the list. A field keeps its keys, and so
+  does anything nearer the focus that takes arrows, such as the file tree. Escape is taken before the tree.
+
+Not in the native client:
+
+- Review: Plannotator's UI is a web page, and the client embeds no web view.
+- The prefetch and per-tab patch caches; the server's cache of 20 commits remains.
+- Reading a commit's message by a link to a hash outside the loaded list.
+- The slide between list and commit.
+- The badge's narrow-window form: a half has no window width, so the icon and the Push word always show.
