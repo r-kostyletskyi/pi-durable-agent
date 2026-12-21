@@ -161,10 +161,13 @@ pub fn view(s: &State, key: &str, entry: u64, diff: &str, path: Option<&str>) ->
             },
         )
         .key(format!("{key}/lines"))
-        // Pierre's separator without its words: a fold between hunks is a bare band, no count, no `@@`.
+        // A fold between hunks is blank space, no count, no `@@`. rune-kit always draws the row and
+        // replaces a blank label with its English one, so the label is a zero-width space.
         .fold_row(FoldRow::LineInfo)
-        .labels(|label| matches!(label, DiffLabel::UnmodifiedLines(_)).then(String::new))
-        .look(look(t))
+        .labels(|label| {
+            matches!(label, DiffLabel::UnmodifiedLines(_)).then(|| "\u{200B}".to_owned())
+        })
+        .look(look(t).separator(t.sunken))
         .syntax_theme(syntax_theme(t))
         .code_font(TextStyle {
             line_height: LEADING_DIFF,
