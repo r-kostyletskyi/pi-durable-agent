@@ -56,7 +56,9 @@ cargo run -- --snap target/picker-all.png --scene picker-all   # its all tab, an
 ./build.sh windows                      # Windows x64 build, served on the LAN at :8790 until its page's Stop
 ./build.sh windows --once               # and stops after the first full download
 ./build.sh clean                        # delete every platform's debug build (tens of GB), keep release ones;
-                                        # run it after a Rune or toolchain bump, which leaves the old copy behind
+                                        # run it after a Rune or toolchain bump, which leaves the old copy behind;
+                                        # every build does it by itself once target/ passes 20 GB (and cargo clean
+                                        # when that is not enough)
 ./build.sh clean --all                  # cargo clean: everything in target/
 ```
 

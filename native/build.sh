@@ -8,7 +8,7 @@
 #   windows       Windows x64 cross-build, served on the LAN at :8790 until its page's Stop
 #                 [--once: stop after the first full download]
 #   clean         delete the debug builds of every platform, keep release ones and the bundles
-#                 [--all: `cargo clean`, everything in target/]
+#                 [--all: `cargo clean`, everything in target/]; a build does the first past 20 GB
 #
 # Overrides: BUNDLE_ID, DEVICE (a UDID or name from `xcrun devicectl list devices`), MAC_APP_SIGN,
 # PI_DURABLE_LOCAL_URL, PI_DURABLE_REMOTE_URL, PORT. Setup and the reasons: native/README.md.
@@ -284,6 +284,19 @@ clean() {
     if [[ $ALL == 1 ]]; then cargo clean; else rm -rf target/debug target/*/debug; fi
     du -sh target 2>/dev/null || true
 }
+
+# Before every build, so target/ stops growing on its own: every platform built once is about 10 GB, so past 20 GB
+# the debug builds go, and everything when that is not enough. The next build of a platform then starts from zero.
+target_gb() { du -sk target 2>/dev/null | awk '{ kb = $1 } END { print int(kb / 1048576) }'; }
+trim() {
+    (($(target_gb) >= 20)) || return 0
+    echo "build $TARGET: target/ is over 20 GB, deleting the debug builds"
+    rm -rf target/debug target/*/debug
+    (($(target_gb) >= 20)) || return 0
+    echo "build $TARGET: still over 20 GB, cargo clean"
+    cargo clean
+}
+[[ $TARGET == clean ]] || trim
 
 case "$TARGET" in
     iphone) device iPhone ;;
