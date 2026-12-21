@@ -117,7 +117,7 @@ session shows that session's conversation, as web's does.
   [Hotkeys](../hotkeys/README.md) leaves it every key but its prefix and the key after it: the prefix twice sends it
   to the shell.
 - **The pointer.** A press and drag selects, two clicks a word, three a line, Option (Alt) a block; the selection
-  is filled in `raised`, web's selection colour. `⌘`-click (Ctrl-click elsewhere) opens the link under it: the
+  is filled in `raised`, web's selection colour, and copied when the button is let go. `⌘`-click (Ctrl-click elsewhere) opens the link under it: the
   program's own (OSC 8), else an `http(s)://` address written there, across the rows it wrapped onto. A program that
   reads the mouse (nvim's `mouse=a`, htop) gets presses, drags and the wheel; Shift selects anyway. Otherwise the
   wheel scrolls the scrollback, or sends arrow keys to a full-screen program; a finger scrolls the same way.

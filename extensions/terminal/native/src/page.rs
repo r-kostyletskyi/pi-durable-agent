@@ -456,6 +456,12 @@ fn drag<S: Host>(s: &mut S, d: &mut Drag, tx: &mut Tx) {
                     let _ = tx.open_url(&url);
                 }
             }
+            // A selection is a copy, as on web: a single click dropped it, so only a drag or a word/line copies.
+            Phase::Up if !follow => {
+                if let Some(text) = tab.screen.selected() {
+                    tx.copy(text);
+                }
+            }
             _ => {}
         }
     }
