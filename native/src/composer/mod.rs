@@ -445,11 +445,23 @@ fn pick_files(_: &mut State, tx: &mut Tx) {
     });
 }
 
-/// Files picked or dropped: they join the open conversation.
+/// Files picked or dropped: they join the open conversation. A folder cannot be uploaded, so its path goes
+/// into the draft at the caret instead.
 pub fn dropped(s: &mut State, paths: Vec<std::path::PathBuf>) {
-    if let Some(session) = s.current {
-        attachments::attach(s, session, paths.into_iter().map(Source::Path).collect());
+    let Some(session) = s.current else {
+        return;
+    };
+    let (folders, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.is_dir());
+    for folder in folders {
+        let before = &s.draft.text[..s.draft.range().0];
+        let gap = if before.is_empty() || before.ends_with(char::is_whitespace) {
+            ""
+        } else {
+            " "
+        };
+        s.draft.insert(&format!("{gap}{} ", folder.display()));
     }
+    attachments::attach(s, session, files.into_iter().map(Source::Path).collect());
 }
 
 /// Full-window cue while files are dragged over the window (web's `drop-overlay.tsx`).

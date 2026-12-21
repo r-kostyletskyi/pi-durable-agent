@@ -414,6 +414,14 @@ fn files_picked_or_dropped_join_the_open_conversation_and_a_drag_over_the_window
     assert_eq!(rt.state.files.of(1)[0].name, "dropped.txt");
     assert_eq!(stub::next(&requests).body, b"d");
 
+    // A folder is not uploaded: its path goes into the draft.
+    rt.drag_files(vec![dir.clone()], Some((600.0, 300.0)));
+    rt.frame(1.0 / 60.0);
+    rt.drop_files(vec![dir.clone()], Some((600.0, 300.0)));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.draft.text, format!("x {} ", dir.display()));
+    assert_eq!(rt.state.files.of(1).len(), 1);
+
     // The picker is the platform's own: answering it attaches what was chosen.
     rt.click("attach");
     rt.frame(1.0 / 60.0);
