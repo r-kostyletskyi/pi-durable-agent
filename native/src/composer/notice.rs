@@ -1,22 +1,26 @@
-//! A line said outside the transcript, as a toast (`rune-kit`'s `Toast`, where web hand-builds one): a failed
-//! take-back of a queued message, where an edited message went, and what extensions say. It goes by itself.
-//! One toast at a time; a new one replaces it.
+//! A line said outside the transcript, as a toast in web's look (`components/ui/sonner.tsx`): a failed take-back of
+//! a queued message, where an edited message went, and what extensions say. It goes by itself. One toast at a time;
+//! a new one replaces it. The surface is drawn here on `rune-kit`'s headless `Toast`: the kit's own is rounded and
+//! filled with its layer colour, neither of which it lets a caller change.
 // shortcut: web stacks them; add a list when two at once matter.
 
 use std::rc::Rc;
 
-use rune::{El, Tx, WakeKey, icon};
-use rune_kit::{Toast, ToastRegion};
+use rune::{Edge, El, Spring, Transition, Tx, WakeKey, col, icon, row, text};
+use rune_kit::ToastRegion;
+use rune_kit::headless::Toast;
 
 use crate::State;
 use crate::stream::open;
-use crate::theme::SM;
-use crate::ui::icons::{CIRCLE_ALERT, CIRCLE_CHECK, INFO, TRIANGLE_ALERT};
+use crate::theme::{SM, text as type_, text::medium};
+use crate::ui::icons::{CIRCLE_ALERT, CIRCLE_CHECK, INFO, TRIANGLE_ALERT, X};
 
 /// Wakes `poll` when the notice is due to go.
 const NOTICE: WakeKey = WakeKey::new(3);
-/// `Toast`'s own width, which centring needs to know.
-const WIDTH: f32 = 320.0;
+/// Sonner's `--width`.
+const WIDTH: f32 = 356.0;
+/// Sonner's `mobileOffset` either side, where the window is narrower than a toast and both margins.
+const MARGIN: f32 = 16.0;
 /// Seconds a notice stays, as web's sonner: 3, and 6 for one that is about a session.
 const STAYS: f64 = 3.0;
 const SESSION_STAYS: f64 = 6.0;
@@ -167,30 +171,70 @@ pub fn view(s: &State, window_width: f32, top: f32, inset: f32) -> Option<El> {
         Tone::Info => (&INFO, t.info),
         Tone::Success => (&CIRCLE_CHECK, t.ok),
     };
-    let mut toast = Toast::new("notice", notice.text.clone())
-        .lead(icon(mark, 16.0).color(tone))
+    let width = WIDTH.min(window_width - 2.0 * MARGIN);
+    let mut words = col().grow(1.0).min_w(0.0).child(
+        text(notice.text.clone())
+            .font(medium(type_::META))
+            .color(t.ink)
+            .wrap(),
+    );
+    if let Some(description) = &notice.description {
+        words = words.child(
+            text(description.clone())
+                .font(type_::META)
+                .color(t.muted)
+                .wrap()
+                .mt(2.0),
+        );
+    }
+    // Web's `px-4 py-3`, with `pr-10` kept for the close button that sits in the corner.
+    let mut body = row()
+        .w(width)
+        .pl(16.0)
+        .pr(40.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .fill(t.panel)
+        .border(1.0, t.edge)
+        .child(icon(mark, 16.0).color(tone))
+        .child(words);
+    if let Some(action) = &notice.action {
+        let run = Rc::clone(&action.run);
+        body = body.child(
+            text(action.label.clone())
+                .font(medium(type_::META))
+                .color(t.accent)
+                .fill(t.raised)
+                .px(8.0)
+                .py(6.0)
+                .key("notice/action")
+                .role("button")
+                .label(action.label.clone())
+                .focusable(true)
+                .keyboard_focus_only()
+                .press_on_return()
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    s.notice = None;
+                    run(s, tx);
+                }),
+        );
+    }
+    body = body.child(
+        close_button(t)
+            .pin(None, Some(8.0), Some(8.0), None)
+            .on_press(|s: &mut State| s.notice = None),
+    );
+    let mut toast = Toast::new("notice")
         .role(match notice.tone {
             Tone::Error => "alert",
             Tone::Warn | Tone::Info | Tone::Success => "status",
         })
-        .wrap_title(true)
-        .on_close(|s: &mut State| s.notice = None);
-    if let Some(description) = &notice.description {
-        toast = toast.description(description.clone());
-    }
-    if let Some(action) = &notice.action {
-        let run = Rc::clone(&action.run);
-        toast = toast.action(
-            t.kit(),
-            &action.label,
-            false,
-            move |s: &mut State, tx: &mut Tx| {
-                s.notice = None;
-                run(s, tx);
-            },
-        );
-    }
-    let mut toast = toast.build(t.kit());
+        .label(notice.text.clone())
+        .content(t.float(body))
+        .build()
+        .transition(Transition::move_edge(Edge::Bottom))
+        .motion(Spring::new(0.28, 0.0));
     if let Some(session) = notice.opens {
         // Web's whole toast is the link, whichever part is pressed.
         toast = toast
@@ -202,7 +246,7 @@ pub fn view(s: &State, window_width: f32, top: f32, inset: f32) -> Option<El> {
                 open(s, session);
             });
     }
-    let centred = ((window_width - WIDTH) / 2.0).max(0.0);
+    let centred = ((window_width - width) / 2.0).max(0.0);
     let region = match notice.opens {
         Some(_) if window_width >= SM => {
             ToastRegion::new().pin(None, Some(TOP + top), Some(RIGHT), None)
@@ -211,4 +255,19 @@ pub fn view(s: &State, window_width: f32, top: f32, inset: f32) -> Option<El> {
         None => ToastRegion::new().pin(Some(centred), None, None, Some(OFFSET + inset)),
     };
     Some(region.toast(toast).build(t.kit()))
+}
+
+/// Web's close button: `size-6` in the corner, a muted `X` that lights `raised` under the pointer.
+fn close_button(t: &crate::theme::Theme) -> El {
+    rune::el()
+        .key("notice/close")
+        .role("button")
+        .label("Close")
+        .size(24.0, 24.0)
+        .center()
+        .hover_fill(t.raised)
+        .focusable(true)
+        .keyboard_focus_only()
+        .press_on_return()
+        .child(icon(&X, 14.0).color(t.muted))
 }

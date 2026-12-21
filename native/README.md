@@ -425,10 +425,9 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   under the pointer in half `raised`, pressed or chosen in `raised`, every menu, popover and popup list in the `panel` role with an `edge_soft`
   border and the accent for a chosen item's mark (web's `bg-panel border-edge-soft`, `data-[highlighted]:bg-raised`), the dialog title in
   `text-interface` medium. **Nothing else is set**: sizes, type, padding and row heights of `Dialog`, `Menu`,
-  `PopupList`, `Button`, `IconButton`, `SegmentedControl`, `TextInput` and the toasts are the
+  `PopupList`, `Button`, `IconButton`, `SegmentedControl` and `TextInput` are the
   kit's own, which is not web's pixels (web is no longer the reference for them). A row of thinking levels that cannot all be read in a phone's width scrolls (`as_tabs().fit()`). The keyboard focus ring is the accent
-  (`PaletteFocus::Accent`), where Rune's default is the system's blue. Toasts stay rounded: `rune-kit` hard-codes the
-  radius of its toast surface.
+  (`PaletteFocus::Accent`), where Rune's default is the system's blue.
 - **A failure to reach the server is said as web says it**, not as the system does: `api::plain` turns what ureq says
   (refused, reset, no route, a read that went silent, an address that is nowhere, a certificate that was not accepted)
   into "the server did not answer" (web's `issue`), "…in time", "the server's address was not found", "the server's
@@ -544,7 +543,9 @@ purpose:
   `edge_swipe.rs`; `rune-kit`'s `Drawer` has its own state and swipe, which would replace tested behaviour), the model
   list and the folder picker's two lists (rows with a double press, a scope button and their own arrow keys from the
   search field; `PopupList` is a popup that takes the keys itself), the code block's copy button (`CopyButton` wants one
-  `CopyButtonState` per button, where one `State::copied` serves every block), and toasts' places (web's, kept because a
+  `CopyButtonState` per button, where one `State::copied` serves every block), the toast's surface (`composer/notice.rs`, web's `sonner.tsx` look on `rune-kit`'s headless `Toast`: square, the
+  panel role, an edge border, meta type; the user asked for it, and the kit's `Toast` hard-codes its radius and
+  fill), and toasts' places (web's, kept because a
   session's toast at the top right is behaviour).
 
 - **Inline code** is `rune-kit`'s chip: 4 points rounded, about 18 tall, no border, its padding made of spaces that cannot
