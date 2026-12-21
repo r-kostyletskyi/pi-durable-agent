@@ -64,6 +64,10 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
   stops polling, such as iOS in the background, loses its recording the same way.
 - **The page** picks the language with a segmented control and the model with radio rows, where web
   has two dropdowns: a details page has no layer for a menu. A save or read that fails is a toast.
+- **Permission**: on macOS a take first asks for the microphone through AVFoundation (Rune's
+  `Recorder::request_permission`). The voice unit alone never asks; macOS hands it silence and does not
+  list the app under Privacy & Security, Microphone. A refusal is a toast that says where to allow it.
+  iOS asks when the unit's audio session starts.
 - **The bundles** carry `NSMicrophoneUsageDescription` (`mac-app.sh`, `ios-device.sh`, `ios-sim.sh`).
   Without it the system ends the app at the first recording.
 - **Unlike web**: the button has no ping ring. Actions time out at 15 s, so a model that loads slower

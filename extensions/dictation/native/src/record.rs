@@ -98,6 +98,7 @@ impl Drop for Take {
 
 /// What the microphone heard until `stop`, at `RATE`.
 fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f32>, String> {
+    allowed()?;
     // Echo cancellation on, as web asks `getUserMedia` for it: the tones and the room's hum reach the model as
     // words otherwise.
     let (voice, mut mic, mut speaker) = Voice::open(
@@ -147,6 +148,29 @@ fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f3
     drop(voice);
     heard.truncate(MAX_SAMPLES);
     Ok(heard)
+}
+
+/// Asks macOS for the microphone the first time, which also lists the app under Privacy & Security. The voice unit
+/// alone never asks: it is handed silence. iOS asks when the unit's audio session starts.
+#[cfg(target_os = "macos")]
+fn allowed() -> Result<(), String> {
+    use pi_durable_agent_native_sdk::rune::{MicPermission, Recorder};
+    let (send, answer) = mpsc::channel();
+    Recorder::request_permission(move |permission| {
+        let _ = send.send(permission);
+    });
+    match answer.recv() {
+        Ok(MicPermission::Granted) => Ok(()),
+        _ => Err(
+            "Pi Durable may not use the microphone: allow it in System Settings, Privacy & Security, Microphone."
+                .to_owned(),
+        ),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn allowed() -> Result<(), String> {
+    Ok(())
 }
 
 /// Sends the recording in parts, then has the server transcribe it whole: split audio loses words at the cuts.
