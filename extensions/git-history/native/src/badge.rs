@@ -2,7 +2,8 @@
 //! or Pull beside it, asked for in a popover that also says what Git refused.
 
 use pi_durable_agent_native_sdk::rune::{Color, El, col, icon, row, text};
-use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover, Spinner};
+use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
+use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::tabular};
 use pi_durable_agent_native_sdk::{alert, icon_button, text_button};
 
@@ -234,7 +235,7 @@ fn sync_button<S: Host>(
         Direction::Pull => ("Pull commits", "Pull", &ARROW_DOWN),
     };
     let lead = if running {
-        Spinner::new().size(12.0).color(t.accent).build(t.kit())
+        spinner(12.0, t.accent)
     } else {
         icon(mark, 12.0).color(t.accent)
     };

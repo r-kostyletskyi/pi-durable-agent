@@ -13,4 +13,4 @@ pub mod state_mark;
 pub mod status_field;
 
 // In the SDK, so the extensions' native halves draw the same buttons.
-pub use pi_durable_agent_native_sdk::{icon_button, text_button};
+pub use pi_durable_agent_native_sdk::{icon_button, spinner, text_button};

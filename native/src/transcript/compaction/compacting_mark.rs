@@ -1,10 +1,10 @@
 use rune::{El, row};
-use rune_kit::Spinner;
 
 use super::rule;
 use crate::theme::Theme;
 use crate::transcript::badge::{Tone, badge};
 use crate::ui::icons::LAYERS;
+use crate::ui::spinner::spinner;
 
 /// A compaction that is running now, at the end of the transcript: where its marker lands once it is done.
 pub fn view(t: &Theme, retrying: bool) -> El {
@@ -19,9 +19,6 @@ pub fn view(t: &Theme, retrying: bool) -> El {
         .gap(12.0)
         .center_y()
         .child(rule::view(t))
-        .child(
-            badge(t, tone, said, Some(&LAYERS), false)
-                .child(Spinner::new().size(12.0).color(ink).build(t.kit())),
-        )
+        .child(badge(t, tone, said, Some(&LAYERS), false).child(spinner(12.0, ink)))
         .child(rule::view(t))
 }

@@ -2,11 +2,11 @@
 //! message was sent with. A picture opens full size in the viewer.
 
 use rune::{Color, El, SurfaceFit, el, icon, row, text};
-use rune_kit::Spinner;
 
 use super::icon_button::{self, ICON_SM};
 use super::icons::{PAPERCLIP, TRIANGLE_ALERT, X};
 use super::lightbox::{self, Shot};
+use super::spinner::spinner;
 use crate::State;
 use crate::composer::attachments::{Pending, Upload};
 use crate::images::{Size, Source, THUMB};
@@ -252,13 +252,11 @@ fn pending_parts(s: &State, file: &Pending, shots: &[Shot]) -> (El, String, Opti
     let clip = |ink: Color| icon(&PAPERCLIP, 14.0).color(ink);
     match &file.upload {
         Upload::Uploading => (
-            el().w(THUMB).h(THUMB).center().child(clip(t.muted)).child(
-                Spinner::new()
-                    .size(16.0)
-                    .color(t.ink)
-                    .build(t.kit())
-                    .absolute(6.0, 6.0),
-            ),
+            el().w(THUMB)
+                .h(THUMB)
+                .center()
+                .child(clip(t.muted))
+                .child(spinner(16.0, t.ink).absolute(6.0, 6.0)),
             "Uploading…".to_owned(),
             None,
             false,

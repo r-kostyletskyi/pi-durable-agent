@@ -3,11 +3,11 @@
 //! hint says it in full.
 
 use rune::{El, row, text};
-use rune_kit::Spinner;
 
 use crate::State;
 use crate::format::{cost, duration, tokens};
 use crate::turns::Turn;
+use crate::ui::spinner::spinner;
 
 use crate::theme::text::{self as type_, tabular};
 
@@ -70,10 +70,7 @@ pub fn view(s: &State, turn: &Turn) -> El {
         .w_full()
         .gap(8.0)
         .center_y()
-        .children(
-            turn.live
-                .then(|| Spinner::new().size(12.0).color(t.faint).build(t.kit())),
-        )
+        .children(turn.live.then(|| spinner(12.0, t.faint)))
         .child(
             text(model)
                 .font(type_::CODE)

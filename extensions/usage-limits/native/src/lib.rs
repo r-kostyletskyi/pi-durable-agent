@@ -5,8 +5,9 @@ use pi_durable_agent_native_sdk::format::day;
 use pi_durable_agent_native_sdk::rune::{
     Color, El, Icon, Latest, ScrollSpec, Tx, col, icon, row, text,
 };
-use pi_durable_agent_native_sdk::rune_kit::{ButtonVariant, Dialog, Placement, Popover, Spinner};
+use pi_durable_agent_native_sdk::rune_kit::{ButtonVariant, Dialog, Placement, Popover};
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
+use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::text_button::{answer, plain, primary};
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_, text::medium};
 use pi_durable_agent_native_sdk::{
@@ -339,7 +340,7 @@ fn provider_card<S: Host>(t: &Theme, provider: &Provider, reader: Option<&str>, 
 
 fn panel<S: Host>(t: &Theme, held: &Usage, reader: Option<&str>) -> El {
     let refresh_button = if held.loading {
-        Spinner::new().size(14.0).color(t.muted).build(t.kit())
+        spinner(14.0, t.muted)
     } else {
         icon_button::view(
             t,
@@ -395,8 +396,7 @@ fn panel<S: Host>(t: &Theme, held: &Usage, reader: Option<&str>) -> El {
                         .map(|provider| provider_card::<S>(t, provider, reader, now))
                 }))
                 .children(
-                    (held.data.is_none() && held.failure.is_none())
-                        .then(|| Spinner::new().size(14.0).color(t.faint).build(t.kit())),
+                    (held.data.is_none() && held.failure.is_none()).then(|| spinner(14.0, t.faint)),
                 ),
         )
 }

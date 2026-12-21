@@ -10,8 +10,9 @@ use std::time::Duration;
 use pi_durable_agent_native_sdk::rune::{
     El, Icon, Latest, TextEdit, Tx, col, icon, text, text_input,
 };
-use pi_durable_agent_native_sdk::rune_kit::{RadioGroup, RadioItem, SegmentedControl, Spinner};
+use pi_durable_agent_native_sdk::rune_kit::{RadioGroup, RadioItem, SegmentedControl};
 use pi_durable_agent_native_sdk::serde_json::{self, Value, json};
+use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::theme::text as type_;
 use pi_durable_agent_native_sdk::{Actions, ComposerItem, DetailsCx, Half, Host, icon_button};
 use serde::Deserialize;
@@ -332,7 +333,7 @@ fn details<S: Host>(s: &S, cx: &DetailsCx) -> El {
         .get::<Dictation>()
         .and_then(|held| Some((&held.page, held.page.current.as_ref()?)))
     else {
-        return Spinner::new().size(14.0).color(t.faint).build(t.kit());
+        return spinner(14.0, t.faint);
     };
     let note = |words: &str| {
         text(words.to_owned())

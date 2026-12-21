@@ -2,8 +2,8 @@
 //! may run, saved when it is done, never per keystroke: on Return, and on leaving the box.
 
 use pi_durable_agent_native_sdk::rune::{El, Latest, TextEdit, Tx, col, text, text_input};
-use pi_durable_agent_native_sdk::rune_kit::Spinner;
 use pi_durable_agent_native_sdk::serde_json::{Value, json};
+use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::theme::text as type_;
 use pi_durable_agent_native_sdk::{Actions, DetailsCx, Half, Host, alert};
 
@@ -139,7 +139,7 @@ fn details<S: Host>(s: &S, cx: &DetailsCx) -> El {
             .and_then(|held| held.error.as_deref())
         {
             Some(error) => alert::view(t, error),
-            None => Spinner::new().size(14.0).color(t.faint).build(t.kit()),
+            None => spinner(14.0, t.faint),
         };
     };
     let field = text_input(&held.typed, type_::UI)

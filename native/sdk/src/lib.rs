@@ -11,6 +11,7 @@ pub mod format;
 pub mod icon_button;
 pub mod progress;
 pub mod session_switch;
+pub mod spinner;
 pub mod switch;
 pub mod text_button;
 pub mod theme;

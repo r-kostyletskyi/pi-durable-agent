@@ -4,8 +4,9 @@
 use pi_durable_agent_native_sdk::rune::{
     Color, El, Icon, Latest, ScrollSpec, Tx, col, icon, row, text,
 };
-use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover, Spinner};
+use pi_durable_agent_native_sdk::rune_kit::{Placement, Popover};
 use pi_durable_agent_native_sdk::serde_json::{Value, json};
+use pi_durable_agent_native_sdk::spinner::spinner;
 use pi_durable_agent_native_sdk::theme::{Theme, text as type_};
 use pi_durable_agent_native_sdk::{
     Actions, DetailsCx, Half, Host, StatusItem, alert, serde_json, switch,
@@ -196,10 +197,7 @@ fn server_row<S: Host>(t: &Theme, server: &Server, busy: Option<&str>) -> El {
                 )
                 .child(line.clip_rounded(0.0)),
         )
-        .children(
-            (busy == Some(server.name.as_str()))
-                .then(|| Spinner::new().size(12.0).color(t.faint).build(t.kit())),
-        )
+        .children((busy == Some(server.name.as_str())).then(|| spinner(12.0, t.faint)))
         .child(switch::view(
             t,
             format!("mcp/{}/switch", server.name),
@@ -297,12 +295,12 @@ fn details<S: Host>(s: &S, cx: &DetailsCx) -> El {
             .color(t.muted);
     }
     let Some(held) = s.store().get::<Mcp>() else {
-        return Spinner::new().size(14.0).color(t.faint).build(t.kit());
+        return spinner(14.0, t.faint);
     };
     let Some(current) = &held.current else {
         return match &held.error {
             Some(error) => alert::view(t, error),
-            None => Spinner::new().size(14.0).color(t.faint).build(t.kit()),
+            None => spinner(14.0, t.faint),
         };
     };
     let busy = held.busy.as_deref();
@@ -353,10 +351,7 @@ fn details<S: Host>(s: &S, cx: &DetailsCx) -> El {
                             },
                         )),
                 )
-                .children(
-                    (busy == Some(server.name.as_str()))
-                        .then(|| Spinner::new().size(12.0).color(t.faint).build(t.kit())),
-                )
+                .children((busy == Some(server.name.as_str())).then(|| spinner(12.0, t.faint)))
                 .child(switch::view(
                     t,
                     format!("mcp-details/{}/switch", server.name),

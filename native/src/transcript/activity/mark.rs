@@ -1,13 +1,13 @@
 //! How a step went, in a square on the timeline's rule.
 
 use rune::{El, Icon, el, icon};
-use rune_kit::Spinner;
 
 use crate::theme::Theme;
 use crate::turns::StepStatus;
 use crate::ui::icons::{
     FILE_PLUS, FILE_TEXT, FOLDER, LIGHTBULB, MINUS, PENCIL, SEARCH, SPARKLE, TERMINAL, WRENCH, X,
 };
+use crate::ui::spinner::spinner;
 
 /// The square's side: 19 pt puts its centre on the rule, 13 pt in at 22.5.
 pub const SIZE: f32 = 19.0;
@@ -60,7 +60,7 @@ pub fn view(t: &Theme, tone: Tone, tool: Option<&str>, theirs: Option<&'static I
     let mark = el().w(SIZE).h(SIZE).center().fill(fill).child(match glyph {
         // Web's Mark draws its icons at stroke 2.5 where Lucide's default is 2.
         Some(glyph) => icon(glyph, 10.0).color(ink).icon_stroke_scale(1.25),
-        None => Spinner::new().size(10.0).color(ink).build(t.kit()),
+        None => spinner(10.0, ink),
     });
     match label {
         Some(label) => mark.role("img").label(label),
