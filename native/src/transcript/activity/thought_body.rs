@@ -4,7 +4,8 @@ use crate::theme::{Theme, text as type_};
 
 /// Pi's raw thinking: italic and muted, with a rule in the thinking colour down its left.
 pub fn view(t: &Theme, words: &str) -> El {
-    text(words)
+    // Pi's thinking often ends in "\n\n", which would draw as blank lines.
+    text(words.trim())
         .font(type_::UI.italic())
         .color(t.muted)
         .wrap()
