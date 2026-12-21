@@ -3,12 +3,12 @@
 // shortcut: web animates a fold and a page opening, and drags a folder to reorder: here both are instant, and the
 // folder's menu moves it, up and down and into a section.
 
-use rune::{El, col, icon, row, text};
+use rune::{El, icon, row, text};
 
 use super::listing::Group;
-use super::{Target, layout, menus, row as session_row};
+use super::{Target, layout, menus};
 use crate::State;
-use crate::folders::{FOLDER_PAGE, LOOSE};
+use crate::folders::{FOLDER_PAGE, FolderColor, LOOSE};
 use crate::theme::{Theme, text as type_};
 use crate::ui::icon_button::ICON_SM;
 use crate::ui::icons::{CHEVRON_DOWN, CHEVRON_RIGHT, CHEVRON_UP, FOLDER};
@@ -18,7 +18,34 @@ use crate::ui::{match_text, state_mark};
 const CHEVRON: f32 = 12.0;
 const FOLDER_ICON: f32 = 16.0;
 
-pub fn view(s: &State, group: &Group<'_>, touch: bool, holding: Option<u64>) -> El {
+/// What a folder's header draws, owned, so a row of the virtual list can build it after the listing is gone.
+pub struct Head {
+    pub cwd: String,
+    name: String,
+    ranges: Vec<(usize, usize)>,
+    color: Option<FolderColor>,
+    count: usize,
+    folded: bool,
+    /// The session whose mark a folded folder shows.
+    marked: Option<u64>,
+}
+
+impl Head {
+    pub fn of(group: &Group<'_>) -> Self {
+        Self {
+            cwd: group.cwd.clone(),
+            name: group.name.clone(),
+            ranges: group.ranges.clone(),
+            color: group.color,
+            count: group.rows.len(),
+            folded: group.folded,
+            marked: group.marked().map(|session| session.id),
+        }
+    }
+}
+
+/// The folder's header: its fold, its extensions' items and its menu. Its sessions are rows of their own.
+pub fn header(s: &State, group: &Head, touch: bool) -> El {
     let t = &s.theme;
     let cwd = group.cwd.clone();
     let naming = s.sessions.naming == Some(Target::Folder(cwd.clone()));
@@ -64,43 +91,18 @@ pub fn view(s: &State, group: &Group<'_>, touch: bool, holding: Option<u64>) -> 
             trigger
         })
     };
-    let header = header.hover_fill(t.raised.alpha(0.5));
-
-    let body = (!group.folded).then(|| {
-        let shown: Vec<El> = group
-            .rows
-            .iter()
-            .take(group.open)
-            .map(|entry| session_row::view(s, entry, touch, holding))
-            .collect();
-        // Indented under the header, so a row reads as part of its folder.
-        col()
-            .key(format!("folder/{cwd}/rows"))
-            .w_full()
-            .pl(12.0)
-            .children(shown)
-            .children(more(
-                t,
-                group,
-                !s.sessions.search.query.text.trim().is_empty(),
-            ))
-    });
-    col()
-        .key(format!("folder-group/{cwd}"))
-        .w_full()
-        .child(header)
-        .children(body)
+    header.hover_fill(t.raised.alpha(0.5))
 }
 
 /// The press that folds the folder: the chevron, the folder in its hue, the name with the search's hits and how many.
-fn title_button(s: &State, group: &Group<'_>) -> El {
+fn title_button(s: &State, group: &Head) -> El {
     let t = &s.theme;
     let cwd = group.cwd.clone();
     let folder_ink = group.color.map_or(t.faint, |color| color.role(t));
     let mut line = row()
         .key(format!("folder/{cwd}/fold"))
         .role("button")
-        .label(format!("{} {}", group.name, group.rows.len()))
+        .label(format!("{} {}", group.name, group.count))
         .expanded(!group.folded)
         .grow(1.0)
         .min_w(0.0)
@@ -130,7 +132,7 @@ fn title_button(s: &State, group: &Group<'_>) -> El {
                 .min_w(0.0),
         )
         .child(
-            text(group.rows.len().to_string())
+            text(group.count.to_string())
                 .font(type_::META)
                 .color(t.faint),
         );
@@ -138,24 +140,27 @@ fn title_button(s: &State, group: &Group<'_>) -> El {
         line = line.help(group.cwd.clone());
     }
     if group.folded
-        && let Some(marked) = group.marked()
+        && let Some(marked) = group
+            .marked
+            .and_then(|id| s.rows.iter().find(|row| row.id == id))
     {
         line = line.child(state_mark::view(t, marked));
     }
     line
 }
 
-/// "5 more" and "Less" under a folder's open sessions; a search that has something typed shows all of them and has
-/// neither (an open field with nothing in it is not a search, as web's `filtering` says).
-fn more(t: &Theme, group: &Group<'_>, filtering: bool) -> Option<El> {
-    let total = group.rows.len();
-    if filtering || total <= FOLDER_PAGE {
-        return None;
-    }
+/// Whether a folder has "5 more" or "Less" under its open sessions: a search that has something typed shows all of
+/// them and has neither (an open field with nothing in it is not a search, as web's `filtering` says).
+pub fn paged(total: usize, filtering: bool) -> bool {
+    !filtering && total > FOLDER_PAGE
+}
+
+/// "5 more" and "Less" under a folder's `open` sessions of `total`.
+pub fn pages(t: &Theme, cwd: &str, total: usize, open: usize) -> El {
     let button = |key: &str, mark: &'static rune::Icon, label: String, to: usize| {
-        let cwd = group.cwd.clone();
+        let target = cwd.to_owned();
         row()
-            .key(format!("folder/{}/{key}", group.cwd))
+            .key(format!("folder/{cwd}/{key}"))
             .role("button")
             .label(label.clone())
             .grow(1.0)
@@ -168,29 +173,27 @@ fn more(t: &Theme, group: &Group<'_>, filtering: bool) -> Option<El> {
             .focusable(true)
             .keyboard_focus_only()
             .press_on_return()
-            .on_press(move |s: &mut State| set_count(s, &cwd, to))
+            .on_press(move |s: &mut State| set_count(s, &target, to))
             .child(icon(mark, CHEVRON).color(t.muted))
             .child(text(label).font(type_::META).color(t.muted))
     };
-    let more = (group.open < total).then(|| {
-        let step = FOLDER_PAGE.min(total - group.open);
+    let more = (open < total).then(|| {
+        let step = FOLDER_PAGE.min(total - open);
         button(
             "more",
             &CHEVRON_DOWN,
             format!("{step} more"),
-            group.open + FOLDER_PAGE,
+            open + FOLDER_PAGE,
         )
     });
-    let less = (group.open > FOLDER_PAGE)
-        .then(|| button("less", &CHEVRON_UP, "Less".to_owned(), FOLDER_PAGE));
-    Some(
-        row()
-            .w_full()
-            .gap(4.0)
-            .py(2.0)
-            .children(more)
-            .children(less),
-    )
+    let less =
+        (open > FOLDER_PAGE).then(|| button("less", &CHEVRON_UP, "Less".to_owned(), FOLDER_PAGE));
+    row()
+        .w_full()
+        .gap(4.0)
+        .py(2.0)
+        .children(more)
+        .children(less)
 }
 
 /// How many of a folder's sessions are open now: kept, as web's `sidebarFolderShown`, between runs. A folder back at

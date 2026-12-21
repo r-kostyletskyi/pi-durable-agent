@@ -144,6 +144,8 @@ pub fn working_counts(all: &[SessionSummary]) -> HashMap<u64, usize> {
 
 /// The sidebar row that holds a nested session: its nearest ancestor with a row. `None` when `id` has a row itself.
 pub fn holding_row(id: Option<u64>, all: &[SessionSummary]) -> Option<u64> {
+    // Most sessions have no parent and a row of their own: no maps for them on each frame that rebuilds the view.
+    all.iter().find(|row| Some(row.id) == id)?.parent?;
     let ids = ids_of(all);
     let by_id: HashMap<u64, &SessionSummary> = all.iter().map(|row| (row.id, row)).collect();
     let mut seen = HashSet::new();

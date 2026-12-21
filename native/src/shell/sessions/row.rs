@@ -4,8 +4,8 @@
 
 use rune::{El, PointerPress, Tx, row, text};
 
-use super::listing::Row;
 use super::{Target, menus};
+use crate::protocol::SessionSummary;
 use crate::stream::open;
 use crate::theme::{Theme, text as type_};
 use crate::ui::icon_button::{self, ICON};
@@ -24,9 +24,16 @@ pub fn open_from_list(s: &mut State, tx: &mut Tx, id: u64) {
     tx.focus_when_shown("draft", false);
 }
 
-pub fn view(s: &State, entry: &Row<'_>, touch: bool, holding: Option<u64>) -> El {
+/// `ranges`: the characters of its title the search matched; `working`: how many sessions started from it work.
+pub fn view(
+    s: &State,
+    session: &SessionSummary,
+    ranges: &[(usize, usize)],
+    working: usize,
+    touch: bool,
+    holding: Option<u64>,
+) -> El {
     let t = &s.theme;
-    let session = entry.session;
     let id = session.id;
     let key = format!("row/{id}");
     let is_open = s.current == Some(id) || holding == Some(id);
@@ -52,9 +59,9 @@ pub fn view(s: &State, entry: &Row<'_>, touch: bool, holding: Option<u64>) -> El
         .keyboard_focus_only()
         .press_on_return()
         .on_press(move |s: &mut State, tx: &mut Tx| open_from_list(s, tx, id))
-        .child(state_mark::view_with(t, session, entry.working))
+        .child(state_mark::view_with(t, session, working))
         .child(
-            match_text::view(t, title, &entry.ranges, type_::UI, t.ink)
+            match_text::view(t, title, ranges, type_::UI, t.ink)
                 .max_lines(1)
                 .grow(1.0)
                 .shrink()

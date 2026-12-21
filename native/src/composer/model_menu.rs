@@ -339,8 +339,9 @@ pub fn applied(
 ) -> bool {
     match answer {
         Ok(sessions) => {
-            s.rows = protocol::with_sessions_event(
-                std::mem::take(&mut s.rows),
+            let rows = s.rows.edit();
+            *rows = protocol::with_sessions_event(
+                std::mem::take(rows),
                 protocol::SessionsEvent::Sessions { sessions },
             );
         }

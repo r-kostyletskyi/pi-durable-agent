@@ -352,6 +352,7 @@ fn the_archive_shows_archived_sessions_alone_and_a_new_stored_layout_replaces_th
     let mut rt = window("http://127.0.0.1:9");
     rt.update(|s, _| {
         s.rows
+            .edit()
             .iter_mut()
             .filter(|row| row.id == 30)
             .for_each(|row| row.archived = true)
@@ -405,6 +406,7 @@ fn the_rows_are_built_again_only_when_something_they_show_changed_not_for_a_stre
     // A title that changed is one a row shows.
     rt.update(|s, _| {
         s.rows
+            .edit()
             .iter_mut()
             .filter(|row| row.id == 12)
             .for_each(|row| row.title = Some("A new title".into()));
@@ -583,4 +585,49 @@ fn the_sidebar_key_walks_the_rows_and_return_hands_the_keyboard_to_the_composer(
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.current, Some(first), "Return stays on the session");
     assert_eq!(rt.presented_focus_key(), Some("draft"));
+}
+
+#[test]
+fn a_long_list_builds_only_the_rows_near_the_screen_and_a_wrap_reveals_the_far_one() {
+    let mut rt = window("http://127.0.0.1:9");
+    rt.update(|s, _| {
+        for id in 1000..1400_u64 {
+            let row = serde_json::json!({
+                "id": id, "title": format!("Session {id}"), "cwd": PI, "busy": false, "archived": false,
+                "activeAt": 1.0, "unseen": false,
+            });
+            s.rows.edit().push(serde_json::from_value(row).unwrap());
+        }
+        s.sessions.counts.insert(PI.to_owned(), 1000);
+    });
+    rt.frame(FRAME);
+    let rows = super::listing::visible(&super::listing_of(&rt.state));
+    assert!(rows.len() > 400);
+    let last = *rows.last().unwrap();
+    assert!(
+        rt.find(&format!("row/{last}/open")).is_none(),
+        "a row far below the screen is not built"
+    );
+
+    let first = rows[0];
+    rt.update(|s, _| crate::stream::open(s, first));
+    rt.update(|s, tx| {
+        use pi_durable_agent_native_sdk::Host;
+        s.run_command(tx, "sidebar.focus");
+    });
+    rt.frame(FRAME);
+    rt.key(KeyEvent {
+        key: Key::Up,
+        mods: Mods::default(),
+    });
+    for _ in 0..6 {
+        rt.frame(FRAME);
+    }
+    assert_eq!(
+        rt.state.current,
+        Some(last),
+        "Up from the first wraps to the last"
+    );
+    let last_row = format!("row/{last}/open");
+    assert_eq!(rt.presented_focus_key(), Some(last_row.as_str()));
 }

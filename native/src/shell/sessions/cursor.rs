@@ -45,7 +45,14 @@ fn step(s: &mut State, tx: &mut Tx, by: isize) {
     };
     if let Some(&id) = rows.get(index) {
         open(s, id);
-        tx.focus(row_key(s, id), true);
+        // The list and the rail build only the rows near the screen: a wrap to the far end reveals the row, and
+        // the keyboard goes to it once it is built.
+        tx.scroll_into_view(if s.shell.collapsed {
+            format!("rail/{id}")
+        } else {
+            format!("list/row/{id}")
+        });
+        tx.focus_when_shown(row_key(s, id), true);
     }
 }
 

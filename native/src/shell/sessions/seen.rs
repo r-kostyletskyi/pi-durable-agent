@@ -42,6 +42,7 @@ pub fn check(s: &mut State) {
                     return false;
                 }
                 s.rows
+                    .edit()
                     .iter_mut()
                     .filter(|row| row.id == id && row.unseen)
                     .for_each(|row| row.unseen = false);

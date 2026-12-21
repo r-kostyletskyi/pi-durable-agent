@@ -43,7 +43,7 @@ fn entries(entries: &str) -> ServerEvent {
 fn runtime(event: ServerEvent) -> Runtime<State> {
     let mut state = State::with(Prefs::memory());
     state.current = Some(1);
-    state.rows = serde_json::from_str(
+    *state.rows.edit() = serde_json::from_str(
         r#"[{"id":1,"title":"t","busy":false,"archived":false,"activeAt":1,"unseen":false}]"#,
     )
     .unwrap();

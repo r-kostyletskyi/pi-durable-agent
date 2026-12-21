@@ -43,7 +43,7 @@ pub struct State {
     pub prefs: Prefs,
     /// The two servers, and the one the streams and sends use.
     pub servers: Servers,
-    pub rows: Vec<SessionSummary>,
+    pub rows: Rows,
     pub status: Status,
     /// The open session, by id: rows come and go under it.
     pub current: Option<u64>,
@@ -172,7 +172,7 @@ impl State {
             diff_layout: prefs.diff_layout(),
             width: prefs.width(),
             prefs,
-            rows: Vec::new(),
+            rows: Rows::default(),
             status: Status::Loading,
             current: None,
             connected: false,
@@ -231,4 +231,31 @@ pub fn unix_ms() -> f64 {
     rune::time::system_now()
         .duration_since(rune::time::UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}
+
+/// The session list, and how many times it was edited: what the sidebar's `memo` is versioned by, so a frame does
+/// not hash every row to find out. Only `edit` hands the list out to change, so no edit goes uncounted.
+#[derive(Default)]
+pub struct Rows {
+    list: Vec<SessionSummary>,
+    edits: u64,
+}
+
+impl Rows {
+    pub fn edit(&mut self) -> &mut Vec<SessionSummary> {
+        self.edits += 1;
+        &mut self.list
+    }
+
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+}
+
+impl std::ops::Deref for Rows {
+    type Target = [SessionSummary];
+
+    fn deref(&self) -> &[SessionSummary] {
+        &self.list
+    }
 }

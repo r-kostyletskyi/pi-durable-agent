@@ -242,7 +242,8 @@ pub fn answers(s: &mut State, tx: &mut Tx) -> bool {
                 if !std::mem::replace(&mut s.connected, true) {
                     shell::read_layout(s);
                 }
-                s.rows = protocol::with_sessions_event(std::mem::take(&mut s.rows), event);
+                let rows = s.rows.edit();
+                *rows = protocol::with_sessions_event(std::mem::take(rows), event);
                 s.status = Status::Ready;
                 if let Some(id) = s.restore.take()
                     && s.current.is_none()

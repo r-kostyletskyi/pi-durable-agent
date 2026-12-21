@@ -17,8 +17,9 @@ mod seen;
 mod tests;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use rune::{El, ScrollSpec, TextEdit, col, el, memo, text};
+use rune::{El, GrowthSpec, ScrollSpec, TextEdit, col, el, memo, text};
 use rune_kit::{MenuState, ScrollBar};
 
 pub use actions::{ask_delete, start_rename};
@@ -151,41 +152,18 @@ fn listing_of(s: &State) -> listing::Listing<'_> {
     )
 }
 
-/// A hash of everything of the rows the list draws, so the list is built again when one of them changed and not for
-/// the frames of a streamed answer, which change none: the rows are edited in several places, and this cannot miss one.
-fn rows_version(rows: &[crate::protocol::SessionSummary]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for row in rows {
-        (
-            row.id,
-            &row.title,
-            &row.name,
-            &row.cwd,
-            &row.mark,
-            &row.under,
-            row.parent,
-            row.busy,
-            row.archived,
-            row.unseen,
-            row.active_at.map(f64::to_bits),
-        )
-            .hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
 /// The scrolling list of folders, sections and sessions; `touch` is a finger, which has no hover to show a row's menu.
 ///
 /// The rows are a `memo`: its version is every input they read, and nothing else moves them, so a streamed token
-/// (which rebuilds the view) does not build the list again. A heading's name being typed is built plainly: a live
+/// (which rebuilds the view) does not work the list out again. A heading's name being typed is built plainly: a live
 /// field inside a kept subtree loses the keyboard as it is kept, and its `TextEdit` is no version.
 pub fn list(s: &State, touch: bool) -> El {
     let rows = if s.sessions.naming.is_some() {
-        body(s, touch)
+        rows(s, touch)
     } else {
         let version = (
-            rows_version(&s.rows),
+            // Every edit of the rows, wherever it is made: `Rows` counts them.
+            s.rows.edits(),
             s.sessions.layout.shown(),
             &s.sessions.search.query.text,
             s.sessions.archived,
@@ -205,7 +183,7 @@ pub fn list(s: &State, touch: bool) -> El {
             // What the extensions' items on the folders' headers read.
             crate::extensions::folder_items_version(s),
         );
-        memo("rows", version, || body(s, touch))
+        memo("rows", version, || rows(s, touch))
     };
     let list = col()
         .key("sessions")
@@ -223,36 +201,141 @@ pub fn list(s: &State, touch: bool) -> El {
 
 #[cfg(test)]
 thread_local! {
-    /// How many times the rows were built, for the test that says a streamed frame does not build them.
+    /// How many times the rows were worked out, for the test that says a streamed frame does not.
     pub static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn body(s: &State, touch: bool) -> El {
+/// One line of the list, owned, so the virtual rows' builders hold no borrow of the state. A session is found again
+/// by its place in `State::rows`, checked against its id.
+enum Item {
+    Empty(&'static str),
+    Section(section::Head),
+    Folder(folder::Head),
+    Session {
+        id: u64,
+        at: usize,
+        ranges: Vec<(usize, usize)>,
+        working: usize,
+    },
+    Pages {
+        cwd: String,
+        total: usize,
+        open: usize,
+    },
+}
+
+/// The list's lines, each keyed: what `listing` works out, flattened.
+fn items(s: &State) -> Vec<(String, Item)> {
+    let list = listing_of(s);
+    let at: HashMap<u64, usize> = s
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(at, row)| (row.id, at))
+        .collect();
+    let filtering = !s.sessions.search.query.text.trim().is_empty();
+    let mut items = Vec::new();
+    if let Some(words) = list.empty {
+        items.push(("list/empty".to_owned(), Item::Empty(words)));
+    }
+    for block in list.blocks {
+        if let Some(head) = &block.section {
+            items.push((
+                format!("section-block/{}", head.id),
+                Item::Section(section::Head::of(head)),
+            ));
+        }
+        for group in block.groups {
+            let head = folder::Head::of(&group);
+            items.push((format!("folder-group/{}", group.cwd), Item::Folder(head)));
+            if group.folded {
+                continue;
+            }
+            let (total, open) = (group.rows.len(), group.open);
+            for entry in group.rows.into_iter().take(open) {
+                let id = entry.session.id;
+                items.push((
+                    format!("list/row/{id}"),
+                    Item::Session {
+                        id,
+                        at: at.get(&id).copied().unwrap_or(usize::MAX),
+                        ranges: entry.ranges,
+                        working: entry.working,
+                    },
+                ));
+            }
+            if folder::paged(total, filtering) {
+                items.push((
+                    format!("folder/{}/pages", group.cwd),
+                    Item::Pages {
+                        cwd: group.cwd,
+                        total,
+                        open,
+                    },
+                ));
+            }
+        }
+    }
+    items
+}
+
+/// The lines as virtual rows: only those near the screen are built, however many sessions a search shows.
+fn rows(s: &State, touch: bool) -> El {
     #[cfg(test)]
     BUILDS.with(|builds| builds.set(builds.get() + 1));
-    let t = &s.theme;
-    let list = listing_of(s);
+    let items: Rc<[(String, Item)]> = items(s).into();
+    let version = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for (key, _) in items.iter() {
+            key.hash(&mut hasher);
+        }
+        hasher.finish()
+    };
     let holding = holding_row(s.current, &s.rows);
-    let mut body = col().key("rows").w_full().padding(6.0);
-    if let Some(words) = list.empty {
-        body = body.child(
-            text(words)
-                .font(type_::META)
-                .color(t.faint)
-                .role("status")
-                .px(8.0)
-                .py(12.0),
-        );
+    let keys = Rc::clone(&items);
+    col()
+        .key("rows")
+        .w_full()
+        .padding(6.0)
+        .growth(GrowthSpec::default())
+        .virtual_rows_key_with(
+            items.len(),
+            row::HEIGHT,
+            move |_: &State, i, emit| emit(&keys[i].0),
+            move |s: &State, i| item(s, &items[i].1, touch, holding),
+        )
+        .virtual_rows_version(version)
+}
+
+fn item(s: &State, item: &Item, touch: bool, holding: Option<u64>) -> El {
+    let t = &s.theme;
+    match item {
+        Item::Empty(words) => text(*words)
+            .font(type_::META)
+            .color(t.faint)
+            .role("status")
+            .px(8.0)
+            .py(12.0),
+        Item::Section(head) => section::view(s, head, touch),
+        Item::Folder(head) => folder::header(s, head, touch),
+        // Indented under the header, so a row reads as part of its folder.
+        Item::Session {
+            id,
+            at,
+            ranges,
+            working,
+        } => col().w_full().pl(12.0).children(
+            s.rows
+                .get(*at)
+                .filter(|row| row.id == *id)
+                .map(|session| row::view(s, session, ranges, *working, touch, holding)),
+        ),
+        Item::Pages { cwd, total, open } => col()
+            .w_full()
+            .pl(12.0)
+            .child(folder::pages(t, cwd, *total, *open)),
     }
-    for block in &list.blocks {
-        if let Some(head) = &block.section {
-            body = body.child(section::view(s, head, touch));
-        }
-        for group in &block.groups {
-            body = body.child(folder::view(s, group, touch, holding));
-        }
-    }
-    body
 }
 
 /// The sessions of the collapsed rail, in the order the list draws them: those of folders that are not folded,

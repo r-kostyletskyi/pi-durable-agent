@@ -49,10 +49,11 @@ pub fn save_name(s: &mut State) {
         move |s, tx, answer| {
             s.sessions.pending = false;
             match answer {
-                Ok(rows) => {
-                    s.rows = protocol::with_sessions_event(
-                        std::mem::take(&mut s.rows),
-                        protocol::SessionsEvent::Sessions { sessions: rows },
+                Ok(sessions) => {
+                    let rows = s.rows.edit();
+                    *rows = protocol::with_sessions_event(
+                        std::mem::take(rows),
+                        protocol::SessionsEvent::Sessions { sessions },
                     );
                     s.sessions.renaming = None;
                     tx.focus(format!("row/{id}/menu"), true);
@@ -141,6 +142,7 @@ fn undo(s: &mut State, tx: &mut Tx, id: u64, archived: bool) {
 /// The row as the server now has it, ahead of the stream.
 fn mark(s: &mut State, id: u64, archived: bool) {
     s.rows
+        .edit()
         .iter_mut()
         .filter(|row| row.id == id)
         .for_each(|row| row.archived = archived);
@@ -174,7 +176,7 @@ pub fn confirm_delete(s: &mut State) {
             s.sessions.pending = false;
             match answer {
                 Ok(()) => {
-                    s.rows.retain(|row| row.id != id);
+                    s.rows.edit().retain(|row| row.id != id);
                     s.sessions.deleting = None;
                     if s.current == Some(id) {
                         leave(s);

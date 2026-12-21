@@ -14,7 +14,29 @@ use crate::ui::state_mark;
 
 const CHEVRON: f32 = 12.0;
 
-pub fn view(s: &State, section: &Section<'_>, touch: bool) -> El {
+/// What a section's heading draws, owned, so a row of the virtual list can build it after the listing is gone.
+pub struct Head {
+    pub id: String,
+    name: String,
+    folders: usize,
+    folded: bool,
+    /// The session whose mark a folded section shows.
+    marked: Option<u64>,
+}
+
+impl Head {
+    pub fn of(section: &Section<'_>) -> Self {
+        Self {
+            id: section.id.clone(),
+            name: section.name.clone(),
+            folders: section.folders,
+            folded: section.folded,
+            marked: section.marked.map(|session| session.id),
+        }
+    }
+}
+
+pub fn view(s: &State, section: &Head, touch: bool) -> El {
     let t = &s.theme;
     let id = section.id.clone();
     let naming = s.sessions.naming == Some(Target::Section(id.clone()));
@@ -89,7 +111,9 @@ pub fn view(s: &State, section: &Section<'_>, touch: bool) -> El {
                     .color(t.faint),
             );
         if section.folded
-            && let Some(marked) = section.marked
+            && let Some(marked) = section
+                .marked
+                .and_then(|id| s.rows.iter().find(|row| row.id == id))
         {
             line = line.child(state_mark::view(t, marked));
         }

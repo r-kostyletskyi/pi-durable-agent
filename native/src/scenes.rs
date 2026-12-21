@@ -39,7 +39,7 @@ pub fn sample_list(s: &mut State) {
         {"id":2,"title":"A session whose title is far too long to fit on one line of the session list, so it is cut","busy":false,"archived":false,"activeAt":2,"unseen":true},
         {"id":3,"title":null,"busy":false,"archived":false,"activeAt":null,"unseen":false}
     ]"#;
-    s.rows = serde_json::from_str(rows).unwrap_or_default();
+    *s.rows.edit() = serde_json::from_str(rows).unwrap_or_default();
     s.status = Status::Ready;
     s.connected = true;
     s.current = Some(1);
@@ -136,7 +136,7 @@ pub fn home(s: &mut State) {
         a6 = at(4.0 * 86_400.0),
         a7 = at(12.0 * 86_400.0),
     );
-    s.rows = crate::protocol::shown(serde_json::from_str(&rows).unwrap_or_default());
+    *s.rows.edit() = crate::protocol::shown(serde_json::from_str(&rows).unwrap_or_default());
     s.current = None;
 }
 
@@ -161,10 +161,10 @@ pub fn status(s: &mut State) {
 pub fn working(s: &mut State) {
     let rows = {
         home(s);
-        std::mem::take(&mut s.rows)
+        std::mem::take(s.rows.edit())
     };
     sample(s);
-    s.rows = rows;
+    *s.rows.edit() = rows;
     s.shell.working.open();
 }
 
@@ -284,7 +284,7 @@ pub fn folders(s: &mut State) {
         20.0,
         serde_json::json!({"parent": 11, "busy": true}),
     );
-    s.rows = crate::protocol::shown(
+    *s.rows.edit() = crate::protocol::shown(
         serde_json::from_value(serde_json::Value::Array(rows)).unwrap_or_default(),
     );
     s.current = Some(11);
