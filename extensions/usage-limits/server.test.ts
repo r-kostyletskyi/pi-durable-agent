@@ -260,12 +260,39 @@ void test("spendReset refuses an id that is not a grant id", async () => {
 
 const noKiro = () => Promise.resolve(undefined);
 
-void test("Kiro credits come from the kiro-cli report and are absent without kiro-cli", async () => {
-    const report =
-        "\u001b[1mEstimated Usage\u001b[0m | resets on 2026-11-01 | KIRO PRO\nCredits (212.99 of 5000 covered in plan)\n ████ 4.26%\n";
-    const result = await readKiro(signal, () => Promise.resolve(report));
+void test("Kiro credits come from kiro-cli's usage answer and are absent without kiro-cli", async () => {
+    // What `_kiro/account/getUsage` returned on kiro-cli 3.13.
+    const answer = {
+        success: true,
+        message: "Plan: KIRO PRO MAX | 1 usage breakdowns",
+        data: {
+            planName: "KIRO PRO MAX",
+            billingCycleReset: "2027-01-01",
+            usageBreakdowns: [
+                {
+                    displayName: "Credits",
+                    used: 887.5,
+                    limit: 5000,
+                    percentage: 17,
+                    hasLimit: true,
+                },
+            ],
+        },
+    };
+    const result = await readKiro(signal, () => Promise.resolve(answer));
 
     assert.deepEqual(result, {
+        id: "kiro",
+        name: "Kiro (KIRO PRO MAX)",
+        buckets: [
+            { label: "Credits", session: true, pct: 17.75, resetsAt: Date.parse("2027-01-01") },
+        ],
+    });
+    // What `kiro-cli chat --no-interactive /usage` printed before 3.0.
+    const report =
+        "\u001b[1mEstimated Usage\u001b[0m | resets on 2026-11-01 | KIRO PRO\nCredits (212.99 of 5000 covered in plan)\n ████ 4.26%\n";
+
+    assert.deepEqual(await readKiro(signal, () => Promise.resolve(report)), {
         id: "kiro",
         name: "Kiro (KIRO PRO)",
         buckets: [
@@ -276,6 +303,14 @@ void test("Kiro credits come from the kiro-cli report and are absent without kir
     await assert.rejects(
         readKiro(signal, () => Promise.resolve("garbage")),
         /Unexpected/,
+    );
+    await assert.rejects(
+        readKiro(signal, () => Promise.resolve(42)),
+        /Unexpected/,
+    );
+    await assert.rejects(
+        readKiro(signal, () => Promise.resolve({ success: false, message: "Not signed in" })),
+        /Not signed in/,
     );
     assert.equal(readerFor("kiro-acp/claude-sonnet"), "kiro");
 });
