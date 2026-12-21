@@ -1,5 +1,5 @@
-//! The head of the session list (web's `sidebar-header.tsx`): Home, the title, Search, New session, and
-//! Collapse in the column or Close in the drawer. Folded to the rail it is the one button that opens it again.
+//! The head of the session list (web's `sidebar-header.tsx`): Home, the title, the extensions' filters, the archive
+//! switch, Search, New session, and Collapse in the column or Close in the drawer. Folded to the rail it is the one button that opens it again.
 
 use rune::{Current, El, Tx, el, icon, row, text};
 
@@ -81,6 +81,7 @@ pub fn view(s: &State, lights: f32, width: f32, place: Place) -> El {
     let controls = row()
         .gap(4.0)
         .center_y()
+        .children(crate::extensions::session_filters(s))
         .child(
             icon_button::view(
                 t,

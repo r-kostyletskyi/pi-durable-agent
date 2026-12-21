@@ -83,7 +83,8 @@ Rules:
   (status items in any place, composer controls, session menu items, Settings sections, new-session
   options, tool views and icons, a details page, a window overlay, a page in the conversation's place,
   what the input method composes for a caret it draws, every key before the focused element, commands by id,
-  items on a folder's header and in its menu, home page sections, a poll), generic over the app's state so Rune's typed handlers work; it reaches
+  items on a folder's header and in its menu, marks on a session row, filters of the session list, a session menu
+  item's submenu, home page sections, a poll), generic over the app's state so Rune's typed handlers work; it reaches
   the theme, the sessions, the server's actions, toasts, the draft, settings kept on the device and its
   own state through `Host`.
   `native/build.rs` stops the app's build with the line `native/Cargo.toml` is missing, and the app

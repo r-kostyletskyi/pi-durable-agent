@@ -83,12 +83,13 @@ pub fn extensions(s: &State, row: &SessionSummary, mut menu: Menu) -> Menu {
     let mut any = false;
     for (folder, item) in crate::extensions::session_menu(s) {
         let (id, run) = (row.id, item.run);
-        menu = menu.item(
-            MenuItem::new((item.label)(&session))
-                .key(format!("session-menu/{id}/{folder}:{}", item.id))
-                .lead(lead(&s.theme, (item.icon)(&session)))
-                .on_select_tx(move |s: &mut State, tx: &mut Tx| run(s, tx, id)),
-        );
+        let entry = MenuItem::new((item.label)(&session))
+            .key(format!("session-menu/{id}/{folder}:{}", item.id))
+            .lead(lead(&s.theme, (item.icon)(&session)));
+        menu = menu.item(match item.submenu {
+            Some(rows) => entry.submenu_entries(rows(s, id)),
+            None => entry.on_select_tx(move |s: &mut State, tx: &mut Tx| run(s, tx, id)),
+        });
         any = true;
     }
     if any { menu.separator() } else { menu }

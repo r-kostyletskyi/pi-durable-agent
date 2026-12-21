@@ -230,6 +230,7 @@ pub fn half<S: Host>() -> Half<S> {
             label: |_| "New terminal".to_owned(),
             icon: |_| &SQUARE_TERMINAL,
             run: places::new_in_session::<S>,
+            submenu: None,
         }],
         home: vec![HomeSection {
             id: "terminals",

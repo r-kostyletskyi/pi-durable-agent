@@ -1,4 +1,5 @@
-//! A session's row (web's `session-row.tsx`): its mark, its title with the search's hits, how long ago, and the `⋯` that
+//! A session's row (web's `session-row.tsx`): its mark, its title with the search's hits, the extensions' marks, how
+//! long ago, and the `⋯` that
 //! opens its menu. A mouse shows the menu button in the place of the time while the pointer is on the row; a finger
 //! has no hover, so there the button is always there and the time is not.
 
@@ -67,6 +68,10 @@ pub fn view(
                 .shrink()
                 .min_w(0.0),
         )
+        .children(crate::extensions::session_row(
+            s,
+            &crate::extensions::row_of(session),
+        ))
         .child(time_slot(t, time, touch || menu_open));
 
     let actions = icon_button::on_raised(

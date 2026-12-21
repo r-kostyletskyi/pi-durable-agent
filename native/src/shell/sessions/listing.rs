@@ -19,6 +19,8 @@ pub struct Filter<'a> {
     /// How many each folder was opened to; one missing from it shows a page.
     pub counts: &'a HashMap<String, usize>,
     pub current: Option<u64>,
+    /// The sessions the extensions' filters keep, sorted; `None` keeps them all.
+    pub kept: Option<&'a [u64]>,
 }
 
 /// One row of a folder: the session, the characters of its title the search matched, and how many sessions started
@@ -126,6 +128,11 @@ pub fn listing<'a>(
     let mut hits: Vec<Hit<'a>> = by_age
         .into_iter()
         .filter(|session| session.archived == filter.archived)
+        .filter(|session| {
+            filter
+                .kept
+                .is_none_or(|kept| kept.binary_search(&session.id).is_ok())
+        })
         .filter_map(|session| {
             let title = session.title.as_deref().unwrap_or("New session");
             let folder = session
@@ -269,7 +276,7 @@ pub fn listing<'a>(
             .then(|| groups[index + 1].cwd.clone());
     }
     // A filter keeps only the sections it found something in; without one, an empty section is where to move to.
-    let narrowed = filtering || filter.archived;
+    let narrowed = filtering || filter.archived || filter.kept.is_some();
     let (unsectioned, mut others): (Vec<_>, Vec<_>) =
         groups.drain(..).partition(|group| group.section.is_none());
     let mut blocks = vec![Block {
@@ -348,6 +355,7 @@ mod tests {
             query,
             counts,
             current: None,
+            kept: None,
         }
     }
 
@@ -583,6 +591,29 @@ mod tests {
         // A search unfolds, so no hit hides.
         let list = listing(&rows, &layout, &filter("deploy", &counts));
         assert_eq!(list.blocks[1].groups.len(), 1);
+    }
+
+    #[test]
+    fn an_extension_filter_keeps_its_sessions_and_only_the_sections_they_are_in() {
+        let rows = sample();
+        let counts = HashMap::new();
+        let kept = Filter {
+            kept: Some(&[3, 4]),
+            ..filter("", &counts)
+        };
+        let list = listing(&rows, &sectioned(), &kept);
+        assert_eq!(
+            folders(&list),
+            [("/work/ops", vec![3]), ("/home/me/notes", vec![4])]
+        );
+        let none = Filter {
+            kept: Some(&[]),
+            ..filter("", &counts)
+        };
+        let list = listing(&rows, &sectioned(), &none);
+        assert!(folders(&list).is_empty());
+        assert_eq!(list.empty, Some("No sessions"));
+        assert_eq!(list.blocks.len(), 1, "no empty section stays");
     }
 
     #[test]

@@ -480,8 +480,10 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
   hears the input method for a caret it draws (`El::ime_cursor`), as `App::on_ime` hands it over. Its `key` hears every
   key first (`App::on_key_capture`), unless the focused element's key starts with `OWN_KEYS`, which it checks; its
   `commands` run by id through `Host::run_command`; `folder_items` sit on a folder's header in the session list (the
-  list's memo takes their `version`), `folder_menu` items open a folder's menu, and `home` sections follow the home
-  page's groups. A half is drawn and its
+  list's memo takes their `version`), `folder_menu` items open a folder's menu, `session_row` marks sit between a
+  row's title and its age (the memo takes their `version` too), a `session_filter`'s control sits before the archive
+  switch with its menu at the window's root and narrows the list to the sessions it keeps, a `session_menu` item with a
+  `submenu` opens it instead of running, and `home` sections follow the home page's groups. A half is drawn and its
   poll runs while `GET /api/extensions` (read at start and by Settings) lists its folder as on, so a switch
   in Settings hides it at once. A new or changed half needs a rebuild; there is no live reload.
 
@@ -590,8 +592,7 @@ depends on it:
   the thinking levels coloured when they are not the selected one, and extensions' own items in the composer's
   row (they wait for the extensions' native halves);
 - the shell and the session list: dragging a folder to a section or to a new place (web's dnd-kit; here the folder's
-  menu moves it, which web's has too), the fold and the page opening with motion, the extensions' menu items, row
-  marks, folder items and filters, the shortcuts of web's commands but `sidebar.focus` (`sidebar.toggle`, `session.search`,
+  menu moves it, which web's has too), the fold and the page opening with motion, the shortcuts of web's commands but `sidebar.focus` (`sidebar.toggle`, `session.search`,
   `session.new`, `session.prev`, `session.next`, `session.rename`), the working-state mark's motion (the mark is
   web's reduced-motion look), the favicon on the collapsed rail (it is on Home), extensions' status items, header items and home groups, the
   folder picker's options from extensions (a worktree's "new branch"), and a toast stack (one shows at a time);

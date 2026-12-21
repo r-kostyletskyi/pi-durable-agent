@@ -182,6 +182,7 @@ pub fn half<S: Host>() -> Half<S> {
             },
             icon: |row| if held(row) { &PLAY_LINE } else { &PAUSE_LINE },
             run: run::<S>,
+            submenu: None,
         }],
         poll: Some(poll::<S>),
         ..Half::default()

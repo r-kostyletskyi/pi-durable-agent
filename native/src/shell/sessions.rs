@@ -141,6 +141,7 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
 
 /// What the list is worked out from, as `listing` needs it.
 fn listing_of(s: &State) -> listing::Listing<'_> {
+    let kept = crate::extensions::session_kept(s);
     listing(
         &s.rows,
         s.sessions.layout.shown(),
@@ -149,6 +150,7 @@ fn listing_of(s: &State) -> listing::Listing<'_> {
             query: &s.sessions.search.query.text,
             counts: &s.sessions.counts,
             current: s.current,
+            kept: kept.as_deref(),
         },
     )
 }
@@ -180,8 +182,12 @@ pub fn list(s: &State, touch: bool) -> El {
             touch,
             // Whose menu is open, which keeps its button showing.
             s.sessions.menu.is_open().then_some(&s.sessions.menu_for),
-            // What the extensions' items on the folders' headers read.
-            crate::extensions::folder_items_version(s),
+            // What the extensions' items on the folders' headers and marks on the rows read, and what their filters keep.
+            (
+                crate::extensions::folder_items_version(s),
+                crate::extensions::session_row_version(s),
+                crate::extensions::session_kept(s),
+            ),
         );
         let version = {
             use std::hash::{Hash, Hasher};
@@ -354,8 +360,9 @@ fn item(s: &State, item: &Item, touch: bool, holding: Option<u64>) -> El {
 }
 
 /// The sessions of the collapsed rail, in the order the list draws them: those of folders that are not folded,
-/// a page of five or what the open session needs, no search and no archive.
+/// a page of five or what the open session needs, no search and no archive, what the extensions' filters keep.
 pub fn rail_rows(s: &State) -> Vec<u64> {
+    let kept = crate::extensions::session_kept(s);
     let list = listing(
         &s.rows,
         s.sessions.layout.shown(),
@@ -364,15 +371,18 @@ pub fn rail_rows(s: &State) -> Vec<u64> {
             query: "",
             counts: &s.sessions.counts,
             current: s.current,
+            kept: kept.as_deref(),
         },
     );
     listing::visible(&list)
 }
 
-/// The rename form and the question before a delete, and the one menu that is open, over the whole window.
+/// The rename form and the question before a delete, and the one menu that is open, over the whole window; the
+/// extensions' filters' menus too, for the same reason.
 pub fn dialogs(s: &State) -> Option<El> {
     let mut layer = Vec::new();
     menu_overlay(s, &mut layer);
+    crate::extensions::session_filter_overlays(s, &mut layer);
     dialogs::view(s, &mut layer);
     (!layer.is_empty()).then(|| {
         el().key("sessions-layer")

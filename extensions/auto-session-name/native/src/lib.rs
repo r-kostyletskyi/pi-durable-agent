@@ -145,6 +145,7 @@ pub fn half<S: Host>() -> Half<S> {
             label: |_| "Generate name".to_owned(),
             icon: |_| &SPARKLES,
             run: generate::<S>,
+            submenu: None,
         }],
         details: Some(details::<S>),
         poll: Some(poll::<S>),

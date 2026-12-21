@@ -233,6 +233,68 @@ pub fn session_menu(s: &State) -> impl Iterator<Item = (&'static str, &SessionMe
     halves_on(s).flat_map(|(folder, half)| half.session_menu.iter().map(move |item| (folder, item)))
 }
 
+/// The marks of a session's row, keyed by session, folder and id.
+pub fn session_row(s: &State, session: &SessionRow<'_>) -> Vec<El> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.session_row.iter().map(move |item| (folder, item)))
+        .filter_map(|(folder, item)| {
+            (item.view)(s, session).map(|drawn| {
+                row()
+                    .key(format!("row/{}/{folder}:{}", session.id, item.id))
+                    .min_w(0.0)
+                    .shrink()
+                    .child(drawn)
+            })
+        })
+        .collect()
+}
+
+/// What the rows' marks read, for the list's version.
+pub fn session_row_version(s: &State) -> Vec<u64> {
+    halves_on(s)
+        .flat_map(|(_, half)| half.session_row.iter())
+        .map(|item| (item.version)(s))
+        .collect()
+}
+
+/// The list's filters' controls, keyed by folder and id.
+pub fn session_filters(s: &State) -> Vec<El> {
+    halves_on(s)
+        .flat_map(|(folder, half)| half.session_filter.iter().map(move |item| (folder, item)))
+        .filter_map(|(folder, item)| {
+            (item.view)(s).map(|drawn| {
+                row()
+                    .key(format!("session-filter/{folder}:{}", item.id))
+                    .child(drawn)
+            })
+        })
+        .collect()
+}
+
+/// What the list's filters open, at the window's root.
+pub fn session_filter_overlays(s: &State, layer: &mut Vec<El>) {
+    for item in halves_on(s).flat_map(|(_, half)| half.session_filter.iter()) {
+        (item.overlay)(s, layer);
+    }
+}
+
+/// The sessions every filter that filters keeps, sorted; `None` while none does.
+pub fn session_kept(s: &State) -> Option<Vec<u64>> {
+    halves_on(s)
+        .flat_map(|(_, half)| half.session_filter.iter())
+        .filter_map(|item| (item.kept)(s))
+        .map(|mut ids| {
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        })
+        .reduce(|kept, ids| {
+            kept.into_iter()
+                .filter(|id| ids.binary_search(id).is_ok())
+                .collect()
+        })
+}
+
 /// How a folder that is on draws `tool`'s calls; the first folder wins.
 pub fn tool_view(s: &State, tool: &str) -> Option<ToolView<State>> {
     halves_on(s)

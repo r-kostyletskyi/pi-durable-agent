@@ -167,6 +167,10 @@ pub struct Half<S> {
     pub status: Vec<StatusItem<S>>,
     pub composer: Vec<ComposerItem<S>>,
     pub session_menu: Vec<SessionMenuItem<S>>,
+    /// Marks on a session row, between its title and its age (web's `sessionRow`).
+    pub session_row: Vec<SessionRowItem<S>>,
+    /// Filters of the session list, in its header before the archive button (web's `sessionFilter`).
+    pub session_filter: Vec<SessionFilter<S>>,
     pub settings: Vec<SettingsSection<S>>,
     pub new_session: Vec<NewSessionOption<S>>,
     pub tool_views: Vec<ToolView<S>>,
@@ -234,6 +238,8 @@ impl<S> Default for Half<S> {
             status: Vec::new(),
             composer: Vec::new(),
             session_menu: Vec::new(),
+            session_row: Vec::new(),
+            session_filter: Vec::new(),
             settings: Vec::new(),
             new_session: Vec::new(),
             tool_views: Vec::new(),
@@ -336,6 +342,29 @@ pub struct SessionMenuItem<S> {
     pub icon: fn(&SessionRow<'_>) -> &'static Icon,
     /// Runs for the session; a failure is the half's to say.
     pub run: fn(&mut S, &mut Tx, u64),
+    /// The rows of a submenu the item opens instead of running, built for the session.
+    pub submenu: Option<fn(&S, u64) -> Vec<rune_kit::MenuEntry>>,
+}
+
+/// A mark on a session row. The list is kept while nothing it reads changes, so `version` says what the mark
+/// reads: the list is built again when it moves.
+pub struct SessionRowItem<S> {
+    pub id: &'static str,
+    /// `None` draws nothing.
+    pub view: fn(&S, &SessionRow<'_>) -> Option<El>,
+    pub version: fn(&S) -> u64,
+}
+
+/// A filter of the session list: its control, and the sessions it keeps.
+pub struct SessionFilter<S> {
+    pub id: &'static str,
+    /// The control; `None` draws nothing. The list's pane clips, so a menu it opens is only its anchor here
+    /// (`Menu::build_trigger`) and the menu itself is `overlay`.
+    pub view: fn(&S) -> Option<El>,
+    /// What the control opens, at the window's root (`Menu::build_overlay`).
+    pub overlay: fn(&S, &mut Vec<El>),
+    /// The ids of the sessions the list keeps; `None` keeps them all.
+    pub kept: fn(&S) -> Option<Vec<u64>>,
 }
 
 /// The app's parts a tool view draws with.
