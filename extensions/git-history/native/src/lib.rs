@@ -24,7 +24,7 @@ const FIRST_PAGE: usize = 50;
 const PAGE_STEP: usize = 50;
 const MOST: usize = 200;
 
-/// Lucide's `git-compare-arrows`, `arrow-up`, `arrow-down`, `arrow-left`, `x`, `refresh-cw`,
+/// Lucide's `git-compare-arrows`, `arrow-up`, `arrow-down`, `arrow-left`, `x`,
 /// `chevron-right`, `check` and `pencil`, as `lucide-react` 1.88.0 ships them (ISC, `LICENSE.lucide`).
 static GIT_COMPARE: Icon = Icon {
     name: "lucide-git-compare-arrows",
@@ -50,11 +50,6 @@ static X: Icon = Icon {
     name: "lucide-x",
     view: 24.0,
     body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></g>"#,
-};
-static REFRESH: Icon = Icon {
-    name: "lucide-refresh-cw",
-    view: 24.0,
-    body: r#"<g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></g>"#,
 };
 static CHEVRON_RIGHT: Icon = Icon {
     name: "lucide-chevron-right",
@@ -113,8 +108,6 @@ struct Commit {
 #[derive(Clone, Debug, Deserialize)]
 struct History {
     upstream: Option<String>,
-    ahead: u64,
-    behind: u64,
     changes: u64,
     commits: Vec<Commit>,
     more: bool,

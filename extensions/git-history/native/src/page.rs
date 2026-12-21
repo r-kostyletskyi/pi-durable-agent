@@ -1,5 +1,5 @@
-//! The Git history page (web's `git-history-page.tsx`, `history-toolbar.tsx`, `history-list.tsx`,
-//! `history-row.tsx` and `keys.ts`): the branch and Refresh, the uncommitted changes and the commits, newest
+//! The Git history page (web's `git-history-page.tsx`, `history-list.tsx`,
+//! `history-row.tsx` and `keys.ts`): the uncommitted changes and the commits, newest
 //! first, and the page's keys. The list stays mounted under an open commit, so it comes back where it was.
 
 use std::borrow::Cow;
@@ -162,14 +162,6 @@ pub(crate) fn read<S: Host>(s: &mut S) {
         )]));
         (id, call(&actions, "history", id, &args))
     });
-}
-
-/// Refresh: the list, and the open target with it, since a commit a reword moved is read again.
-fn refresh<S: Host>(s: &mut S, tx: &mut Tx) {
-    read(s);
-    if let Place::Commit(target) = held_mut(s).place.clone() {
-        open_commit(s, tx, target);
-    }
 }
 
 fn more<S: Host>(s: &mut S, _: &mut Tx) {
@@ -346,47 +338,6 @@ pub(crate) fn page_button(t: &Theme, label: &str) -> El {
     text_button::plain(label, ButtonVariant::Outline).build(t.kit())
 }
 
-fn toolbar<S: Host>(t: &Theme, held: &GitHistory) -> El {
-    let upstream = held.history.as_ref().and_then(|history| {
-        let upstream = history.upstream.as_ref()?;
-        Some(
-            text(format!("↑{} ↓{}", history.ahead, history.behind))
-                .font(type_::CODE)
-                .color(t.muted)
-                .h(16.0)
-                .px(6.0)
-                .border(1.0, t.edge)
-                .help(format!("{upstream} as of the last fetch")),
-        )
-    });
-    let refresh = icon_button::view(
-        t,
-        "git-history-refresh",
-        "Refresh history",
-        &REFRESH,
-        icon_button::ICON_SM,
-        None,
-    )
-    .opacity(if held.loading { 0.4 } else { 1.0 })
-    .on_press(|s: &mut S, tx: &mut Tx| {
-        if !held_mut(s).loading {
-            refresh(s, tx);
-        }
-    });
-    row()
-        .w_full()
-        .min_h(36.0)
-        .px(12.0)
-        .py(6.0)
-        .gap(8.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.edge_soft)
-        // No branch: the header's git-branch badge already names it.
-        .children(upstream)
-        .child(el().grow(1.0))
-        .child(refresh)
-}
-
 fn list<S: Host>(t: &Theme, held: &GitHistory) -> El {
     let count = held
         .history
@@ -446,40 +397,35 @@ fn list<S: Host>(t: &Theme, held: &GitHistory) -> El {
                     }
                 })
         });
-    col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(toolbar::<S>(t, held))
-        .child(
-            col()
-                .key("git-history-list")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .children(
-                    held.issue
-                        .as_deref()
-                        .map(|issue| alert::view(t, issue).w_full()),
-                )
-                .children((held.history.is_none() && held.loading).then(|| {
-                    text("Reading Git history…")
-                        .font(type_::INTERFACE)
-                        .color(t.muted)
-                        .padding(16.0)
-                }))
-                .child(rows)
-                .children(empty.then(|| {
-                    text("No commits or uncommitted changes yet.")
-                        .font(type_::INTERFACE)
-                        .color(t.muted)
-                        .padding(16.0)
-                }))
-                .children(more),
-        )
+    col().w_full().grow(1.0).min_h(0.0).child(
+        col()
+            .key("git-history-list")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .children(
+                held.issue
+                    .as_deref()
+                    .map(|issue| alert::view(t, issue).w_full()),
+            )
+            .children((held.history.is_none() && held.loading).then(|| {
+                text("Reading Git history…")
+                    .font(type_::INTERFACE)
+                    .color(t.muted)
+                    .padding(16.0)
+            }))
+            .child(rows)
+            .children(empty.then(|| {
+                text("No commits or uncommitted changes yet.")
+                    .font(type_::INTERFACE)
+                    .color(t.muted)
+                    .padding(16.0)
+            }))
+            .children(more),
+    )
 }
 
 /// Row `i` of the list: the whole row opens it; a commit read before keeps a tick that takes it back.
@@ -648,8 +594,6 @@ mod tests {
         };
         let mut history = History {
             upstream: None,
-            ahead: 0,
-            behind: 0,
             changes: 2,
             commits: vec![commit("a1"), commit("b2")],
             more: false,

@@ -193,7 +193,8 @@ same actions as web.
   popover, which also shows Git's refusal. Stats are read again on agent activity, on `revision`, after a sync,
   and once a minute. The header stays above the page, so a second press on the badge, like the shortcut, goes
   back to the conversation.
-- **List.** It shows the upstream counts (the branch is in the header, from git-branch), Refresh, uncommitted changes first, then the commits
+- **List.** It has no toolbar: the header above the page has the branch (git-branch) and the counts, and closing
+  and opening the page reads the list again. It shows uncommitted changes first, then the commits
   (a `virtual_rows`), and Load older commits. Ticks and the ring are kept per folder on this device
   (`extension.git-history.seen.<folder>`, `extension.git-history.viewed.<folder>`). The list stays mounted, hidden,
   under an open commit, so it comes back where it was.
