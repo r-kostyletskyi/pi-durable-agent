@@ -1,0 +1,16 @@
+[package]
+name = "pi-durable-agent-terminal"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+workspace = "../../../native"
+
+[dependencies]
+# Ghostty's VT core, libghostty-vt 1.1.0 (its stable C ABI), built from Ghostty's verified source tarball by Zig 0.17
+# (`brew install zig`). crates.io's 0.2.2 pins a Ghostty that needs Zig 0.15.2, so one git revision is pinned instead.
+libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "675952476a348431c333f1c9013e18cfe5e0c640", default-features = false, features = [
+    "vendored",
+] }
+pi-durable-agent-native-sdk = { path = "../../../native/sdk" }
+serde = { version = "1.0.230", features = ["derive"] }

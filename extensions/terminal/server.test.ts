@@ -167,6 +167,34 @@ void describe("terminal", () => {
         await assert.rejects(call("read", { after: -1 }), /after must be a whole number/);
         await assert.rejects(call("read", { tab: 0, after: 0 }), /tab must be a whole number/);
         await assert.rejects(call("read", { tab: 9999, after: 0 }), /no shell is running/);
+        await assert.rejects(call("read", { after: 0, wait: 0 }), /wait must be a whole number/);
+        await assert.rejects(
+            call("read", { after: 0, wait: 25_001 }),
+            /wait must be a whole number/,
+        );
+    });
+
+    void it("answers null once a shorter wait passes with nothing new", async () => {
+        let seen = (await start()).seq;
+        let answer: Output | null = null;
+        let took = 0;
+
+        // The prompt may still be printing: read on until a 300 ms wait passes with nothing.
+        for (let tries = 0; tries < 50; tries += 1) {
+            const began = Date.now();
+
+            answer = read.parse(await call("read", { after: seen, wait: 300 }));
+            took = Date.now() - began;
+
+            if (answer === null) {
+                break;
+            }
+
+            seen = answer.seq;
+        }
+
+        assert.equal(answer, null);
+        assert.ok(took < 5000, "the read ended at its own wait, not at 25 seconds");
     });
 
     void it("shows the folder's tabs to every session in it, and not to another folder", async () => {

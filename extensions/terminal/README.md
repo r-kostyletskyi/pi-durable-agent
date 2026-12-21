@@ -77,7 +77,7 @@ node-pty builds from source the bit is already set and the step does nothing.
   the whole screen instead of leaving what the 256 KB buffer cut in half.
 - **Actions:** `list` (the folder's tabs: `id`, `title`, `exited`), `create` (a new tab, answering
   its `id`), and, each with `tab`: `open` (attach, or start a new shell in a tab whose shell ended,
-  `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, `null` when nothing came), `resize`
+  `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, and `wait` in milliseconds, 25 000 at most and by default; `null` when nothing came in that time), `resize`
   (`{ cols, rows }`), `state` (the shell's name and the foreground program's, from `pty.process`),
   `close` (kill, keep the tab) and `remove` (kill, drop the tab). Sizes are integers from 1 to 32767,
   tabs whole numbers from 1; every other argument is checked at the boundary and refused with a 400.
@@ -87,6 +87,31 @@ node-pty builds from source the bit is already set and the step does nothing.
 - **Ending a shell ends its process group.** `close`, `remove`, a reload, and the deletion of the last
   session that used the folder's terminal (`host.onSessionGone`) send `SIGHUP` to the shell's group
   and `SIGKILL` two seconds later if it is still there.
+
+## Native client
+
+`native/` draws the header's terminal button with the folder's tab count, and the Terminal page in the conversation's
+place: the tabs with their titles and own `×`, `+`, and the screen of the tab shown. It talks to the same actions, so
+web and the native client see the same shells.
+
+- **The screen is Ghostty's.** `libghostty-vt` (Ghostty's VT core, built from source by Zig 0.17: `brew install zig`)
+  parses what the shell sends, answers its queries (device attributes, size reports) and encodes keys for the modes
+  the shell asked for (application cursor keys, bracketed paste, modifyOtherKeys, the Kitty keyboard protocol).
+  Rune's `grid` draws it, rebuilding only the rows Ghostty marks changed. Colours are the theme's: `ink`, `sunken`,
+  `accent` for the cursor, and `Theme::ansi` for the ANSI sixteen, as web's `terminal-theme.ts` maps them. The type
+  is web's: `JetBrainsMonoNL Nerd Font` Light 14.5, else `JetBrainsMono Nerd Font`, else the app's JetBrains Mono.
+- **A tab is attached when the page shows it**, once the page has measured its room, so the scrollback replays at
+  the size it is shown at; replayed queries are not answered. A reader thread long-polls `read` with a 10-second
+  `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order. A tab stays
+  attached while the folder is open, so switching back to it shows it at once.
+- **Keys** go to the shell except `⌘` chords on macOS; `⌘V` (Ctrl+Shift+V elsewhere) pastes. The input method
+  works at the cursor (dead keys, CJK, dictation, a phone's keyboard); a multi-line commit goes in as a paste. The
+  wheel scrolls the scrollback, or sends arrow keys to a full-screen program.
+- **Close** asks `state` first and shows web's question when a program other than the shell runs; the folder's only
+  tab goes with its shell and closes the page; a stopped shell offers "Start a new shell".
+- **Not yet**: selecting and copying text, mouse reporting to programs (nvim's mouse mode), links, search, a key
+  row for a phone's keyboard, the sidebar's and home page's terminal lists, the folder and session menus' "New
+  terminal", the hotkey.
 
 ## Limits
 

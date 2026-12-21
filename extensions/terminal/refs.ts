@@ -111,9 +111,11 @@ export const state = actionRef<At, Running>("terminal", "state", (value) => {
     throw new Error("not what the shell is running");
 });
 
-/** The output after `after`, waiting up to 25 seconds for it. Null: nothing came. */
-export const read = actionRef<At & { after: number }, Output | null>("terminal", "read", (value) =>
-    value === null ? null : parseOutput(value),
+/** The output after `after`, waiting up to `wait` milliseconds (25 seconds unless set) for it. Null: nothing came. */
+export const read = actionRef<At & { after: number; wait?: number }, Output | null>(
+    "terminal",
+    "read",
+    (value) => (value === null ? null : parseOutput(value)),
 );
 
 /** The size the page fitted: the shell and the programs in it wrap to it. */

@@ -150,8 +150,8 @@ class Shell {
         return { seq: this.#seq, data: this.#data.slice(from), exited: this.#exited };
     }
 
-    /** The output after `after`, or the wait for it: null when nothing came in 25 seconds. */
-    async read(after: number): Promise<Output | null> {
+    /** The output after `after`, or the wait for it: null when nothing came in `wait` milliseconds. */
+    async read(after: number, wait: number): Promise<Output | null> {
         if (this.#seq > after || this.#exited) {
             return this.output(after);
         }
@@ -163,7 +163,7 @@ class Shell {
                 timer: setTimeout(() => {
                     this.#waiters.splice(this.#waiters.indexOf(waiter), 1);
                     answer(null);
-                }, POLL_MS),
+                }, wait),
             };
 
             this.#waiters.push(waiter);
@@ -418,7 +418,16 @@ export const actions = (host: Host): Record<string, Action> => {
                 throw new ActionError("after must be a whole number of characters");
             }
 
-            return shellOf(call).read(after);
+            // A client whose requests time out sooner (the native one's 15 seconds) asks for a shorter wait.
+            const wait = recordOf(call.args)?.["wait"] ?? POLL_MS;
+
+            if (typeof wait !== "number" || !Number.isInteger(wait) || wait < 1 || wait > POLL_MS) {
+                throw new ActionError(
+                    `wait must be a whole number of milliseconds from 1 to ${String(POLL_MS)}`,
+                );
+            }
+
+            return shellOf(call).read(after, wait);
         },
 
         resize(call) {
