@@ -15,27 +15,19 @@ export const meta = {
     description: "Lets the model write a script that calls its tools, in a sandbox.",
 };
 
-/** Tokens of tool declarations the `codemode` section may list, for tools a script can call that the model is not offered. */
-const INLINE_BUDGET = 3000;
-
 export default function codemode(host: Host) {
     const sandbox = new CodemodeSandbox({ memoryLimitBytes: 256 * 1024 * 1024 });
 
     // On a reload the running script finishes on this sandbox first; after a restart it replays on the next one.
     host.onDispose(() => sandbox.close());
 
-    const installed = createCodemodeExtension({
-        sandbox,
-        inlineBudget: INLINE_BUDGET,
-        models: false,
-    });
+    const installed = createCodemodeExtension({ sandbox, models: false });
 
-    // Where a script can run: the tool is offered, and the budget leaves something to list. An empty budget would only
-    // say "some tools are not listed".
+    // Only where a script can run: pi-durable renders the section whether or not the tool is offered.
     const guarded = (each: PromptSection): PromptSection => ({
         ...each,
         render: (input, context) =>
-            INLINE_BUDGET > 0 && input.agent.tools.some((tool) => tool.name === CODEMODE_TOOL_NAME)
+            input.agent.tools.some((tool) => tool.name === CODEMODE_TOOL_NAME)
                 ? each.render(input, context)
                 : undefined,
     });
