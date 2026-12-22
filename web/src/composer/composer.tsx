@@ -56,7 +56,8 @@ type Props = {
     level: string | null;
     menuOpen: boolean;
     onToggleMenu: () => void;
-    onSend: (text: string, files: string[], mode?: SendMode) => Promise<boolean>;
+    /** Resolves the queued messages an interrupt took back, or undefined when the message did not go. */
+    onSend: (text: string, files: string[], mode?: SendMode) => Promise<ClientQueued[] | undefined>;
     /** Resolves the queued messages the stop took back, to put in the composer again. */
     onStop: () => Promise<ClientQueued[]>;
     /** Opens a new session in the folder this one works in. */
@@ -210,8 +211,15 @@ export const Composer = memo(function Composer({
         setMode((current) => (current === "interrupt" ? "steer" : current));
 
         void (async () => {
-            if (await onSend(body, paths, busy ? mode : undefined)) {
+            const withdrawn = await onSend(body, paths, busy ? mode : undefined);
+
+            if (withdrawn !== undefined) {
                 forget(sending);
+
+                // An interrupt takes back what was queued behind the run, as Stop does.
+                for (const item of withdrawn) {
+                    restoreQueued(sessionId, item, back);
+                }
 
                 return;
             }

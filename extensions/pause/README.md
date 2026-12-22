@@ -35,8 +35,9 @@ pressed mid-round stops after the whole round, at the next request.
   appended to the answer that was coming.
 - **Queue** (`followUp`) is placed only at a run's `final` boundary. A hold keeps the run from ending,
   so a queued message waits until the pause is lifted and the rest of the cycle finishes.
-- **Stop on a held session drops the queue** (`Conversation.abort()` withdraws queued inputs).
-  Withdraw one on purpose with `POST /api/queued/withdraw`; a pause does not block that.
+- **Stop on a held session empties the queue** (`Conversation.abort()` withdraws queued inputs); the
+  messages a person queued go back to the composer. Withdraw one on purpose with
+  `POST /api/queued/withdraw`; a pause does not block that.
 - **Interrupt drops the pause too.** The run ends, the gate opens, and the next message runs unpaused.
 - **A finished run clears the pause.** `host.onCommit` opens the session's gate when `busy` goes false.
 - **A held conversation still reads as busy:** `busy` stays true, `waitForIdle()` never resolves, the

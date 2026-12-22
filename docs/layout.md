@@ -240,8 +240,8 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
   `info` for Queued, the mode and what it waits for, the text clamped to two lines (a tap opens it),
   the names of its files, and two buttons. ✕ withdraws it: the agent never reads it. ✎ withdraws it
   and puts it back in the composer with its mode and its files, so it can be changed and sent again;
-  a draft already there stays, and the message goes below it as one more paragraph. Stop does the
-  same for every message a person had queued, since the stop takes them out of `pi.inbox`. The card shows
+  a draft already there stays, and the message goes below it as one more paragraph. Stop and
+  Interrupt do the same for every message a person had queued, since they take them out of `pi.inbox`. The card shows
   the entry the input will be placed as, so a `/skill:` message comes back as the command, not as the
   instructions it expands to. The model chip opens `ModelMenu`: a search over the scoped or all models, with a thinking
   level. Picking one calls `POST /api/agent` for the open session; "make default" calls

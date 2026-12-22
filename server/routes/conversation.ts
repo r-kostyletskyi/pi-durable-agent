@@ -5,10 +5,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, extname } from "node:path";
 
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { Harness, SubmissionId, UserInput } from "@earendil-works/pi-durable";
+import type {
+    ConversationAbortResult,
+    ConversationId,
+    Harness,
+    SubmissionId,
+    UserInput,
+} from "@earendil-works/pi-durable";
 import { Hono } from "hono";
 import { z } from "zod";
 
+import type { ClientQueued } from "../../shared/protocol.ts";
 import { runCommand } from "../commands.ts";
 import { entryAt, historyPage } from "../history.ts";
 import { answer, type ApiEnv, RESPONSE_ALREADY_SENT } from "../http.ts";
@@ -92,6 +99,17 @@ async function contentOf(files: readonly string[], text: string): Promise<UserIn
     const said = mentioned.reduce((whole, file) => `${whole}\n\nAttached file: ${file}`, text);
 
     return [{ type: "text", text: said }, ...images];
+}
+
+/**
+ * The messages a person queued that an abort took back, to go back to them; another agent's (a subagent's report) are
+ * not theirs to edit, and neither is what the abort withdrew from other conversations.
+ */
+function takenBack(session: ConversationId, aborted: ConversationAbortResult): ClientQueued[] {
+    return aborted.withdrawn
+        .filter((item) => item.conversationId === session)
+        .flatMap(queuedItemOf)
+        .filter((item) => item.author === undefined);
 }
 
 export function conversationRoutes(deps: {
@@ -191,9 +209,10 @@ export function conversationRoutes(deps: {
                 ? expandSkillCommand(text, skillsFor(cwd))
                 : text;
 
-            if (mode === "interrupt") {
-                await opened.conversation.abort(context);
-            }
+            const withdrawn =
+                mode === "interrupt"
+                    ? takenBack(opened.id, await opened.conversation.abort(context))
+                    : [];
 
             await opened.conversation.submit(
                 {
@@ -227,7 +246,7 @@ export function conversationRoutes(deps: {
             // and the person's write is what moves the row.
             await sessions.touch(opened.id);
 
-            return c.json({ ok: true }, 202);
+            return c.json({ ok: true, withdrawn }, 202);
         })
         .post(
             "/api/queued/withdraw",
@@ -253,14 +272,10 @@ export function conversationRoutes(deps: {
         .post("/api/abort", jsonBody(AbortBody, BAD_SESSION), async (c) => {
             const opened = await attach(c.req.valid("json").session ?? deps.rootId());
 
-            // The messages a person queued go back to them; another agent's (a subagent's report) are not theirs to edit.
             const withdrawn =
                 opened === undefined
                     ? []
-                    : (await opened.conversation.abort(context)).withdrawn
-                          .filter((item) => item.conversationId === opened.id)
-                          .flatMap(queuedItemOf)
-                          .filter((item) => item.author === undefined);
+                    : takenBack(opened.id, await opened.conversation.abort(context));
 
             return c.json({ ok: true, withdrawn }, 202);
         })
