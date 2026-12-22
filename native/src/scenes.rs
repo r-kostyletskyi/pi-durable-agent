@@ -605,6 +605,18 @@ pub fn queue(s: &mut State) {
     s.queue_open = Some(42);
 }
 
+/// A busy session whose model failed, waiting 12 s to try again.
+pub fn retry(s: &mut State) {
+    busy_session(s);
+    let live = format!(
+        r#"{{"type":"live","session":1,"live":{{"busy":true,"retry":{{"at":{at},"error":"429 overloaded_error: Overloaded"}}}}}}"#,
+        at = EPOCH + 12_000.0,
+    );
+    if let Ok(event) = serde_json::from_str(&live) {
+        s.conversation.apply(event);
+    }
+}
+
 /// The attach button's menu as iOS has it: the photo library or the files.
 pub fn attach_menu(s: &mut State) {
     sample(s);

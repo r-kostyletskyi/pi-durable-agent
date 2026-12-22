@@ -372,6 +372,9 @@ pub struct ClientLive {
     /// That compaction's last attempt failed and it waits before trying again.
     #[serde(default)]
     pub compaction_retrying: bool,
+    /// The model's last attempt failed; the next one is due at `at`, Unix milliseconds.
+    #[serde(default)]
+    pub retry: Option<Retry>,
     /// The newest failure since a compaction last succeeded.
     #[serde(default)]
     pub compaction_failed: Option<CompactionFailed>,
@@ -396,6 +399,12 @@ impl ClientLive {
     pub fn status(&self) -> &[ClientStatus] {
         self.status.as_deref().unwrap_or_default()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Retry {
+    pub at: f64,
+    pub error: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

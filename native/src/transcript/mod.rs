@@ -1,6 +1,6 @@
 //! One conversation's transcript, read-only, as `web/src/transcript/transcript.tsx` draws it: the
 //! turns, each the person's message and the answer with its thinking and tool calls folded into
-//! activity groups, then a compaction running or failed. The turns are the rows of a virtual list:
+//! activity groups, then the model's retry, then a compaction running or failed. The turns are the rows of a virtual list:
 //! only those on screen are built, an older page lands above the reader's row without moving it, and
 //! the list follows its bottom while the reader is there (`stick_bottom`).
 //!
@@ -12,6 +12,7 @@ mod badge;
 mod compaction;
 mod fold;
 mod loading;
+mod retrying_mark;
 pub mod selection_quote;
 mod turn;
 
@@ -31,6 +32,8 @@ enum Row {
     /// The room above the oldest turn while older entries remain, or why they did not come.
     Older,
     Turn(usize),
+    /// The model's attempt failed and waits to be retried, after the last turn.
+    Retry,
     /// A compaction running or failed, after the last turn.
     Compaction,
     /// Nothing to show yet: the conversation is on its way, or empty.
@@ -41,10 +44,13 @@ fn row_at(s: &State, at: usize) -> Row {
     let c = &s.conversation;
     let older = usize::from(shows_older(s));
     let turns = c.turn_count();
+    let retry = usize::from(c.live.retry.is_some());
     if at < older {
         Row::Older
     } else if at < older + turns {
         Row::Turn(at - older)
+    } else if at < older + turns + retry {
+        Row::Retry
     } else if c.live.compacting || c.live.compaction_failed.is_some() {
         Row::Compaction
     } else {
@@ -54,7 +60,8 @@ fn row_at(s: &State, at: usize) -> Row {
 
 fn row_count(s: &State) -> usize {
     let c = &s.conversation;
-    let tail = usize::from(c.live.compacting || c.live.compaction_failed.is_some());
+    let tail = usize::from(c.live.compacting || c.live.compaction_failed.is_some())
+        + usize::from(c.live.retry.is_some());
     let empty = usize::from(c.turn_count() == 0 && tail == 0);
     usize::from(shows_older(s)) + c.turn_count() + tail + empty
 }
@@ -67,6 +74,7 @@ fn row_key(s: &State, at: usize) -> Cow<'_, str> {
     match row_at(s, at) {
         Row::Older => "older".into(),
         Row::Turn(at) => s.conversation.span(at).0.key().into(),
+        Row::Retry => "retry".into(),
         Row::Compaction => "compaction".into(),
         Row::Empty => "empty".into(),
     }
@@ -88,6 +96,10 @@ fn row_view(s: &State, at: usize) -> El {
             let (span, newest) = c.span(at);
             turn::view(s, span, newest)
         }
+        Row::Retry => match &c.live.retry {
+            Some(retry) => retrying_mark::view(s, retry),
+            None => col(),
+        },
         Row::Compaction if c.live.compacting => {
             compaction::compacting(t, c.live.compaction_retrying)
         }

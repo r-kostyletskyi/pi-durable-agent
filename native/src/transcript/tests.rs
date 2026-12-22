@@ -547,3 +547,28 @@ fn a_code_block_in_an_answer_shows_its_check_after_its_copy_button_is_pressed() 
     let copy = rt.find_by_role("button", "Copied");
     assert!(copy.is_ok(), "the answer's button shows the check");
 }
+
+#[test]
+fn a_failed_attempt_waiting_to_be_retried_shows_after_the_last_turn_until_the_next_one_starts() {
+    let live = |live: &str| -> ServerEvent {
+        serde_json::from_str(&format!(r#"{{"type":"live","session":1,"live":{live}}}"#)).unwrap()
+    };
+    let mut rt = runtime(hello(&turns(1, 1), false));
+    assert!(rt.find("retry").is_none());
+
+    rt.update(|s, _| {
+        s.conversation.apply(live(
+            r#"{"busy":true,"retry":{"at":9999999999999,"error":"429 overloaded"}}"#,
+        ));
+    });
+    settle(&mut rt);
+    let (_, below) = rt.find("retry").expect("the mark shows");
+    assert!(below > y_of(&rt, "t1").unwrap(), "after the last turn");
+
+    rt.update(|s, _| s.conversation.apply(live(r#"{"busy":true}"#)));
+    settle(&mut rt);
+    assert!(
+        rt.find("retry").is_none(),
+        "the next attempt took its place"
+    );
+}
