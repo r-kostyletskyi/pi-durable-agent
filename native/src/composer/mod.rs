@@ -26,6 +26,7 @@ use rune::{
 use rune_kit::{Menu, MenuItem, Placement};
 
 use crate::extensions;
+use crate::protocol::ClientQueued;
 use crate::quote::with_quotes;
 use crate::shell::folder_picker::FolderPicker;
 use crate::theme::{text as type_, text::medium};
@@ -49,6 +50,8 @@ pub struct Sent {
     written: String,
     quotes: Vec<String>,
     files: Vec<u64>,
+    /// What an interrupt took back from the queue, to go back in the composer.
+    withdrawn: Vec<ClientQueued>,
 }
 
 /// The field is two lines tall when empty (web's `rows={2}`) and grows to ten (`max-h-[10lh]`).
@@ -263,18 +266,20 @@ pub fn send(s: &mut State) {
     s.walk = None;
     s.composer_error = None;
     s.sent.request(s.servers.clone(), move |servers| {
-        api::send(&servers.current(), session, &body, &paths, mode).map(|()| Sent {
+        api::send(&servers.current(), session, &body, &paths, mode).map(|withdrawn| Sent {
             session,
             written,
             quotes,
             files,
+            withdrawn,
         })
     });
 }
 
 /// The server took a message: what it carried is no longer waiting in the composer. The draft stays if it
-/// was edited meanwhile, and so do quotes and files added.
-pub fn sent(s: &mut State, sent: Sent) {
+/// was edited meanwhile, and so do quotes and files added. What an interrupt took back from the queue comes
+/// back in, as Stop's does.
+pub fn sent(s: &mut State, tx: &mut Tx, sent: Sent) {
     let session = sent.session;
     if draft_of(s, session).trim() == sent.written {
         set_draft(s, session, "");
@@ -284,14 +289,39 @@ pub fn sent(s: &mut State, sent: Sent) {
     if s.current == Some(session) {
         s.mode = send_modes::after_send(s.mode);
     }
+    for item in &sent.withdrawn {
+        queued_actions::back(s, tx, session, item);
+    }
 }
 
 /// Stop has a request of its own: one pressed while a send is on its way must not take that send's answer.
 fn stop(s: &mut State) {
     let Some(session) = s.current else { return };
     s.stopped.request(s.servers.clone(), move |servers| {
-        api::abort(&servers.current(), session)
+        api::abort(&servers.current(), session).map(|withdrawn| (session, withdrawn))
     });
+}
+
+/// The stop's answer: the messages the person had queued go back in the composer, as ✎ puts one back.
+pub fn stopped(
+    s: &mut State,
+    tx: &mut Tx,
+    answer: Result<(u64, Vec<ClientQueued>), String>,
+) -> bool {
+    match answer {
+        Ok((session, withdrawn)) => {
+            // Every one goes back, so no short circuit.
+            let mut shown = false;
+            for item in &withdrawn {
+                shown |= queued_actions::back(s, tx, session, item);
+            }
+            shown
+        }
+        Err(error) => {
+            s.composer_error = Some(error);
+            true
+        }
+    }
 }
 
 /// The keys the field does not take: the completion list's, then the history's, as web's `onKeyDown` asks them.

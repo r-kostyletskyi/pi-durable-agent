@@ -17,7 +17,9 @@ use crate::conversation::Conversation;
 use crate::diff::DiffLayout;
 use crate::images::Images;
 use crate::prefs::Prefs;
-use crate::protocol::{ClientHistory, CommandStatus, Models, SessionSummary, SkillInfo};
+use crate::protocol::{
+    ClientHistory, ClientQueued, CommandStatus, Models, SessionSummary, SkillInfo,
+};
 use crate::quote::Quotes;
 use crate::shell::folder_picker::FolderPicker;
 use crate::shell::{Sessions, Settings, Shell};
@@ -128,8 +130,9 @@ pub struct State {
     pub dropping: bool,
     /// The answer to the last send: what it carried.
     pub sent: Latest<Result<Sent, String>>,
-    /// The answer to the last Stop, apart from `sent` so neither takes the other's.
-    pub stopped: Latest<Result<(), String>>,
+    /// The answer to the last Stop, apart from `sent` so neither takes the other's: the session and what it took
+    /// back from the queue.
+    pub stopped: Latest<Result<(u64, Vec<ClientQueued>), String>>,
     /// What `/` and `@` offer in the open session, and where the mark is; its lists come from the server.
     pub completion: Completion,
     pub skills: Latest<(u64, Result<Vec<SkillInfo>, String>)>,

@@ -327,7 +327,8 @@ Not checked yet: Android, running on Windows (the Windows x64 build cross-compil
       `POST /api/queued/withdraw` on a thread and the answer comes back through the stream channel: `aborted` takes
       it out, anything else says the agent already has it, a failed call says it could not be taken back, both as a
       toast. ✎ then puts it back as web does: quotes as quotes, the draft already there kept above it, its mode and
-      files restored, the caret in the field. An agent's message has no ✎.
+      files restored, the caret in the field. An agent's message has no ✎. Stop and an Interrupt answer the
+      messages they took out of the queue (`withdrawn`), and each comes back the way ✎ brings one back.
     - **Drafts** are per session and in memory, as web's `sdk/composer.ts` keeps them (`drafts.rs`): the field is
       the open session's, and `open` swaps the text of the session left for the one entered. A draft's
       undo history does not survive a switch.

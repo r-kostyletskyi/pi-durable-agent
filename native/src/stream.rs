@@ -274,14 +274,13 @@ pub fn answers(s: &mut State, tx: &mut Tx) -> bool {
     }
     if let Some(answer) = s.sent.take() {
         match answer {
-            Ok(sent) => composer::sent(s, sent),
+            Ok(sent) => composer::sent(s, tx, sent),
             Err(error) => s.composer_error = Some(error),
         }
         changed = true;
     }
-    if let Some(Err(error)) = s.stopped.take() {
-        s.composer_error = Some(error);
-        changed = true;
+    if let Some(answer) = s.stopped.take() {
+        changed |= composer::stopped(s, tx, answer);
     }
     // The lists answer for the session they were asked for: another session's are not this one's.
     if let Some((session, Ok(skills))) = s.skills.take()

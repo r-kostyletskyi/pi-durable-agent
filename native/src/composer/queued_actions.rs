@@ -86,7 +86,7 @@ pub fn merged(draft: &str, rest: &str) -> (String, bool) {
 /// A message taken out of the queue goes back in the composer: a quote as a quote, not as the `>` lines it
 /// was sent as, its mode and files with it, and the draft already there stays above it. Whether the screen
 /// shows it: a session that is not open keeps it for when it is.
-fn back(s: &mut State, tx: &mut rune::Tx, session: u64, item: &ClientQueued) -> bool {
+pub fn back(s: &mut State, tx: &mut rune::Tx, session: u64, item: &ClientQueued) -> bool {
     let written = split_quote(&item.text);
     for quote in written.iter().flat_map(|(quotes, _)| quotes) {
         s.quotes.add(session, quote);

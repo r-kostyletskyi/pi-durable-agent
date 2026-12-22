@@ -508,11 +508,39 @@ fn stop_pressed_while_a_send_is_on_its_way_leaves_that_sends_answer_alone() {
     // A send is not held up by a stop that is still going.
     s.stopped.request(s.servers.clone(), |_| {
         std::thread::sleep(Duration::from_millis(300));
-        Ok(())
+        Ok((1, Vec::new()))
     });
     s.draft = rune::TextEdit::new("another");
     send(&mut s);
     assert!(s.sent.is_busy());
+}
+
+const TAKEN_BACK: &str =
+    r#"{"ok":true,"withdrawn":[{"id":7,"mode":"followUp","text":"and the tests"}]}"#;
+
+#[test]
+fn a_stop_puts_what_it_took_back_from_the_queue_in_the_composer() {
+    let (url, _requests) = stub::answering(202, TAKEN_BACK);
+    let mut s = state(&url);
+    stop(&mut s);
+
+    until(&mut s, &mut Tx::default(), |s| {
+        s.draft.text == "and the tests"
+    });
+    assert_eq!(s.mode, SendMode::FollowUp, "with the mode it waited in");
+}
+
+#[test]
+fn an_interrupt_puts_what_it_took_back_from_the_queue_in_the_composer() {
+    let (url, _requests) = stub::answering(202, TAKEN_BACK);
+    let mut s = state(&url);
+    s.mode = SendMode::Interrupt;
+    s.draft = rune::TextEdit::new("instead");
+    send(&mut s);
+
+    until(&mut s, &mut Tx::default(), |s| {
+        s.draft.text == "and the tests"
+    });
 }
 
 #[test]

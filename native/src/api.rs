@@ -13,7 +13,8 @@ use crate::failure::{REFUSED, UNREADABLE, plain, plain_io};
 use crate::folders::FolderLayout;
 use crate::prefs::Prefs;
 use crate::protocol::{
-    ClientHistory, CommandStatus, ExtensionInfo, Models, SessionSummary, SkillInfo, UploadedFile,
+    ClientHistory, ClientQueued, CommandStatus, ExtensionInfo, Models, SessionSummary, SkillInfo,
+    UploadedFile,
 };
 use crate::sse;
 
@@ -160,20 +161,20 @@ fn build(
 }
 
 /// Sends a message to a session, with the uploaded files at `files`; `mode` is how it joins a run
-/// already going (`SendMode`).
+/// already going (`SendMode`). Answers the queued messages an interrupt took back.
 pub fn send(
     server: &str,
     session: u64,
     text: &str,
     files: &[String],
     mode: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Vec<ClientQueued>, String> {
     let mut body = serde_json::json!({ "session": session, "text": text, "files": files });
     if let Some(mode) = mode {
         body["mode"] = mode.into();
     }
     // Web's words for a refusal of the message (`conversation.ts`), where `post` has the general ones.
-    post(server, "/api/messages", &body).map_err(|error| {
+    taken_back(server, "/api/messages", &body).map_err(|error| {
         if error.starts_with(REFUSED) {
             "the server refused the message".to_owned()
         } else {
@@ -272,13 +273,32 @@ pub fn withdraw(server: &str, session: u64, id: u64) -> Result<String, String> {
     Ok(json_of::<Answer>(&mut response)?.result)
 }
 
-/// Stops the session's run.
-pub fn abort(server: &str, session: u64) -> Result<(), String> {
-    post(
+/// Stops the session's run; answers the messages the person had queued, which the stop took back.
+pub fn abort(server: &str, session: u64) -> Result<Vec<ClientQueued>, String> {
+    taken_back(
         server,
         "/api/abort",
         &serde_json::json!({ "session": session }),
     )
+}
+
+/// A post whose answer is `{ withdrawn }`: the queued messages a stop or an interrupt took back.
+fn taken_back(
+    server: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<Vec<ClientQueued>, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        withdrawn: Vec<ClientQueued>,
+    }
+    let mut response = AGENT
+        .post(format!("{server}{path}"))
+        .header("content-type", "application/json")
+        .send(body.to_string())
+        .map_err(plain)?;
+    Ok(json_of::<Answer>(&mut response)?.withdrawn)
 }
 
 /// The skills a session can run with `/skill:name` (`GET /api/skills`).
