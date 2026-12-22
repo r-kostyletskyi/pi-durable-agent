@@ -1,7 +1,7 @@
 # Terminal
 
 Real shells in the session's folder, in tabs on the Terminal page: `node-pty` for the PTY,
-`@xterm/headless` with `addon-serialize` for its screen on the server, `@xterm/xterm` with `addon-fit`, `addon-unicode11` and `addon-clipboard` for the page's screen. The agent
+`@xterm/headless` with `addon-serialize` for its screen on the server, `@xterm/xterm` with `addon-fit`, `addon-search`, `addon-unicode11` and `addon-clipboard` for the page's screen. The agent
 never sees them: no tools, prompt sections or hooks.
 
 ## Usage
@@ -42,6 +42,13 @@ never sees them: no tools, prompt sections or hooks.
   the prefix and the key after it; the prefix twice sends it to the shell. `macOptionClickForcesSelection` keeps Option+drag selecting under nvim's mouse mode, and
   `addon-clipboard` handles OSC 52, so a yank in nvim or tmux reaches the clipboard.
   `macOptionIsMeta` is deliberately not set: it would eat Option-typed characters.
+- **Find** is a bar under the tabs, opened by `⌘F` on macOS or Ctrl+Shift+F elsewhere (Ctrl+F stays the
+  shell's): `addon-search` over the screen and its scrollback, case-insensitive, with "k of n" or "No
+  results". Typing picks the newest hit; Enter or the up arrow goes to older output, the down arrow to
+  newer; Escape or `×` closes it and gives the keyboard back to the screen. Hits are outlined in `--role-warn`
+  and the picked one is filled in `--role-raised` with an `--role-accent` outline (the addon takes only
+  `#RRGGBB`, which the theme's names are; a filled `warn` would hide the text in the dark flavours). The
+  picked hit is a selection, which the page does not copy.
 - **Look.** The page reads `--role-sunken`, `--role-ink`, `--role-accent`, `--role-raised` and
   Catppuccin's palette names out of `getComputedStyle(document.documentElement)`, and re-reads them
   when `data-flavour` moves. The font mirrors the Ghostty config (`~/.config/ghostty/config.ghostty`):
