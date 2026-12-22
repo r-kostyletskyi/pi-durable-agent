@@ -78,6 +78,8 @@ export type ClientEntry =
           durationMs?: number;
           /** An edit's diff as the tool wrote it: `+12 text`, `-12 text`, ` 12 text`, and `   ...` where lines are skipped. */
           diff?: string;
+          /** The calls the tool made itself, in order: a code mode script's. */
+          calls?: ClientNestedCall[];
       }
     | {
           /**
@@ -94,6 +96,22 @@ export type ClientTool = {
     callId: string;
     name: string;
     status: "pending" | "running" | "done";
+    /** The calls it has made so far, while it runs. */
+    calls?: ClientNestedCall[];
+};
+
+/** A call one tool made of another (a code mode script's `tools.read()`), as a step of its own. */
+export type ClientNestedCall = {
+    name: string;
+    /**
+     * Its arguments' plain values, strings cut to 200 characters: enough for a step's line (a path, a command). A value
+     * the call's subject names is whole. Arrays and objects are left out.
+     */
+    args: Record<string, string | number | boolean>;
+    status: "running" | "ok" | "error" | "cancelled";
+    durationMs?: number;
+    /** Why it failed, cut. */
+    error?: string;
 };
 
 /** The conversation's spend so far, summed over every model and tool bucket. */
