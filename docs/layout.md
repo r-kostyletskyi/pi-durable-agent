@@ -216,6 +216,11 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
       counted among the commands.
       Opened, it is a timeline: a line per step with its status, name, subject and time; a step opens
       to its arguments and output. The grouping is `web/src/lib/turns.ts`, after Pi Pocket's `turns.js`.
+      A code mode script's own calls (`calls` of its result, or of `live.tools` while it runs) are steps
+      too: the activity line counts them as if Pi had made each one, the script's line says what they
+      did (`read 1 file and ran 2 commands`, `1 failed`), and opened it is their timeline with the
+      script folded under `script`. A nested call keeps no output or diff: its line shows its
+      arguments, status, time and error.
       An opened `edit` is a diff card (`details.diff` of its result, line numbers, the changed words
       marked); an opened `write` is its file as a highlighted code block. The card and extension diff
       lists share Pierre, theme roles and layout through `web/src/ui/diff/`. `web/src/lib/diff.ts`

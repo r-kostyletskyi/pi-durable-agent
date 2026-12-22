@@ -4,7 +4,12 @@
  * calls Pi made one after another read as one line. The shape follows Pi Pocket's `web/turns.js`.
  */
 
-import type { ClientEntry, ClientLive, ClientTool } from "../../../shared/protocol.ts";
+import type {
+    ClientEntry,
+    ClientLive,
+    ClientNestedCall,
+    ClientTool,
+} from "../../../shared/protocol.ts";
 
 type UserEntry = Extract<ClientEntry, { kind: "user" }>;
 type AnswerEntry = Extract<ClientEntry, { kind: "assistant" }>;
@@ -13,17 +18,24 @@ type ResultEntry = Extract<ClientEntry, { kind: "toolResult" }>;
 /** `stopped`: the call has no result and never will — its answer was stopped or failed. */
 export type StepStatus = "pending" | "running" | "done" | "error" | "stopped";
 
-export type Step =
-    | { kind: "thinking"; key: string; text: string; streaming: boolean }
-    | {
-          kind: "tool";
-          key: string;
-          id: string;
-          name: string;
-          args: unknown;
-          status: StepStatus;
-          result?: ResultEntry;
-      };
+export type ToolStep = {
+    kind: "tool";
+    key: string;
+    id: string;
+    name: string;
+    args: unknown;
+    status: StepStatus;
+    result?: ResultEntry;
+    /** The calls this one made itself (a script's), each a step: from its result, or live while it runs. */
+    calls?: ToolStep[];
+    /**
+     * Made by another call: its output and diff stayed with that call, so its result holds only its error and time,
+     * and `id` is the caller's.
+     */
+    nested?: true;
+};
+
+export type Step = { kind: "thinking"; key: string; text: string; streaming: boolean } | ToolStep;
 
 export type Item =
     | {
@@ -36,8 +48,6 @@ export type Item =
       }
     | { type: "reply"; key: string; text: string; streaming: boolean }
     | { type: "error"; key: string; text: string };
-
-export type ToolStep = Extract<Step, { kind: "tool" }>;
 
 export type TurnStats = {
     model: string;
@@ -62,6 +72,48 @@ export type Turn = {
     /** The boundary a compaction left: what the model was handed instead of everything above it. */
     compacted?: { summary?: string };
 };
+
+const NESTED: Record<ClientNestedCall["status"], StepStatus> = {
+    running: "running",
+    ok: "done",
+    error: "error",
+    cancelled: "stopped",
+};
+
+/** The steps of the calls `caller` made itself: a result's text is the call's error, as the output is not kept. */
+function nestedSteps(
+    caller: string,
+    id: string,
+    entry: number,
+    calls: readonly ClientNestedCall[],
+): ToolStep[] {
+    return calls.map((call, at) => {
+        const status = NESTED[call.status];
+
+        return {
+            kind: "tool",
+            key: `${caller}/c${String(at)}`,
+            id,
+            name: call.name,
+            args: call.args,
+            status,
+            nested: true,
+            ...(status === "done" || status === "error"
+                ? {
+                      result: {
+                          id: entry,
+                          kind: "toolResult",
+                          callId: id,
+                          name: call.name,
+                          text: call.error ?? "",
+                          isError: status === "error",
+                          ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
+                      },
+                  }
+                : {}),
+        };
+    });
+}
 
 function statusOf(
     id: string,
@@ -182,6 +234,8 @@ export function turnsOf(entries: ClientEntry[], live: ClientLive): Turn[] {
             } else {
                 const result = results.get(block.id);
                 const status = statusOf(block.id, result, running, canRun);
+                // The result's calls once it is here; while it runs, the ones the live state holds.
+                const calls = result === undefined ? running.get(block.id)?.calls : result.calls;
 
                 group.steps.push({
                     kind: "tool",
@@ -191,6 +245,9 @@ export function turnsOf(entries: ClientEntry[], live: ClientLive): Turn[] {
                     args: block.args,
                     status,
                     ...(result === undefined ? {} : { result }),
+                    ...(calls === undefined
+                        ? {}
+                        : { calls: nestedSteps(key, block.id, result?.id ?? 0, calls) }),
                 });
                 reach(group, result?.at);
             }

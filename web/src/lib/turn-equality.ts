@@ -45,14 +45,28 @@ const sameThinking = comparing<ThinkingStep>({
     streaming: (one, other) => one.streaming === other.streaming,
 });
 
-const sameTool = comparing<ToolStep>({
+/** A nested call's result is made anew by every `turnsOf`, so it compares by what it holds. */
+const sameNestedResult = (one: ToolStep["result"], other: ToolStep["result"]): boolean =>
+    one === undefined || other === undefined
+        ? one === other
+        : one.text === other.text &&
+          one.isError === other.isError &&
+          one.durationMs === other.durationMs;
+
+const sameTool: (one: ToolStep, other: ToolStep) => boolean = comparing<ToolStep>({
     kind: (one, other) => one.kind === other.kind,
     key: (one, other) => one.key === other.key,
     id: (one, other) => one.id === other.id,
     name: (one, other) => one.name === other.name,
     args: (one, other) => one.args === other.args,
     status: (one, other) => one.status === other.status,
-    result: (one, other) => one.result === other.result,
+    result: (one, other) =>
+        one.result === other.result ||
+        (one.nested === true &&
+            other.nested === true &&
+            sameNestedResult(one.result, other.result)),
+    calls: (one, other) => sameList(one.calls ?? [], other.calls ?? [], sameTool),
+    nested: (one, other) => one.nested === other.nested,
 });
 
 const sameStep = (one: Step, other: Step): boolean =>

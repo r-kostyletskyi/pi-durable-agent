@@ -7,7 +7,13 @@ import type {
     ClientImage,
     ClientLive,
 } from "../shared/protocol.ts";
-import { imagesOf, outcomeOf, summarize, testOutcome } from "../web/src/lib/step-summary.ts";
+import {
+    callsSummary,
+    imagesOf,
+    outcomeOf,
+    summarize,
+    testOutcome,
+} from "../web/src/lib/step-summary.ts";
 import { sameTurn } from "../web/src/lib/turn-equality.ts";
 import type { Item, Step, Turn, TurnStats } from "../web/src/lib/turns.ts";
 import { turnsOf } from "../web/src/lib/turns.ts";
@@ -717,5 +723,114 @@ void describe("summarize", () => {
             summarize([bash("a", "git log --grep=commit -1"), bash("b", "cat commit.md")], false),
             "Ran 2 commands",
         );
+    });
+});
+
+void describe("a script's calls", () => {
+    const entries: ClientEntry[] = [
+        { id: 1, kind: "user", text: "hi" },
+        { id: 2, kind: "assistant", blocks: [call("a", "codemode", { code: "…" })] },
+    ];
+    const toolOf = (turns: Turn[]) => {
+        const item = turns[0]?.items[0];
+        const step = item?.type === "activity" ? item.steps[0] : undefined;
+
+        assert.ok(step?.kind === "tool");
+
+        return step;
+    };
+
+    void it("are its steps, live while it runs, then as its result kept them", () => {
+        const running = toolOf(
+            turnsOf(entries, {
+                ...IDLE,
+                busy: true,
+                tools: [
+                    {
+                        callId: "a",
+                        name: "codemode",
+                        status: "running",
+                        calls: [
+                            { name: "read", args: { path: "a.ts" }, status: "ok", durationMs: 3 },
+                            { name: "bash", args: { command: "pnpm test" }, status: "running" },
+                        ],
+                    },
+                ],
+            }),
+        );
+
+        assert.deepEqual(
+            running.calls?.map((each) => [each.key, each.status, each.nested]),
+            [
+                ["t1:a0:0/c0", "done", true],
+                ["t1:a0:0/c1", "running", true],
+            ],
+        );
+
+        const done = toolOf(
+            turnsOf(
+                [
+                    ...entries,
+                    {
+                        id: 3,
+                        kind: "toolResult",
+                        callId: "a",
+                        name: "codemode",
+                        text: "ok",
+                        isError: false,
+                        calls: [
+                            { name: "read", args: { path: "a.ts" }, status: "ok" },
+                            { name: "edit", args: { path: "b.ts" }, status: "ok" },
+                            {
+                                name: "bash",
+                                args: { command: "pnpm test" },
+                                status: "error",
+                                error: "exit 1",
+                            },
+                            { name: "bash", args: { command: "pnpm lint" }, status: "cancelled" },
+                        ],
+                    },
+                ],
+                IDLE,
+            ),
+        );
+
+        assert.deepEqual(
+            done.calls?.map((each) => each.status),
+            ["done", "done", "error", "stopped"],
+        );
+        assert.equal(
+            done.calls?.[2]?.result?.text,
+            "exit 1",
+            "a failed call's words are its error",
+        );
+        assert.equal(
+            summarize([done], false),
+            "Read 1 file, edited 1 file and ran 2 commands",
+            "the group says what the calls did",
+        );
+        assert.equal(callsSummary(done), "read 1 file, edited 1 file and ran 2 commands");
+        assert.deepEqual(outcomeOf(done), { text: "1 failed", tone: "danger" });
+        assert.equal(outcomeOf(done.calls?.[0] ?? done), undefined, "a nested call kept no output");
+    });
+
+    void it("keep a turn the same when a stored script is read again", () => {
+        const stored: ClientEntry[] = [
+            ...entries,
+            {
+                id: 3,
+                kind: "toolResult",
+                callId: "a",
+                name: "codemode",
+                text: "ok",
+                isError: false,
+                calls: [{ name: "bash", args: { command: "x" }, status: "error", error: "exit 1" }],
+            },
+        ];
+        const [one] = turnsOf(stored, IDLE);
+        const [other] = turnsOf(stored, IDLE);
+
+        assert.ok(one !== undefined && other !== undefined);
+        assert.ok(sameTurn(one, other), "a nested result made anew compares by what it holds");
     });
 });
