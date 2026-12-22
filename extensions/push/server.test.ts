@@ -4,13 +4,24 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { ActionError, type CommitListener, type CommitView, type Host } from "../../server/sdk.ts";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+    type AssistantMessage,
+    createModels,
+    fauxAssistantMessage,
+    fauxProvider,
+} from "@earendil-works/pi-ai";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+
+import { ActionError, type Host } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
 import { normalizeContact, type DeviceSubscription } from "./refs.ts";
-import { listen, pushActions } from "./server.ts";
+import { pushActions, pushExtension } from "./server.ts";
 import { finishedPayload, notifyAll, type Transport } from "./server/send.ts";
-import { type PushFile, PushStore, withSeen } from "./server/store.ts";
+import { PushStore, withSubscription } from "./server/store.ts";
 
 function device(host = "fcm.googleapis.com", id = "a"): DeviceSubscription {
     return {
@@ -20,23 +31,6 @@ function device(host = "fcm.googleapis.com", id = "a"): DeviceSubscription {
             auth: randomBytes(16).toString("base64url"),
         },
     };
-}
-
-class PausingStore extends PushStore {
-    after: () => Promise<void> = () => Promise.resolve();
-    before: () => Promise<void> = () => Promise.resolve();
-
-    override async update<T>(
-        change: (file: PushFile) => { file: PushFile | null; result: T },
-    ): Promise<T> {
-        await this.before();
-
-        const result = await super.update(change);
-
-        await this.after();
-
-        return result;
-    }
 }
 
 void describe("push", () => {
@@ -252,13 +246,13 @@ void describe("push", () => {
             await Promise.all(
                 [1, 2, 3, 4, 5, 6].map((id) =>
                     new PushStore(dir).update((file) => ({
-                        file: withSeen(file, id, id),
+                        file: withSubscription(file, device("fcm.googleapis.com", String(id))),
                         result: null,
                     })),
                 ),
             );
 
-            assert.equal(Object.keys((await store.read()).seen).length, 6);
+            assert.equal((await store.read()).subscriptions.length, 6);
         });
 
         void it("does not replace a file it cannot read", async () => {
@@ -353,297 +347,109 @@ void describe("push", () => {
         });
     });
 
-    void describe("listener", () => {
-        const wire = (using: PushStore = store, seen = false, working = false, owner?: number) => {
-            const listeners: CommitListener[] = [];
-            const disposers: (() => void | Promise<void>)[] = [];
-            const host: Host = testHost({
-                name: "push",
-                cwd: dir,
-                dataDir: dir,
-                onDispose: (dispose) => disposers.push(dispose),
-                onCommit: (listener) => listeners.push(listener),
-                sessionSeen: () => Promise.resolve(seen),
-                sessionWorking: () => Promise.resolve(working),
-            });
-            const sends: string[] = [];
+    void describe("finished runs", () => {
+        const context = BACKGROUND_CONTEXT;
+        const faux = fauxProvider({ models: [{ id: "m1" }] });
+        let harness: Harness | undefined;
 
-            listen(
-                host,
-                using,
-                (_device, payload) => {
-                    sends.push(payload);
-
-                    return Promise.resolve(201);
-                },
-                0,
-            );
-
-            const commit = async (entries: unknown[], busy: boolean) => {
-                // Test data: ids are plain numbers here, branded in the real harness.
-                // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-                const view = {
-                    session: { id: 3, cwd: null, ...(owner === undefined ? {} : { owner }) },
-                    entries,
-                    busy,
-                } as unknown as CommitView;
-
-                await listeners[0]?.(view);
-                await new Promise((resolve) => setTimeout(resolve, 60));
-            };
-
-            return { sends, commit, disposers };
-        };
-        const entries = (...kinds: [string, string?][]) =>
-            kinds.map(([kind, stop], at) => ({ id: at + 1, kind, model: [{ stopReason: stop }] }));
-
-        void it("sends one push for a finished turn and none for history or errors", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const { sends, commit } = wire();
-
-            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
-            assert.equal(sends.length, 0);
-
-            await commit(
-                entries(
-                    ["pi.user"],
-                    ["pi.assistant", "stop"],
-                    ["pi.user"],
-                    ["pi.assistant", "error"],
-                ),
-                false,
-            );
-            assert.equal(sends.length, 0);
-
-            await commit(
-                entries(
-                    ["pi.user"],
-                    ["pi.assistant", "stop"],
-                    ["pi.user"],
-                    ["pi.assistant", "error"],
-                    ["pi.user"],
-                    ["pi.assistant", "stop"],
-                ),
-                false,
-            );
-            assert.equal(sends.length, 1);
+        afterEach(async () => {
+            await harness?.close(context);
+            harness = undefined;
         });
 
-        void it("sends nothing for a turn a browser saw end", async () => {
+        /** One question to a conversation in `/work/app`, answered with `reply`: the pushes it sent. */
+        const ask = async (
+            reply: AssistantMessage,
+            host: Partial<Host> = {},
+        ): Promise<string[]> => {
             await ready();
             await call("subscribe", { subscription: device() });
 
-            const { sends, commit } = wire(store, true);
+            const sends: string[] = [];
+            const models = createModels();
+            const registry = createRegistry();
 
-            await commit(entries(["pi.user"]), true);
-            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
-            assert.equal(sends.length, 0);
+            models.setProvider(faux.provider);
+            registry.install(
+                pushExtension(
+                    testHost({ name: "push", dataDir: dir, ...host }),
+                    store,
+                    (_device, payload) => {
+                        sends.push(payload);
+
+                        return Promise.resolve(201);
+                    },
+                    0,
+                ),
+            );
+            harness = await Harness.open(
+                await openNodeSqliteStorage(join(dir, "state.sqlite")),
+                { models, registry },
+                context,
+            );
+            harness.resume();
+            faux.setResponses([reply]);
+
+            const conversation = await harness.createConversation(
+                {
+                    ownership: { kind: "ownerless" },
+                    agent: {
+                        model: { provider: faux.provider.id, modelId: "m1" },
+                        cwd: "/work/app",
+                    },
+                },
+                context,
+            );
+
+            await (
+                await conversation.submit({ type: "input", content: "hi" }, context)
+            ).wait(context);
+            // The hook runs after the run's end is published and is never awaited.
+            await delay(100);
+
+            return sends;
+        };
+
+        void it("sends the conversation's title, folder and link when a run answers", async () => {
+            const sends = await ask(fauxAssistantMessage("done"), {
+                sessionTitle: () => Promise.resolve("Fix the login"),
+            });
+
+            assert.equal(sends.length, 1);
+
+            const payload: unknown = JSON.parse(sends[0] ?? "");
+
+            assert.ok(typeof payload === "object" && payload !== null);
+            assert.equal(Reflect.get(payload, "title"), "Fix the login");
+            assert.equal(Reflect.get(payload, "body"), "Finished · app");
+        });
+
+        void it("sends nothing for an answer cut off by length", async () => {
+            assert.deepEqual(await ask(fauxAssistantMessage("do", { stopReason: "length" })), []);
+        });
+
+        void it("sends nothing for a run a browser saw end", async () => {
+            const sends = await ask(fauxAssistantMessage("done"), {
+                sessionSeen: () => Promise.resolve(true),
+            });
+
+            assert.deepEqual(sends, []);
         });
 
         void it("sends nothing while the session is still working", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
+            const sends = await ask(fauxAssistantMessage("done"), {
+                sessionWorking: () => Promise.resolve(true),
+            });
 
-            const { sends, commit } = wire(store, false, true);
-
-            await commit(entries(["pi.user"]), true);
-            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
-            assert.equal(sends.length, 0);
+            assert.deepEqual(sends, []);
         });
 
         void it("sends nothing for a subagent's own turn", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
+            const sends = await ask(fauxAssistantMessage("done"), {
+                sessionOwner: () => Promise.resolve(1),
+            });
 
-            const { sends, commit } = wire(store, false, false, 1);
-
-            await commit(entries(["pi.user"]), true);
-            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
-            assert.equal(sends.length, 0);
-        });
-
-        void it("sends for a turn that ended while the extension reloaded, once", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const old = wire();
-
-            await old.commit(entries(["pi.user"]), false);
-            await old.commit(entries(["pi.user"], ["pi.user"]), true);
-
-            // A new version starts: it gets the idle snapshot that holds the final answer.
-            const fresh = wire();
-            const finished = entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]);
-
-            await fresh.commit(finished, false);
-            await fresh.commit(finished, false);
-
-            assert.equal(fresh.sends.length, 1);
-            assert.equal(old.sends.length, 0);
-        });
-
-        void it("lets only one of two overlapping versions send a turn", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const older = wire();
-            const newer = wire();
-            const finished = entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]);
-
-            await older.commit(entries(["pi.user"]), false);
-            await newer.commit(entries(["pi.user"]), false);
-            await Promise.all([older.commit(finished, false), newer.commit(finished, false)]);
-
-            assert.equal(older.sends.length + newer.sends.length, 1);
-            assert.equal((await store.read()).seen["3"], 3);
-        });
-
-        void it("does not move the saved point back for a late handler", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const older = wire();
-            const newer = wire();
-
-            await older.commit(entries(["pi.user"]), false);
-            await newer.commit(entries(["pi.user"]), false);
-            await newer.commit(entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]), false);
-            // The old version handles a stale commit after the new one already advanced.
-            await older.commit(entries(["pi.user"], ["pi.user"]), true);
-
-            assert.equal((await store.read()).seen["3"], 3);
-            assert.equal(older.sends.length, 0);
-            assert.equal(newer.sends.length, 1);
-        });
-
-        void it("sends a claimed turn once even when its version is disposed right after the claim", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            // A store that runs `after` once the claim is saved and before the send.
-            const pausing = new PausingStore(dir);
-            const old = wire(pausing);
-
-            await old.commit(entries(["pi.user"]), false);
-            pausing.after = async () => {
-                for (const run of old.disposers) {
-                    await run();
-                }
-            };
-            await old.commit(entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]), false);
-
-            const fresh = wire();
-
-            await fresh.commit(entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]), false);
-            await fresh.commit(entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]), false);
-
-            assert.equal(old.sends.length + fresh.sends.length, 1);
-            assert.equal(old.sends.length, 1);
-        });
-
-        void it("sends exactly once when the save is paused, the version is disposed, and a new one replays", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const pausing = new PausingStore(dir);
-            const old = wire(pausing);
-            const finished = entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]);
-
-            await old.commit(entries(["pi.user"]), false);
-
-            let release: () => void = () => undefined;
-
-            pausing.before = () =>
-                new Promise((resolve) => {
-                    release = resolve;
-                });
-
-            const paused = old.commit(finished, false);
-
-            for (const run of old.disposers) {
-                await run();
-            }
-
-            const fresh = wire();
-
-            await fresh.commit(entries(["pi.user"]), false);
-            await fresh.commit(finished, false);
-            release();
-            await paused;
-
-            assert.equal(old.sends.length + fresh.sends.length, 1);
-            assert.equal((await store.read()).seen["3"], 3);
-        });
-
-        void it("does not claim a turn when its version was disposed before the claim", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const old = wire();
-
-            await old.commit(entries(["pi.user"]), false);
-            for (const run of old.disposers) {
-                await run();
-            }
-            await old.commit(entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]), false);
-
-            const fresh = wire();
-
-            await fresh.commit(entries(["pi.user"], ["pi.user"], ["pi.assistant", "stop"]), false);
-
-            // Nothing was claimed by the disposed version, so the turn is not lost: the new one sends it.
-            assert.equal(old.sends.length, 0);
-            assert.equal(fresh.sends.length, 1);
-            assert.equal((await store.read()).seen["3"], 3);
-        });
-
-        void it("sends one push for a burst of turns that finished while no device was subscribed", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const { sends, commit } = wire();
-
-            // With a device the point is saved; without one only the in-memory baseline moves.
-            await commit(entries(["pi.user"]), false);
-            await call("unsubscribe", { endpoint: device().endpoint });
-
-            const burst = entries(
-                ["pi.user"],
-                ["pi.assistant", "stop"],
-                ["pi.user"],
-                ["pi.assistant", "stop"],
-                ["pi.user"],
-                ["pi.assistant", "stop"],
-            );
-
-            await commit(burst, false);
-            assert.equal(sends.length, 0, "nothing is sent without a device");
-
-            await call("subscribe", { subscription: device() });
-            await commit(burst, false);
-
-            assert.equal(
-                sends.length,
-                1,
-                "one notification for the conversation, not one per turn",
-            );
-        });
-
-        void it("stops sending after its version is disposed", async () => {
-            await ready();
-            await call("subscribe", { subscription: device() });
-
-            const { sends, commit, disposers } = wire();
-
-            await commit([], false);
-            for (const dispose of disposers) {
-                await dispose();
-            }
-            await commit(entries(["pi.user"], ["pi.assistant", "stop"]), false);
-
-            assert.equal(sends.length, 0);
+            assert.deepEqual(sends, []);
         });
     });
 });

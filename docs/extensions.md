@@ -270,8 +270,8 @@ export default { status: [{ id: "cwd", slot: "start", component: Item }] } satis
   The core only draws the section. Store the value through the folder's own actions (a broken or
   missing file gives the defaults), validate `args` there, and apply the change in the browser at once
   (a small store in `web.tsx` can share it between an item and a section).
-- `extensions/push` is an example of a settings section with buttons, actions and a commit
-  listener ([Push notifications](../extensions/push/README.md)). `extensions/git-branch` is an example
+- `extensions/push` is an example of a settings section with buttons, actions and an `onRunEnd`
+  hook ([Push notifications](../extensions/push/README.md)). `extensions/git-branch` is an example
   of a `branch` action on the server and a `title` status item: the branch of the session's folder. `extensions/git-worktree`
   shows the worktree beside it, and the button that removes one.
 

@@ -12,14 +12,9 @@ export type PushFile = {
     contact: string | null;
     vapid: Vapid | null;
     subscriptions: DeviceSubscription[];
-    /** Per conversation, the last entry whose turn is accounted for. Never any content. */
-    seen: Record<string, number>;
 };
 
-const EMPTY: PushFile = { version: 1, contact: null, vapid: null, subscriptions: [], seen: {} };
-
-/** Conversations remembered in `seen`; the oldest are forgotten past this. */
-const MAX_SEEN = 200;
+const EMPTY: PushFile = { version: 1, contact: null, vapid: null, subscriptions: [] };
 
 /** One device per endpoint; a flood of subscriptions must not grow the file without bound. */
 const MAX_DEVICES = 20;
@@ -34,15 +29,6 @@ function parseFile(text: string): PushFile {
     const vapid = raw["vapid"];
     const list = raw["subscriptions"];
     const contact = raw["contact"];
-    const marks = raw["seen"];
-    const seen: Record<string, number> = {};
-
-    for (const [session, id] of Object.entries(isRecord(marks) ? marks : {})) {
-        if (typeof id === "number" && Number.isSafeInteger(id) && id >= 0) {
-            seen[session] = id;
-        }
-    }
-
     const subscriptions: DeviceSubscription[] = [];
 
     for (const item of Array.isArray(list) ? (list as unknown[]) : []) {
@@ -72,7 +58,6 @@ function parseFile(text: string): PushFile {
                 ? { publicKey: vapid["publicKey"], privateKey: vapid["privateKey"] }
                 : null,
         subscriptions,
-        seen,
     };
 }
 
@@ -129,15 +114,5 @@ export function withoutEndpoints(file: PushFile, gone: ReadonlySet<string>): Pus
     return {
         ...file,
         subscriptions: file.subscriptions.filter((item) => !gone.has(item.endpoint)),
-    };
-}
-
-/** Remembers the settled point of a conversation; the oldest conversations go past the limit. */
-export function withSeen(file: PushFile, session: number, settled: number): PushFile {
-    const rest = Object.entries(file.seen).filter(([key]) => key !== String(session));
-
-    return {
-        ...file,
-        seen: Object.fromEntries([...rest, [String(session), settled]].slice(-MAX_SEEN)),
     };
 }
