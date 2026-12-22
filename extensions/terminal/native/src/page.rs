@@ -284,7 +284,23 @@ fn viewport<S: Host>(t: &Theme, held: &Panel, screen: Option<&Screen>) -> El {
                 .a11y_hidden()
                 .ime_cursor()
         });
-        el().child(drawn).children(caret)
+        // A bar or an underline cursor (vim's insert and replace modes) is drawn over the cell, not into it.
+        let line = screen.cursor.and_then(|(x, y)| {
+            let (left, top) = (f32::from(x) * cell_w, f32::from(y) * cell_h);
+            let at = match screen.shape {
+                CursorStyle::Bar => el().absolute(left, top).size(CARET, cell_h),
+                CursorStyle::Underline => el()
+                    .absolute(left, top + cell_h - CARET)
+                    .size(cell_w, CARET),
+                _ => return None,
+            };
+            Some(
+                at.key("terminal-cursor")
+                    .fill(screen.cursor_color)
+                    .a11y_hidden(),
+            )
+        });
+        el().child(drawn).children(line).children(caret)
     });
     el().key("terminal-viewport")
         .grow(1.0)

@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use libghostty_vt::key::Mods as GMods;
 use libghostty_vt::mouse;
+use libghostty_vt::terminal::CursorStyle;
 use pi_durable_agent_native_sdk::rune::{
     Cursor, Drag, El, Family, Icon, Ime, Key, KeyEvent, Latest, Mods, Phase, PhysicalKeyCode,
     PointerButton, TextEdit, TextStyle, Tx, WakeKey, WheelEvent, col, el, grid, icon, row, text,
@@ -62,6 +63,8 @@ const SCREEN: &str = "own-keys/terminal-screen";
 const FIND: &str = "terminal-find";
 /// Room around the grid, as web's page pads xterm.
 const PAD: f32 = 8.0;
+/// How thick a bar or an underline cursor is drawn.
+const CARET: f32 = 2.0;
 /// While the page shows, the tabs are read this often (seconds), so a title follows what runs (web's 2 s).
 const LIST_EVERY: f64 = 2.0;
 const LISTING: WakeKey = WakeKey::new(0x7465_726d_696e_616c);

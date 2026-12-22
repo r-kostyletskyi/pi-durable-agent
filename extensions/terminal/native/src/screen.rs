@@ -11,7 +11,7 @@ use libghostty_vt::render::{CellIterator, Dirty, RenderState, RowIterator};
 use libghostty_vt::screen::CellWide;
 use libghostty_vt::search::Search;
 use libghostty_vt::style::{Style, Underline};
-use libghostty_vt::terminal::{ScrollViewport, Terminal};
+use libghostty_vt::terminal::{CursorStyle, ScrollViewport, Terminal};
 use libghostty_vt::{Error, report::SizeReportSize};
 use libghostty_vt::{key, mouse};
 use pi_durable_agent_native_sdk::rune::{Color, GridRow, Span, TextStyle};
@@ -86,6 +86,9 @@ pub struct Screen {
     pub rows: Vec<Rc<GridRow>>,
     /// The cursor's cell, while it shows on the screen.
     pub cursor: Option<(u16, u16)>,
+    /// The cursor's shape the program asked for (DECSCUSR); a block is drawn into the row, a bar or an underline over it.
+    pub shape: CursorStyle,
+    pub cursor_color: Color,
     pub background: Color,
     pub cols: u16,
     pub lines: u16,
@@ -140,6 +143,8 @@ impl Screen {
             hit: Color::TRANSPARENT,
             rows: Vec::new(),
             cursor: None,
+            shape: CursorStyle::Block,
+            cursor_color: Color::TRANSPARENT,
             background: Color::TRANSPARENT,
             cols,
             lines,
@@ -287,6 +292,8 @@ impl Screen {
             plain,
             rows,
             cursor,
+            shape,
+            cursor_color,
             background,
             marks,
             stale,
@@ -303,19 +310,26 @@ impl Screen {
             .viewport
             .filter(|_| shown.visible)
             .map(|at| (at.x, at.y));
-        if dirty == Dirty::Clean && !full && caret == *cursor {
+        let same = caret == *cursor && shown.visual_style == *shape;
+        if dirty == Dirty::Clean && !full && same {
             return Ok(false);
         }
         let colors = snapshot.colors()?;
         let (ink, ground) = (color(colors.foreground), color(colors.background));
         // The cursor is drawn into its row, inverse, so the character under it still reads: when it moves, its
         // old and new rows are built again even where Ghostty marks neither.
-        let moved = if caret == *cursor {
+        let moved = if same {
             [None, None]
         } else {
             [cursor.map(|at| at.1), caret.map(|at| at.1)]
         };
         let block = colors.cursor.map_or(ink, color);
+        let filled = caret.filter(|_| {
+            matches!(
+                shown.visual_style,
+                CursorStyle::Block | CursorStyle::BlockHollow
+            )
+        });
         *background = ground;
         rows.resize_with(lines, || Rc::new(GridRow::new("", Vec::new(), style)));
         let mut iteration = row_iter.update(&snapshot)?;
@@ -355,7 +369,7 @@ impl Screen {
                         fg = fg.mix(ground, 0.45);
                     }
                     let y16 = at.unwrap_or(u16::MAX);
-                    if caret == Some((col, y16)) {
+                    if filled == Some((col, y16)) {
                         bg = Some(block);
                         fg = ground;
                     } else if cell.is_selected()? {
@@ -431,6 +445,8 @@ impl Screen {
             y += 1;
         }
         *cursor = caret;
+        *shape = shown.visual_style;
+        *cursor_color = block;
         *stale = false;
         snapshot.set_dirty(Dirty::Clean)?;
         Ok(true)
@@ -474,6 +490,22 @@ mod tests {
         assert_eq!(s.cursor, Some((9, 0)));
         // The red word is its own span; the cursor's cell is filled, inverse.
         assert!(s.rows[0].spans().len() >= 2);
+        assert_eq!(s.rows[0].fill_count(), 1);
+    }
+
+    #[test]
+    fn a_bar_cursor_leaves_its_cell_unfilled_and_a_block_fills_it_again() {
+        let mut s = screen();
+        s.feed(b"hi", false);
+        drawn(&mut s);
+        assert_eq!(s.rows[0].fill_count(), 1);
+        // vim's insert mode: DECSCUSR 6, a steady bar, at the same cell.
+        s.feed(b"\x1b[6 q", false);
+        drawn(&mut s);
+        assert_eq!(s.shape, CursorStyle::Bar);
+        assert_eq!(s.rows[0].fill_count(), 0);
+        s.feed(b"\x1b[2 q", false);
+        drawn(&mut s);
         assert_eq!(s.rows[0].fill_count(), 1);
     }
 
