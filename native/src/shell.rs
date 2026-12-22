@@ -41,11 +41,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let wide = window >= LG;
     let [top, right, mut bottom, left] = cx.safe_area();
     // A tablet's home indicator is a thin line under the status bar's middle: the bar takes its band.
+    let mut keyboard = cx.keyboard_inset();
     if wide && touch {
         bottom = 0.0;
+        // With a hardware keyboard iPadOS reports its suggestion bar, a few dozen points, as a keyboard; the
+        // software one is over 250.
+        if keyboard < 100.0 {
+            keyboard = 0.0;
+        }
     }
     // The software keyboard covers the bottom: the composer rides above it.
-    let bottom = bottom.max(cx.keyboard_inset());
+    let bottom = bottom.max(keyboard);
     // On macOS the content runs under the titlebar: whatever header sits at the window's leading
     // edge starts after the traffic lights.
     let lights = cx.titlebar_inset();
