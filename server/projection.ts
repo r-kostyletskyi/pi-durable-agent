@@ -383,32 +383,32 @@ export function projectUsage(value: unknown): ClientUsage {
  */
 function queuedOf(value: unknown): ClientQueued[] {
     const items = recordOf(value)?.["items"];
-    const queued: ClientQueued[] = [];
 
-    if (!Array.isArray(items)) {
-        return queued;
+    return Array.isArray(items) ? items.flatMap(queuedItemOf) : [];
+}
+
+/** One `pi.inbox` item as a queued message, or nothing for a write. */
+export function queuedItemOf(raw: unknown): ClientQueued[] {
+    const item = recordOf(raw);
+    const mode = stringOf(item, "mode");
+    const id = numberAt(item, "id");
+    const data = recordOf(recordOf(item?.["entry"])?.["data"]);
+    const files = filesOf(data?.["files"]);
+    const author = authorOf(data);
+
+    if (id === 0 || (mode !== "steer" && mode !== "followUp")) {
+        return [];
     }
 
-    for (const raw of items) {
-        const item = recordOf(raw);
-        const mode = stringOf(item, "mode");
-        const id = numberAt(item, "id");
-        const data = recordOf(recordOf(item?.["entry"])?.["data"]);
-        const files = filesOf(data?.["files"]);
-        const author = authorOf(data);
-
-        if (id !== 0 && (mode === "steer" || mode === "followUp")) {
-            queued.push({
-                id,
-                mode,
-                text: stringOf(data, "text") ?? textOf(item?.["content"]),
-                ...(files.length === 0 ? {} : { files }),
-                ...(author === undefined ? {} : { author }),
-            });
-        }
-    }
-
-    return queued;
+    return [
+        {
+            id,
+            mode,
+            text: stringOf(data, "text") ?? textOf(item?.["content"]),
+            ...(files.length === 0 ? {} : { files }),
+            ...(author === undefined ? {} : { author }),
+        },
+    ];
 }
 
 export function projectLive(value: unknown, usage: unknown, inbox: unknown): ClientLive {

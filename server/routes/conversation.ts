@@ -14,7 +14,7 @@ import { entryAt, historyPage } from "../history.ts";
 import { answer, type ApiEnv, RESPONSE_ALREADY_SENT } from "../http.ts";
 import { IMAGE_TYPES } from "../image-types.ts";
 import { projectFiles } from "../project-files.ts";
-import { toolImageOf } from "../projection.ts";
+import { queuedItemOf, toolImageOf } from "../projection.ts";
 import type { Opened, Sessions } from "../sessions.ts";
 import { expandSkillCommand, skillsFor } from "../skills.ts";
 import {
@@ -253,11 +253,16 @@ export function conversationRoutes(deps: {
         .post("/api/abort", jsonBody(AbortBody, BAD_SESSION), async (c) => {
             const opened = await attach(c.req.valid("json").session ?? deps.rootId());
 
-            if (opened !== undefined) {
-                await opened.conversation.abort(context);
-            }
+            // The messages a person queued go back to them; another agent's (a subagent's report) are not theirs to edit.
+            const withdrawn =
+                opened === undefined
+                    ? []
+                    : (await opened.conversation.abort(context)).withdrawn
+                          .filter((item) => item.conversationId === opened.id)
+                          .flatMap(queuedItemOf)
+                          .filter((item) => item.author === undefined);
 
-            return c.json({ ok: true }, 202);
+            return c.json({ ok: true, withdrawn }, 202);
         })
         .post("/api/agent", jsonBody(AgentBody, BAD_SESSION), async (c) => {
             const { session, model, thinkingLevel } = c.req.valid("json");

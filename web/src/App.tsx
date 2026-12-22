@@ -208,9 +208,6 @@ export function App() {
         () => <AboveComposerItems session={activeSession} openSession={go} />,
         [activeSession, go],
     );
-    const stopRun = useCallback((): void => {
-        void stop();
-    }, [stop]);
     const newSession = useCallback((): void => {
         openSession(active?.cwd ?? health?.cwd ?? health?.home ?? "/");
     }, [openSession, active?.cwd, health?.cwd, health?.home]);
@@ -336,7 +333,7 @@ export function App() {
                                         menuOpen={menu}
                                         onToggleMenu={toggleMenu}
                                         onSend={send}
-                                        onStop={stopRun}
+                                        onStop={stop}
                                         onNewSession={newSession}
                                     />
                                 </div>

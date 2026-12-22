@@ -5,6 +5,7 @@ import type { FolderLayout } from "../../../shared/folders.ts";
 import { recordOf } from "../../../shared/guards.ts";
 import type {
     ClientHistory,
+    ClientQueued,
     CommandResult,
     DefaultModel,
     ExtensionNotice,
@@ -313,8 +314,9 @@ export async function withdrawQueued(
     }
 }
 
-export async function stopRun(session: number): Promise<void> {
-    await client.api.abort.$post({ json: { session } });
+/** Stops the run; answers the messages the person had queued, which the stop took back. */
+export async function stopRun(session: number): Promise<ClientQueued[]> {
+    return (await (await ok(client.api.abort.$post({ json: { session } }))).json()).withdrawn;
 }
 
 /** Asks the supervisor for a new server process; the event stream reconnects on its own. */

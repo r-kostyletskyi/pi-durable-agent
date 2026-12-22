@@ -433,12 +433,17 @@ void describe("conversation routes refuse bad input", () => {
 
     void it("aborts and configures quietly", async () => {
         await expectAnswers([
-            { name: "abort, root", call: { path: "/api/abort" }, status: 202, body: { ok: true } },
+            {
+                name: "abort, root",
+                call: { path: "/api/abort" },
+                status: 202,
+                body: { ok: true, withdrawn: [] },
+            },
             {
                 name: "abort, unknown",
                 call: { path: "/api/abort", body: { session: MISSING } },
                 status: 202,
-                body: { ok: true },
+                body: { ok: true, withdrawn: [] },
             },
             {
                 name: "agent, nothing usable",

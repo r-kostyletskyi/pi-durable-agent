@@ -11,7 +11,7 @@ GET /api/history        { entries, more } of the durable log, older than `before
 GET /api/health         { ok, model, cwd, home, session }
 GET /api/extensions     { installed, failed, extensions: [{ name, title, description, enabled, installed, error? }] }
 PUT /api/extensions/:name   { enabled: boolean } → the new list entry (400 bad body, 404 unknown folder)
-POST /api/abort         stops the current run
+POST /api/abort         stops the current run → { ok, withdrawn }: the messages a person had queued, taken back
 POST /api/restart       { ok } then exit 75, for `scripts/serve.ts` to start the server again; 409 without it
 POST /api/build         { ok, log } rebuilds `dist/` with the checkout's Vite; no restart needed
 ```
