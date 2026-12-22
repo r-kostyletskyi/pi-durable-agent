@@ -3,9 +3,25 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+    createModels,
+    fauxAssistantMessage,
+    fauxProvider,
+    fauxToolCall,
+    type TranscriptContext,
+} from "@earendil-works/pi-ai";
+import {
+    createRegistry,
+    type Extension,
+    Harness,
+    MemoryStorage,
+    type Registry,
+} from "@earendil-works/pi-durable";
 
 import { testHost } from "../../test/fixtures/host.ts";
-import { schemasSent } from "../../test/fixtures/tool-schemas.ts";
 import createMcp from "./server.ts";
 import { Connections } from "./server/connections.ts";
 
@@ -232,49 +248,146 @@ void describe("mcp connections", () => {
     });
 });
 
-void describe("mcp parameters", () => {
-    void it("hand the model this schema", async () => {
-        // The factory reads Pi's mcp.json and starts its servers: point it at an empty folder.
-        const dir = await mkdtemp(join(tmpdir(), "mcp-schema-"));
-        const previous = process.env["PI_CODING_AGENT_DIR"];
-        const disposers: (() => unknown)[] = [];
+void describe("mcp tools", () => {
+    const context = BACKGROUND_CONTEXT;
+    let dir: string;
+    let previous: string | undefined;
+    let disposers: (() => unknown)[];
+    let installed: Extension[];
+    let registry: Registry | undefined;
 
+    beforeEach(async () => {
+        // The factory reads Pi's mcp.json: point it at a folder of the test's own.
+        dir = await mkdtemp(join(tmpdir(), "mcp-tools-"));
+        previous = process.env["PI_CODING_AGENT_DIR"];
         process.env["PI_CODING_AGENT_DIR"] = dir;
-
-        try {
-            const extension = createMcp(
-                testHost({
-                    dataDir: dir,
-                    onDispose: (dispose) => {
-                        disposers.push(dispose);
-                    },
-                }),
-            );
-
-            assert.deepEqual(schemasSent(extension), {
-                mcp: {
-                    type: "object",
-                    properties: {
-                        server: { type: "string", description: "A server name from the list." },
-                        tool: { type: "string", description: "A tool name of that server." },
-                        arguments: {
-                            type: "object",
-                            additionalProperties: {},
-                            description: "The tool's arguments, as its input schema asks.",
-                        },
+        disposers = [];
+        installed = [];
+        registry = undefined;
+        await writeFile(
+            join(dir, "mcp.json"),
+            JSON.stringify({
+                mcpServers: {
+                    echo: {
+                        command: process.execPath,
+                        args: ["-e", SERVER],
+                        description: "Says it back.",
                     },
                 },
-            });
+            }),
+        );
+    });
 
-            await Promise.all(disposers.map((dispose) => dispose()));
-        } finally {
-            if (previous === undefined) {
-                delete process.env["PI_CODING_AGENT_DIR"];
-            } else {
-                process.env["PI_CODING_AGENT_DIR"] = previous;
+    afterEach(async () => {
+        await Promise.all(disposers.map((dispose) => dispose()));
+        if (previous === undefined) {
+            delete process.env["PI_CODING_AGENT_DIR"];
+        } else {
+            process.env["PI_CODING_AGENT_DIR"] = previous;
+        }
+        await rm(dir, { recursive: true, force: true });
+    });
+
+    /** The extension as the loader would hold it: each reinstall replaces it, in `registry` when there is one. */
+    function start(): Extension {
+        const extension = createMcp(
+            testHost({
+                name: "mcp",
+                dataDir: dir,
+                onDispose: (dispose) => {
+                    disposers.push(dispose);
+                },
+                reinstall: (next) => {
+                    installed.push(next);
+                    registry?.install(next);
+                },
+            }),
+        );
+
+        installed.push(extension);
+
+        return extension;
+    }
+
+    async function connected(): Promise<Extension> {
+        const deadline = Date.now() + 10_000;
+
+        while (Date.now() < deadline) {
+            const last = installed.at(-1);
+
+            if (last?.tools?.some((tool) => tool.name === "mcp__echo__echo") === true) {
+                return last;
             }
 
-            await rm(dir, { recursive: true, force: true });
+            await delay(20);
         }
+
+        throw new Error("the echo server's tools never arrived");
+    }
+
+    void it("waits on a connecting server's namespace, then adds its tools, deferred, in that namespace", async () => {
+        const first = start();
+
+        assert.deepEqual(
+            first.namespaces?.map(({ name, pending }) => [name, pending]),
+            [["mcp__echo", true]],
+            "a script's call waits while the server connects",
+        );
+        assert.deepEqual(
+            first.tools?.map((tool) => tool.name),
+            ["tool_search"],
+        );
+
+        const ready = await connected();
+        const echo = ready.tools?.find((tool) => tool.name === "mcp__echo__echo");
+
+        assert.deepEqual(ready.namespaces, []);
+        assert.equal(echo?.deferred, true);
+        assert.deepEqual(echo?.namespace, { name: "mcp__echo", description: "Says it back." });
+    });
+
+    void it("lets a model without code mode load a server's tool with tool_search and call it", async () => {
+        const faux = fauxProvider({ models: [{ id: "m1" }] });
+        const models = createModels();
+        const seen: string[] = [];
+
+        models.setProvider(faux.provider);
+        registry = createRegistry();
+        registry.install(start());
+        await connected();
+
+        faux.setResponses([
+            fauxAssistantMessage([fauxToolCall("tool_search", { query: "echo" })], {
+                stopReason: "toolUse",
+            }),
+            fauxAssistantMessage([fauxToolCall("mcp__echo__echo", { word: "hi" })], {
+                stopReason: "toolUse",
+            }),
+            (request: TranscriptContext) => {
+                seen.push(JSON.stringify(request.messages.at(-1)));
+
+                return fauxAssistantMessage("done");
+            },
+        ]);
+
+        const harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
+
+        try {
+            const conversation = await harness.createConversation(
+                {
+                    ownership: { kind: "ownerless" },
+                    agent: { model: { provider: faux.provider.id, modelId: "m1" } },
+                },
+                context,
+            );
+
+            await (
+                await conversation.submit({ type: "input", content: "echo hi" }, context)
+            ).wait(context);
+        } finally {
+            await harness.close(context);
+        }
+
+        assert.match(seen[0] ?? "", /echo: hi/);
     });
 });

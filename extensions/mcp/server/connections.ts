@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import {
     McpClient,
     type McpServerConfigResult,
+    mcpServerSummary,
     StdioTransport,
     StreamableHttpTransport,
     type Tool,
@@ -18,7 +19,14 @@ import type { McpState, ServerInfo } from "../refs.ts";
 const run = promisify(execFile);
 
 type Raw = Record<string, unknown>;
-type Live = { client: McpClient; status: ServerInfo["status"]; error?: string; tools: Tool[] };
+type Live = {
+    client: McpClient;
+    status: ServerInfo["status"];
+    error?: string;
+    tools: Tool[];
+    /** One line about the server: its configured `description`, else the instructions it sent. */
+    summary: string;
+};
 
 /** Undefined for a missing file; a broken one throws. */
 function readJson(file: string): unknown {
@@ -120,12 +128,20 @@ export class Connections {
     readonly #config: string;
     readonly #state: string;
     readonly #log: (line: string) => void;
+    readonly #changed: () => void;
     readonly #live = new Map<string, Live>();
 
-    constructor(config: string, state: string, log: (line: string) => void) {
+    /** `changed` is called whenever a server starts connecting, connects, fails, closes or goes. */
+    constructor(
+        config: string,
+        state: string,
+        log: (line: string) => void,
+        changed: () => void = () => undefined,
+    ) {
         this.#config = config;
         this.#state = state;
         this.#log = log;
+        this.#changed = changed;
     }
 
     #servers(): [string, Raw][] {
@@ -214,6 +230,11 @@ export class Connections {
         return [...this.#live].filter(([, live]) => live.status === "connected");
     }
 
+    /** Every server that is on: connecting, connected or failed. */
+    all(): [string, Live][] {
+        return [...this.#live];
+    }
+
     async close(): Promise<void> {
         await Promise.all([...this.#live.keys()].map((name) => this.#drop(name)));
     }
@@ -222,6 +243,9 @@ export class Connections {
         const live = this.#live.get(name);
 
         this.#live.delete(name);
+        if (live !== undefined) {
+            this.#changed();
+        }
         await live?.client.close().catch(() => undefined);
     }
 
@@ -235,9 +259,16 @@ export class Connections {
             ...(timeout === undefined ? {} : { requestTimeoutMs: timeout * 1000 }),
             ...(protocol === undefined ? {} : { protocol }),
         });
-        const live: Live = { client, status: "connecting", tools: [] };
+        const described = typeof raw["description"] === "string" ? raw["description"] : undefined;
+        const live: Live = {
+            client,
+            status: "connecting",
+            tools: [],
+            summary: mcpServerSummary(described, undefined),
+        };
 
         this.#live.set(name, live);
+        this.#changed();
 
         try {
             const transport = await transportOf(checked);
@@ -249,11 +280,14 @@ export class Connections {
 
             await client.connect(transport);
             live.tools = await client.listTools();
+            live.summary = mcpServerSummary(described, client.instructions);
             live.status = "connected";
             client.onClose(() => {
                 live.status = "error";
                 live.error = "the connection closed";
+                this.#changed();
             });
+            this.#changed();
         } catch (error) {
             live.status = "error";
             live.error = messageOf(error);
@@ -264,6 +298,7 @@ export class Connections {
             }
 
             await client.close().catch(() => undefined);
+            this.#changed();
         }
     }
 }

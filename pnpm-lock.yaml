@@ -414,9 +414,6 @@ importers:
       '@earendil-works/pi-mcp':
         specifier: 1.11.0
         version: 1.11.0
-      '@earendil-works/pi-schema':
-        specifier: 1.11.0
-        version: 1.11.0
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)

@@ -1,14 +1,22 @@
 # MCP servers
 
-Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and gives Pi one tool,
-`mcp`, to use them.
+Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and gives Pi each of
+their tools, with or without code mode.
 
 ## Usage
 
 - The Extensions dialog lists the servers (`details.tsx`), each with a switch.
-- The `mcp` tool: no arguments lists connected servers; `server` shows its tools with their input
-  schemas; `server` + `tool` + `arguments` calls one. A server's tools are not registered one by one,
-  because there can be dozens and an extension's tool set is fixed when it is installed.
+- Each tool of a connected server is a tool of its own, `mcp__<server>__<tool>` (pi-mcp's names), in
+  the namespace `mcp__<server>`, described by the server's `description` or the instructions it sent.
+  The tools are **deferred**: the model is not offered them up front, so dozens of them cost the prompt
+  nothing until one is used.
+- **With code mode** a script finds them with `api()` and calls them as `tools.mcp__<server>__<tool>()`;
+  the `codemode` section lists the namespaces. A server still connecting is a pending namespace, so
+  a script's call to it waits for its tools (a minute at most).
+- **Without code mode** the `mcp` section lists the servers and `tool_search` (Pi Durable's) loads
+  the tools the model asks for into the conversation; it then calls them directly, with their own
+  schemas. `tool_search` is offered with code mode too: one tool, and it does no harm there.
+- A tool whose input schema has a property name model APIs refuse (`$filter`) is for scripts only.
 - The list shows a stdio server's `command` only, never its arguments, environment or headers.
 
 ## Configuration
@@ -29,6 +37,10 @@ Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and
 
 - Servers that are on connect in the background when the extension installs; a failure shows as the
   server's status. Turning the extension off, reloading it or stopping the server closes them.
+- Each connect, failure, close or switch reinstalls the extension (`host.reinstall`) with the tools of
+  the servers connected now. A server switched off takes its tools away; a conversation that loaded
+  one with `tool_search` keeps the name, which then has no effect. A call to a server that went away
+  answers that it is not connected.
 - A tool result's text over 20 KB (`MCP_OUTPUT_MAX_BYTES`) reaches the model cut in the middle, with
   the path of a file holding the whole text; binary resources other than images are saved the same
   way. The files go to `pi-mcp-output/` in the system's temporary folder.
@@ -38,7 +50,8 @@ Connects to the servers in Pi's own `mcp.json` with `@earendil-works/pi-mcp` and
 ## Limits
 
 Not supported: OAuth (`mcp-auth.json`), a project's own `.pi/mcp.json`, automatic reconfiguration of
-live connections, `exposure`, resources and prompts.
+live connections, `exposure`, a server's `tools/list_changed`, structured output for scripts (they
+get the text a model would), resources and prompts.
 
 ## Native client
 
