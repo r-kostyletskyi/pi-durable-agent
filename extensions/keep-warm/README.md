@@ -48,7 +48,7 @@ ping: `{ "off": true, "stop": { "3": 1793… }, "last": { "3": { … } } }`.
   request that renews its cache, so an outage or a rate limit is never retried in a loop. The
   user's last input and the last cached answer come from the commits; a restart recovers them from
   the baseline views the loader hands over.
-- **Cost.** A ping's tokens are not in `pi.usage`, so the conversation's spend does not include them.
+- **Cost.** A ping's tokens are added to the conversation's `pi.usage`, so its spend includes them.
 - **Host seams.** `sessionRequest(session)` gives the conversation's model and next messages,
   `send(messages, signal, options?)` makes one request through the same model runtime, and
   `sessionTitle(session)` gives the sidebar's name. `busy` comes from `onCommit`.
