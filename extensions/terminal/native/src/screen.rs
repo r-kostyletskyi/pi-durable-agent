@@ -152,11 +152,10 @@ impl Screen {
         })
     }
 
-    /// Feeds what the shell sent; answers what it asked, unless this is a replay of what it asked long ago.
-    pub fn feed(&mut self, data: &[u8], replay: bool) -> String {
+    /// Feeds what the shell sent; answers what it asked.
+    pub fn feed(&mut self, data: &[u8]) -> String {
         self.term.vt_write(data);
-        let replies = self.replies();
-        if replay { String::new() } else { replies }
+        self.replies()
     }
 
     fn replies(&mut self) -> String {
@@ -484,7 +483,7 @@ mod tests {
     #[test]
     fn a_line_the_shell_printed_is_a_row_with_the_cursor_after_it() {
         let mut s = screen();
-        s.feed(b"hello \x1b[31mred\x1b[0m", false);
+        s.feed(b"hello \x1b[31mred\x1b[0m");
         drawn(&mut s);
         assert_eq!(s.rows[0].text(), "hello red");
         assert_eq!(s.cursor, Some((9, 0)));
@@ -496,25 +495,17 @@ mod tests {
     #[test]
     fn a_bar_cursor_leaves_its_cell_unfilled_and_a_block_fills_it_again() {
         let mut s = screen();
-        s.feed(b"hi", false);
+        s.feed(b"hi");
         drawn(&mut s);
         assert_eq!(s.rows[0].fill_count(), 1);
         // vim's insert mode: DECSCUSR 6, a steady bar, at the same cell.
-        s.feed(b"\x1b[6 q", false);
+        s.feed(b"\x1b[6 q");
         drawn(&mut s);
         assert_eq!(s.shape, CursorStyle::Bar);
         assert_eq!(s.rows[0].fill_count(), 0);
-        s.feed(b"\x1b[2 q", false);
+        s.feed(b"\x1b[2 q");
         drawn(&mut s);
         assert_eq!(s.rows[0].fill_count(), 1);
-    }
-
-    #[test]
-    fn a_replay_does_not_answer_the_queries_it_holds() {
-        let mut s = screen();
-        // Primary device attributes: a live query is answered, a replayed one is not.
-        assert_eq!(s.feed(b"\x1b[c", true), "");
-        assert!(s.feed(b"\x1b[c", false).starts_with("\x1b[?"));
     }
 
     #[test]
@@ -536,10 +527,10 @@ mod tests {
         };
         assert_eq!(typed(&mut s, &up), "\x1b[A");
         // Application cursor keys, as a full-screen program asks for them.
-        s.feed(b"\x1b[?1h", false);
+        s.feed(b"\x1b[?1h");
         assert_eq!(typed(&mut s, &up), "\x1bOA");
         // Kitty's disambiguate mode, as Neovim asks for it: a shifted character is its text, a Ctrl chord a CSI u.
-        s.feed(b"\x1b[>1u", false);
+        s.feed(b"\x1b[>1u");
         let colon = KeyEvent {
             key: Key::Text(":".into()),
             mods: Mods {
@@ -554,7 +545,7 @@ mod tests {
     #[test]
     fn a_double_click_selects_a_word_and_a_drag_the_cells_between() {
         let mut s = screen();
-        s.feed(b"hello brave world", false);
+        s.feed(b"hello brave world");
         s.press((7, 0), 2);
         assert_eq!(s.selected().as_deref(), Some("brave"));
         s.press((0, 0), 1);
@@ -571,7 +562,6 @@ mod tests {
         let mut s = screen();
         s.feed(
             b"\x1b]8;;https://a.example/x\x1b\\here\x1b]8;;\x1b\\ and\r\nsee https://b.example/y.",
-            false,
         );
         assert_eq!(s.link((1, 0)).as_deref(), Some("https://a.example/x"));
         // The address runs past the 20 columns: the click on its second row finds all of it.
@@ -583,7 +573,7 @@ mod tests {
     #[test]
     fn find_counts_the_hits_and_selects_the_newest_first() {
         let mut s = screen();
-        s.feed(b"one ERR\r\ntwo\r\nthree err", false);
+        s.feed(b"one ERR\r\ntwo\r\nthree err");
         assert_eq!(s.find("err"), 2);
         s.step(true);
         assert_eq!(s.found, Some((0, 2)));
@@ -599,7 +589,7 @@ mod tests {
         let mut s = screen();
         assert!(!s.tracking());
         // Button events, in SGR form.
-        s.feed(b"\x1b[?1000h\x1b[?1006h", false);
+        s.feed(b"\x1b[?1000h\x1b[?1006h");
         assert!(s.tracking());
         let sent = s.report(
             mouse::Action::Press,
@@ -614,7 +604,7 @@ mod tests {
     fn a_paste_is_bracketed_when_the_shell_asked_for_it() {
         let mut s = screen();
         assert_eq!(s.paste("a\nb"), "a\rb");
-        s.feed(b"\x1b[?2004h", false);
+        s.feed(b"\x1b[?2004h");
         assert_eq!(s.paste("a\nb"), "\x1b[200~a\nb\x1b[201~");
     }
 }

@@ -155,19 +155,22 @@ void describe("terminal", () => {
         assert.deepEqual([output.cols, output.rows], [100, 30]);
     });
 
-    void it("makes a running program redraw when a page attaches again", async () => {
+    void it("hands a page that attaches the screen and modes the cut buffer no longer holds", async () => {
         const shell = await start();
 
-        // 28 is SIGWINCH on Linux and macOS: its name in the typed line would echo the marker back.
+        // Full-screen mode, SGR mouse and bracketed paste, then more than the 256 KB buffer: the tail alone loses them.
         await call("write", {
-            data: "sh -c 'trap \"printf HCNIW | rev\" 28; printf YDAER | rev; while :; do sleep 0.1; done'\n",
+            data: "printf '\\033[?1049h\\033[?1000;1006h\\033[?2004hTOP'; head -c 300000 /dev/zero | tr '\\0' x; printf ' DONE' | rev\n",
         });
-        const ready = await until(shell, (seen) => seen.data.includes("READY"));
+        await until(shell, (seen) => seen.data.includes("ENOD"));
 
-        open.parse(await call("open", { cols: 80, rows: 24 }));
-        const output = await until(ready, (seen) => seen.data.includes("WINCH"));
+        const again = open.parse(await call("open", { cols: 80, rows: 24 }));
 
-        assert.match(output.data, /WINCH/, "the same size still reaches the program as a change");
+        for (const mode of ["?1049h", "?1000h", "?1006h", "?2004h"]) {
+            assert.ok(again.data.includes(`\x1b[${mode}`), `the screen comes back with ${mode}`);
+        }
+        assert.match(again.data, /ENOD/);
+        assert.ok(again.data.length < 300_000, "a screen, not the output that drew it");
     });
 
     void it("refuses a size that is not a whole number, and args that are not what they claim", async () => {

@@ -423,7 +423,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
             match came {
                 Came::Opened(Ok(output)) => {
                     tab.size = output.size();
-                    tab.screen.feed(output.data.as_bytes(), true);
+                    tab.screen.feed(output.data.as_bytes());
                     tab.ready = true;
                     tab.exited = output.exited;
                     tab.failed = None;
@@ -435,7 +435,7 @@ fn poll<S: Host>(s: &mut S, tx: &mut Tx) -> bool {
                 Came::Opened(Err(error)) | Came::Failed(error) => tab.failed = Some(error),
                 Came::Output(output) => {
                     tab.size = output.size().or(tab.size);
-                    let replies = tab.screen.feed(output.data.as_bytes(), false);
+                    let replies = tab.screen.feed(output.data.as_bytes());
                     tab.link.write(replies);
                     tab.exited = output.exited;
                     tab.failed = None;

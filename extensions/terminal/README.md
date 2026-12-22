@@ -1,7 +1,7 @@
 # Terminal
 
 Real shells in the session's folder, in tabs on the Terminal page: `node-pty` for the PTY,
-`@xterm/xterm` with `addon-fit`, `addon-unicode11` and `addon-clipboard` for the screen. The agent
+`@xterm/headless` with `addon-serialize` for its screen on the server, `@xterm/xterm` with `addon-fit`, `addon-unicode11` and `addon-clipboard` for the page's screen. The agent
 never sees them: no tools, prompt sections or hooks.
 
 ## Usage
@@ -64,17 +64,19 @@ node-pty builds from source the bit is already set and the step does nothing.
   `TMUX`, `FORCE_COLOR`, `CLAUDECODE`, `PI_*` and `VSCODE_*`, so the shell does not think it runs
   inside the agent or an editor.
 - **Output is a buffer and a number.** `seq` counts every character the shell has sent since it
-  started; the buffer keeps the last 256 KB. `open` answers the scrollback and its `seq`; `read` takes
+  started; the buffer keeps the last 256 KB. `read` takes
   `after` and long-polls up to 25 seconds for the rest, one answer per burst (output arriving within
   8 ms of the first leaves together). A reader older than the buffer gets what is left and carries on
   from the new `seq`. Each reader keeps its own `after`, so two pages on one tab both see everything.
   Only the active tab is mounted, so a page holds one read, not one per tab (a browser allows six
   connections to one host); a failed read is retried every 2 seconds from the same `after`.
-- **Attaching again repaints.** The replayed scrollback holds queries a program once sent (OSC 11,
-  DECRQM); the page drops xterm's answers to them until the replay is written, so they never reach
-  the shell as typed text (keys pressed in that moment are dropped too). When the foreground is not
-  the shell, `open` sets the size one row off and back 100 ms later, so `nvim` or `lazygit` redraws
-  the whole screen instead of leaving what the 256 KB buffer cut in half.
+- **Attaching gets the screen, not the output.** Each shell also feeds `@xterm/headless`, and `open`
+  answers its screen through `@xterm/addon-serialize`: the last 1000 lines of scrollback, the full-screen
+  buffer, colours, the cursor, and the modes a program set long ago (mouse tracking, bracketed paste,
+  application cursor keys), with the `seq` it is current to. The addon has no mouse encoding, so the server
+  watches `?1006`, `?1015` and `?1016` itself and appends the one in force. The snapshot holds no queries,
+  so nothing the page answers lands in the shell as typed text. A page at another size resizes the shell
+  first, and a full-screen program redraws for the new size by itself.
 - **Actions:** `list` (the folder's tabs: `id`, `title`, `exited`), `create` (a new tab, answering
   its `id`), and, each with `tab`: `open` (attach, or start a new shell in a tab whose shell ended,
   `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, and `wait` in milliseconds, 25 000 at most and by default; `null` when nothing came in that time; an answer also says the shell's `cols` and `rows`), `resize`
@@ -106,7 +108,7 @@ for instance, closes this one, so closing that one goes back to the conversation
   built into the app, so a phone or tablet without a Nerd Font installed (iOS sees only its system fonts) still
   draws lazygit's and nvim's icons. Rune parses it only once a line holds such an icon.
 - **A tab is attached while the page shows it**, as web mounts only the tab on screen: once the page has measured
-  its room, so the scrollback replays at the size it is shown at (replayed queries are not answered), and again each
+  its room, so the screen comes back at the size it is shown at, and again each
   time it is shown, so the shell takes this device's size back and a full-screen program redraws for it. The page
   comes back to the tab the folder showed last on this device. A reader thread long-polls `read` with a 10-second
   `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order.
