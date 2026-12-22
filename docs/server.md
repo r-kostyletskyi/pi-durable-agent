@@ -221,7 +221,9 @@ POST /api/sessions/title     { session, title }  a name by hand; "" goes back to
 POST /api/sessions/delete    { session }  gone from every list; see [sessions.md](sessions.md#delete)
 POST /api/sessions/seen      { session }  its latest run is seen; see [sessions.md](sessions.md#seen)
 POST /api/messages           { session, text, files, mode? } → { ok, withdrawn }  mode: steer | followUp | interrupt;
-                             withdrawn: what an interrupt took back from the queue, as `/api/abort` answers it
+                             withdrawn: what an interrupt took back from the queue, as `/api/abort` answers it;
+                             image files are fitted to the session model's limits before they are stored
+                             (`fit-input.ts`); the uploaded file keeps the original
 POST /api/queued/withdraw    { session, id } → { result }  result: aborted | already_placed | settled | not_found
                              deletes the `pi.inbox` item; 400 bad id (an unknown session is a 500, as everywhere)
 POST /api/agent              { session, model?, thinkingLevel? }

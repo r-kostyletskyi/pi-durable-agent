@@ -33,7 +33,9 @@ installed and removed live; turn it off in the Extensions dialog to send images 
   mode's `image()`) to the conversation model's limits, before the result is committed, and adds an
   `info` diagnostic saying what changed. Unlike the request pass, it leaves out an image it cannot
   prepare, with a note: a damaged image in the transcript would fail every later request. `read`
-  fits its own images in the core.
+  fits its own images in the core, and so does `POST /api/messages` a person's attachments
+  (`server/fit-input.ts`); this request pass then covers older transcripts and a later model with
+  smaller limits.
 
 ## Native client
 

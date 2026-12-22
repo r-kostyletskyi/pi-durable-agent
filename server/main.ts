@@ -20,6 +20,7 @@ import { idOf } from "./conversation-id.ts";
 import { executionEnv } from "./execution-env.ts";
 import { extensionSessions } from "./extension-sessions.ts";
 import { Extensions } from "./extensions/extensions.ts";
+import { fitInput } from "./fit-input.ts";
 import { type Lifecycle, listen } from "./lifecycle.ts";
 import { shapeModelRequests } from "./model-requests.ts";
 import { observeNewConversations } from "./new-conversations.ts";
@@ -116,7 +117,9 @@ async function boot(): Promise<void> {
     const cwd = process.cwd();
 
     // Without a processor `read` refuses an image over 2000 px; with one it fits it, as Pi does.
-    registry.install(createCodingTools({ images: await createNodePiImages() }));
+    const images = await createNodePiImages();
+
+    registry.install(createCodingTools({ images }));
 
     const extensions = new Extensions({
         notify: (notice) => {
@@ -252,6 +255,12 @@ async function boot(): Promise<void> {
             rootId: () => rootId,
             harness,
             stream: conversations.stream,
+            fitImages: (content, ref) =>
+                fitInput(
+                    content,
+                    ref === undefined ? undefined : models.getModel(ref.provider, ref.modelId),
+                    images,
+                ),
         },
         sessions: {
             sessions,
