@@ -15,7 +15,7 @@ import type {
     ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 
-import type { CommitListener, Host, SessionSendOptions } from "../../server/sdk.ts";
+import type { Host, SessionSendOptions } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
 import autoSessionName, { actions } from "./server.ts";
 import { buildTitleTranscript, parseGeneratedSessionTitle } from "./server/lib.ts";
@@ -197,7 +197,6 @@ function hostOf(options: {
     model?: Model<Api>;
     recorded: Recorded[];
 }) {
-    const commits: CommitListener[] = [];
     const names: string[] = [];
     let name: string | null = options.named ?? null;
 
@@ -205,9 +204,6 @@ function hostOf(options: {
         name: "auto-session-name",
         cwd: options.dir,
         dataDir: options.dir,
-        onCommit: (listener) => {
-            commits.push(listener);
-        },
         sessionTitle: () => Promise.resolve(name),
         sessionName: () => Promise.resolve(name),
         setSessionTitle: (_session, title) => {
@@ -235,11 +231,18 @@ function hostOf(options: {
             }),
     });
 
-    const commit = async (busy: boolean): Promise<void> => {
-        await commits[0]?.({ session: { id: 1, cwd: options.dir }, entries: [], busy });
+    /** Installs the extension, and ends a run of session 1 as the Harness would: the hook's `onRunEnd`. */
+    const runEnds = async (): Promise<void> => {
+        const onRunEnd: unknown = Reflect.get(
+            (await autoSessionName(host)).hooks?.[0]?.handlers ?? {},
+            "onRunEnd",
+        );
+
+        assert.ok(typeof onRunEnd === "function");
+        await Reflect.apply(onRunEnd, undefined, [{}, { conversationId: 1 }]);
     };
 
-    return { host, commit, names };
+    return { host, runEnds, names };
 }
 
 const asked = (recorded: Recorded[]): string => JSON.stringify(recorded[0]?.content ?? "");
@@ -251,11 +254,9 @@ void test("names an unnamed session when a run ends, on a request of its own", a
     try {
         await writeAuto(dir, true);
 
-        const { host, commit, names } = hostOf({ dir, recorded });
+        const { runEnds, names } = hostOf({ dir, recorded });
 
-        await autoSessionName(host);
-        await commit(true);
-        await commit(false);
+        await runEnds();
 
         assert.deepEqual(names, ["Fix the MCP config"]);
         assert.equal(recorded.length, 1);
@@ -301,11 +302,9 @@ void test("leaves a session that was already named alone", async () => {
     try {
         await writeAuto(dir, true);
 
-        const { host, commit, names } = hostOf({ dir, recorded, named: "mine" });
+        const { runEnds, names } = hostOf({ dir, recorded, named: "mine" });
 
-        await autoSessionName(host);
-        await commit(true);
-        await commit(false);
+        await runEnds();
 
         assert.deepEqual(names, []);
         assert.deepEqual(recorded, []);
@@ -319,11 +318,9 @@ void test("names nothing while the setting is off", async () => {
     const recorded: Recorded[] = [];
 
     try {
-        const { host, commit, names } = hostOf({ dir, recorded });
+        const { runEnds, names } = hostOf({ dir, recorded });
 
-        await autoSessionName(host);
-        await commit(true);
-        await commit(false);
+        await runEnds();
 
         assert.deepEqual(names, []);
         assert.deepEqual(recorded, []);
@@ -339,11 +336,9 @@ void test("keeps a name that landed while the title was generated", async () => 
     try {
         await writeAuto(dir, true);
 
-        const { host, commit, names } = hostOf({ dir, recorded, renamedWhile: "chosen by hand" });
+        const { runEnds, names } = hostOf({ dir, recorded, renamedWhile: "chosen by hand" });
 
-        await autoSessionName(host);
-        await commit(true);
-        await commit(false);
+        await runEnds();
 
         assert.deepEqual(names, []);
         assert.equal(recorded.length, 1);
@@ -359,14 +354,12 @@ void test("a failed model call leaves the session unnamed, and the menu item say
     try {
         await writeAuto(dir, true);
 
-        const { host, commit, names } = hostOf({ dir, recorded, stop: "error" });
+        const { host, runEnds, names } = hostOf({ dir, recorded, stop: "error" });
         const generate = actions(host)["generate"];
 
         assert.ok(generate);
 
-        await autoSessionName(host);
-        await commit(true);
-        await commit(false);
+        await runEnds();
 
         assert.deepEqual(names, []);
         assert.deepEqual(recorded.length, 1);

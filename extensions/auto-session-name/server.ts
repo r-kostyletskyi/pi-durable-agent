@@ -8,7 +8,7 @@ import {
     type Model,
     type ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
-import { defineExtension } from "@earendil-works/pi-durable";
+import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
 
 import { type Action, ActionError, type Host } from "../../server/sdk.ts";
 import { messageOf } from "../../shared/guards.ts";
@@ -116,7 +116,6 @@ async function generateTitle(host: Host, session: number): Promise<string> {
 /** The live instance: whether automatic naming is on, and who is naming now. A reload starts from the file. */
 let auto = false;
 const naming = new Set<number>();
-const settled = new Map<number, boolean>();
 
 /**
  * Names a session the run just ended for, unless it has a name already. A name that lands while the
@@ -147,19 +146,15 @@ async function autoName(host: Host, session: number): Promise<void> {
 
 export default async function autoSessionName(host: Host) {
     auto = await readAuto(host.dataDir);
-    settled.clear();
 
-    host.onCommit(async (view) => {
-        const before = settled.get(view.session.id) === true;
-        settled.set(view.session.id, view.busy);
-        // A run ending, not every commit: a session's first commit arrives with no run behind it.
-        if (!before || view.busy) {
-            return;
-        }
-        await autoName(host, view.session.id);
+    return defineExtension({
+        name: host.name,
+        hooks: [
+            hook(GenerationTask, {
+                onRunEnd: (_end, api) => autoName(host, Number(api.conversationId)),
+            }),
+        ],
     });
-
-    return defineExtension({ name: host.name });
 }
 
 export const actions = (host: Host): Record<string, Action> => {
