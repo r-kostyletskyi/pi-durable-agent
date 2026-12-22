@@ -94,14 +94,24 @@ export function StepRow({
                 )}
             </CollapsibleTrigger>
             <CollapsibleContent className={STEP_BODY}>
-                {step.calls === undefined || step.calls.length === 0 ? null : (
-                    <Timeline>
-                        {step.calls.map((call) => (
-                            <StepRow key={call.key} step={call} icons={icons} views={views} />
-                        ))}
-                    </Timeline>
-                )}
-                <StepBody step={step} views={views} />
+                <StepBody
+                    step={step}
+                    views={views}
+                    calls={
+                        step.calls === undefined || step.calls.length === 0 ? null : (
+                            <Timeline>
+                                {step.calls.map((call) => (
+                                    <StepRow
+                                        key={call.key}
+                                        step={call}
+                                        icons={icons}
+                                        views={views}
+                                    />
+                                ))}
+                            </Timeline>
+                        )
+                    }
+                />
             </CollapsibleContent>
         </Collapsible>
     );

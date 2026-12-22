@@ -42,16 +42,25 @@ function Script({ children }: { children: ReactNode }) {
 function argsText(name: string, args: unknown): string {
     const command = name === "bash" ? argOf(args, "command") : undefined;
 
-    return command === undefined ? JSON.stringify(args, null, 2) : `$ ${command}`;
+    if (command !== undefined) {
+        return `$ ${command}`;
+    }
+
+    return args === undefined ? "" : JSON.stringify(args, null, 2);
 }
 
-/** What an open step shows: an edit's diff, a written or read file, or else its arguments and output. */
+/**
+ * What an open step shows: an edit's diff, a written or read file, or else its calls (a script's timeline),
+ * its arguments and output.
+ */
 export function StepBody({
     step,
     views,
+    calls,
 }: {
     step: Extract<Step, { kind: "tool" }>;
     views: readonly FolderToolView[];
+    calls: ReactNode;
 }) {
     const output = step.result?.text.trim() ?? "";
     const path = argOf(step.args, "path");
@@ -80,14 +89,16 @@ export function StepBody({
         );
     }
 
-    const args = views.find((view) => view.id === step.name)?.args(step.args) ?? (
-        <Pre>{argsText(step.name, step.args)}</Pre>
-    );
+    const text = argsText(step.name, step.args);
+    const args =
+        views.find((view) => view.id === step.name)?.args(step.args) ??
+        (text === "" ? null : <Pre>{text}</Pre>);
 
     return (
         <>
+            {calls}
             {/* A script's calls say what it did; the script itself folds away under them. */}
-            {step.calls === undefined || step.calls.length === 0 ? args : <Script>{args}</Script>}
+            {args === null || calls === null ? args : <Script>{args}</Script>}
             {output === "" ? null : (
                 <Pre {...(failed ? { tone: "danger" as const } : {})}>{output}</Pre>
             )}

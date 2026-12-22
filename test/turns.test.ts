@@ -812,6 +812,53 @@ void describe("a script's calls", () => {
         assert.equal(callsSummary(done), "read 1 file, edited 1 file and ran 2 commands");
         assert.deepEqual(outcomeOf(done), { text: "1 failed", tone: "danger" });
         assert.equal(outcomeOf(done.calls?.[0] ?? done), undefined, "a nested call kept no output");
+        assert.deepEqual(
+            outcomeOf(done.calls?.[2] ?? done),
+            { text: "exit 1", tone: "danger" },
+            "a failed call says its error",
+        );
+    });
+
+    void it("change a live turn when a call moves on or a new one starts", () => {
+        // One arguments object, so only a status or the count of calls can tell two turns apart.
+        const args = { command: "x" };
+        const live = (calls: { name: string; status: "running" | "ok" }[]) => {
+            const [turn] = turnsOf(entries, {
+                ...IDLE,
+                busy: true,
+                tools: [
+                    {
+                        callId: "a",
+                        name: "codemode",
+                        status: "running",
+                        calls: calls.map((each) => ({ ...each, args })),
+                    },
+                ],
+            });
+
+            assert.ok(turn !== undefined);
+
+            return turn;
+        };
+        const shown = live([{ name: "bash", status: "running" }]);
+
+        assert.ok(sameTurn(shown, live([{ name: "bash", status: "running" }])), "nothing moved");
+        assert.equal(
+            sameTurn(shown, live([{ name: "bash", status: "ok" }])),
+            false,
+            "a call ended",
+        );
+        assert.equal(
+            sameTurn(
+                shown,
+                live([
+                    { name: "bash", status: "running" },
+                    { name: "bash", status: "running" },
+                ]),
+            ),
+            false,
+            "a call started",
+        );
     });
 
     void it("keep a turn the same when a stored script is read again", () => {
