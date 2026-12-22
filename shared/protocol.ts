@@ -141,6 +141,8 @@ export type ClientLive = {
     compacting?: boolean;
     /** That compaction's last attempt failed and it waits before trying again. */
     compactionRetrying?: boolean;
+    /** The model's last attempt failed with `error`; the next one is due at `at`, Unix milliseconds. */
+    retry?: { at: number; error: string };
     /** The newest failure since a compaction last succeeded: what came before is still what is sent. */
     compactionFailed?: { error: string };
     usage: ClientUsage;

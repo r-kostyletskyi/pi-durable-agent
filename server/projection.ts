@@ -437,6 +437,13 @@ export function projectLive(value: unknown, usage: unknown, inbox: unknown): Cli
         }
     }
 
+    const retry = recordOf(generation?.["retry"]);
+    const due = optionalNumber(retry, "at");
+
+    if (due !== undefined) {
+        out.retry = { at: due, error: stringOf(retry, "error") ?? "" };
+    }
+
     if (live["tools"] !== undefined) {
         out.tools = toolsOf(live["tools"]);
     }

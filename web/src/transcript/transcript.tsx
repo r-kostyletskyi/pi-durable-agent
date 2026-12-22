@@ -13,6 +13,7 @@ import { CompactingMark } from "./compaction/compacting-mark.tsx";
 import { CompactionFailedMark } from "./compaction/compaction-failed-mark.tsx";
 import { LoadingTurn } from "./loading/loading-turn.tsx";
 import { OlderRoom } from "./loading/older-room.tsx";
+import { RetryingMark } from "./retrying-mark.tsx";
 import { SelectionQuote } from "./selection-quote.tsx";
 import { SessionContext } from "./session.ts";
 import { TurnView } from "./turn/turn-view.tsx";
@@ -99,6 +100,10 @@ export function Transcript({
                             <TurnView key={turn.key} turn={turn} onOpenSession={onOpenSession} />
                         ))}
                     </SessionContext>
+
+                    {live.retry === undefined ? null : (
+                        <RetryingMark at={live.retry.at} error={live.retry.error} />
+                    )}
 
                     {live.compacting === true ? (
                         <CompactingMark retrying={live.compactionRetrying === true} />

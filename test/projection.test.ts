@@ -5,6 +5,27 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 
 import { projectEntry, projectLive } from "../server/projection.ts";
 
+void describe("live generation retry", () => {
+    void it("says why the model's attempt failed and when the next one is due, until it starts", () => {
+        const waiting = projectLive(
+            {
+                generation: {
+                    attempt: 2,
+                    retry: { from: 1000, at: 6000, error: "429 overloaded" },
+                },
+            },
+            undefined,
+            undefined,
+        );
+
+        assert.deepEqual(waiting.retry, { at: 6000, error: "429 overloaded" });
+        assert.equal(
+            projectLive({ generation: { attempt: 2 } }, undefined, undefined).retry,
+            undefined,
+        );
+    });
+});
+
 void describe("live compaction", () => {
     void it("says a compaction is running while the harness lists one, and stops when it is done", () => {
         const running = projectLive(

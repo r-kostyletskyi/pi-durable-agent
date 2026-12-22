@@ -179,6 +179,9 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
       read as "live" or "broken", and a compaction is neither. The messages above it stay on screen:
       they are the conversation, they are just no longer what the model is sent. The mark is
       `pi.compaction`'s entry, projected as `kind: "compaction"` and placed by `turnsOf`.
+    - **While the model's attempt waits to be retried**: a `warn` pill at the end of the transcript,
+      `model failed, retrying in 12s`, counting down, with the error in its hint. It comes from
+      `pi.live.generation.retry`, projected as `live.retry`, and goes when the next attempt starts.
     - A person's message: a full-width `panel` block with a `stripe` of `accent` down its left edge,
       not a right-aligned bubble. Its recorded time appears at the bottom right as `HH:mm` in the
       browser's local time zone, beside the content rather than on a separate row. The shared shadcn
