@@ -112,6 +112,10 @@ pub fn view(s: &State, key: &str, text: &str, streaming: bool, quotable: bool, i
         let mut markdown = Markdown::new(text)
             .key(key)
             .scroll_wide(true)
+            // Web's `target="_blank"`: the system browser. A link that is not http, https or mailto opens nothing.
+            .on_link_tx(|_: &mut State, url: &str, tx: &mut Tx| {
+                let _ = tx.open_url(url);
+            })
             .code_frame_key((t.flavour, &held))
             .code_frame(move |card, block| {
                 let id = format!("{prefix}/code-{}", block.index);

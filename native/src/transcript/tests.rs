@@ -411,6 +411,21 @@ fn a_file_a_tool_read_has_a_copy_button_that_shows_its_check_until_it_is_due_to_
 }
 
 #[test]
+fn a_link_in_an_answer_opens_in_the_browser() {
+    let log = r#"{"id":1,"kind":"user","text":"go"},
+        {"id":2,"kind":"assistant","blocks":[{"type":"text","text":"Read [the docs](https://example.com/docs)."}]}"#;
+    let mut rt = runtime(hello(log, false));
+    let (x, y) = rt
+        .find("https://example.com/docs")
+        .expect("the link is drawn");
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!(rt.take_url_requests(), ["https://example.com/docs"]);
+}
+
+#[test]
 fn words_selected_in_an_answer_are_offered_and_quoting_them_goes_to_the_composer() {
     let log = r#"{"id":1,"kind":"user","text":"go"},
         {"id":2,"kind":"assistant","blocks":[{"type":"text","text":"Which of these should I keep? Some more words here."}]}"#;
