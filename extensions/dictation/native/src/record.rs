@@ -11,8 +11,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use pi_durable_agent_native_sdk::Actions;
 use pi_durable_agent_native_sdk::rune::Waker;
 use pi_durable_agent_native_sdk::rune::media::voice::VoiceState;
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
-use pi_durable_agent_native_sdk::rune::media::voice::{Voice, VoiceSpec};
 use pi_durable_agent_native_sdk::serde_json::{Value, json};
 
 use crate::FOLDER;
@@ -102,17 +100,13 @@ impl Drop for Take {
 fn take(stop: &AtomicBool, beat: Option<(&Waker, &AtomicBool)>) -> Result<Vec<f32>, String> {
     allowed()?;
     // Rune's voice unit starts slowly on macOS and rebuilds in a loop on iOS: `queue.rs` says why. Elsewhere it
-    // says it is unsupported.
+    // says it is unsupported: `stream.rs`.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let (voice, mut mic, mut speaker) =
         crate::queue::open(RATE).map_err(|error| format!("No microphone: {error}"))?;
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    let (voice, mut mic, mut speaker) = Voice::open(
-        VoiceSpec::new(RATE, 1)
-            .echo_cancellation(true)
-            .mic_buffer(Duration::from_secs(2)),
-    )
-    .map_err(|error| format!("No microphone: {error}"))?;
+    let (voice, mut mic, mut speaker) = crate::stream::open(RATE, Duration::from_secs(2))
+        .map_err(|error| format!("No microphone: {error}"))?;
     // Queued before the start, so the tone plays as the microphone opens.
     let _ = speaker.push(&tone(true));
     voice.start();

@@ -5,6 +5,8 @@ mod insert;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod queue;
 mod record;
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+mod stream;
 
 use std::thread;
 use std::time::Duration;

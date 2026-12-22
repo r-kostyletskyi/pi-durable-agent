@@ -58,6 +58,9 @@ A file written before `model` and `idleMinutes` existed still reads, taking thei
 - **Not Rune's voice unit** (`rune::media::voice`): on macOS it took about 1.1 s to start, so the first words were
   lost, and on iOS it rebuilds at every route change while each rebuild posts the next one, so a take kept about
   one second in six. The queue has no echo cancellation: the start tone can reach the recording.
+- **Elsewhere** (Windows, Linux, Android) Rune has no voice unit at all, so `native/src/stream.rs` records through
+  Rune's plain `AudioInputStream` (WASAPI on Windows) at 16 kHz mono, resampled by the OS, and plays the tones on an
+  `AudioOutput`. No echo cancellation either; without an output device the tones are skipped.
 - **The words** go in at the caret by `web/insert.ts`'s rules (`native/src/insert.rs`), in whichever
   conversation is open when they come, as one undo step. Opening the home page drops a recording
   unsent, as web's unmounted mic does.
