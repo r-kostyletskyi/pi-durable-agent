@@ -27,7 +27,8 @@ A box inside a region (a card, a code block, a dialog) wears one frame — a squ
 border, and the fill its job picks — and a pane's header is one row: a title on the left, its actions on the right, a rule under it. Both
 are named once, in `web/src/ui/pane.tsx` (`PANE`, `PaneHeader`); positioning, width, drag and
 animation stay with the caller. The transcript's header and a page's are the other row: the two-line
-`min-h-header` with `py-0.5`.
+`min-h-header` with `py-0.5`. Below `lg` the transcript's header puts its line and its items on a
+second row under the title, because a phone has no width for all three side by side.
 
 ## Home
 
