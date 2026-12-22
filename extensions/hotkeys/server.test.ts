@@ -210,7 +210,7 @@ void test("a field that opted into the shell's keys lets the session arrows thro
     assert.equal(step(DEFAULT_KEYMAP, false, ctrlA).armed, true);
 });
 
-void test("a terminal keeps the prefix its own shell needs", () => {
+void test("a terminal keeps every key but the prefix, and passes the prefix twice on", () => {
     // The terminal's textarea: `data-own-keys` on the container, as the panel writes it.
     const terminal = {
         tagName: "TEXTAREA",
@@ -218,8 +218,28 @@ void test("a terminal keeps the prefix its own shell needs", () => {
         closest: (selector: string) => (selector === "[data-own-keys]" ? {} : null),
     };
 
-    assert.equal(fieldKeeps(terminal, DEFAULT_KEYMAP, ctrlA), true);
     assert.equal(fieldKeeps(terminal, DEFAULT_KEYMAP, key("ArrowLeft", { shiftKey: true })), true);
+
+    // The prefix reaches `step` and arms; the key after it is the shell's command, eaten, never the terminal's.
+    assert.equal(fieldKeeps(terminal, DEFAULT_KEYMAP, ctrlA), false);
+    assert.equal(step(DEFAULT_KEYMAP, false, ctrlA).armed, true);
+    assert.deepEqual(step(DEFAULT_KEYMAP, true, key("KeyN")), {
+        armed: false,
+        command: "session.next",
+        consume: true,
+    });
+    assert.deepEqual(step(DEFAULT_KEYMAP, true, key("KeyZ")), {
+        armed: false,
+        command: null,
+        consume: true,
+    });
+
+    // The prefix twice is not consumed: the terminal sees it, so Ctrl+A twice is the shell's Ctrl+A.
+    assert.deepEqual(step(DEFAULT_KEYMAP, true, ctrlA), {
+        armed: false,
+        command: null,
+        consume: false,
+    });
 });
 
 void test("a dialog owns the keyboard, an alert dialog too", () => {

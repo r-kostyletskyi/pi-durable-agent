@@ -38,8 +38,8 @@ never sees them: no tools, prompt sections or hooks.
   succeeded.
 - **Keys.** The shell keeps its keys. The page stops propagation (`attachCustomKeyEventHandler`) so
   the shell's Escape does not reach the app, and its container carries
-  `data-own-keys`, which [Hotkeys](../hotkeys/README.md) reads so even the prefix stays with the
-  shell. `macOptionClickForcesSelection` keeps Option+drag selecting under nvim's mouse mode, and
+  `data-own-keys`, which [Hotkeys](../hotkeys/README.md) reads so the shell keeps every key but
+  the prefix and the key after it; the prefix twice sends it to the shell. `macOptionClickForcesSelection` keeps Option+drag selecting under nvim's mouse mode, and
   `addon-clipboard` handles OSC 52, so a yank in nvim or tmux reaches the clipboard.
   `macOptionIsMeta` is deliberately not set: it would eat Option-typed characters.
 - **Look.** The page reads `--role-sunken`, `--role-ink`, `--role-accent`, `--role-raised` and

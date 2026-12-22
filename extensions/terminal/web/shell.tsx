@@ -160,8 +160,9 @@ export function Shell({
                     return false;
                 }
 
-                // The shell keeps every key it is given: the app closes a panel on Escape and arms its own
-                // prefix on Ctrl+A, and neither may take a key out of a terminal.
+                // The shell keeps every key it is given: the app closes a panel on Escape, and neither may
+                // take a key out of a terminal. Hotkeys' prefix and the key after it never get here: its
+                // window listener runs first and eats them.
                 event.stopPropagation();
 
                 return true;
@@ -476,7 +477,7 @@ export function Shell({
                 />
             )}
 
-            {/* `data-own-keys`: the hotkeys extension leaves every key to a surface that says this. */}
+            {/* `data-own-keys`: the hotkeys extension leaves every key but its prefix to a surface that says this. */}
             <div
                 ref={field}
                 data-own-keys

@@ -56,7 +56,8 @@ defaults above: `{ "prefix": "ctrl+a", "keys": { "<command>": ["<binding>", …]
 - A normal field keeps its keys except the prefix.
 - A field inside `[data-shell-keys]`, including the composer's textarea, also lets unprefixed shell
   shortcuts through, so Shift+Left/Right switches sessions there.
-- A field inside `[data-own-keys]`, such as the terminal, keeps every key, the prefix included.
+- A field inside `[data-own-keys]`, such as the terminal, keeps every key but the prefix and the key after it: the
+  prefix arms there, and pressed twice it reaches the shell, so Ctrl+A twice is the shell's Ctrl+A.
 - Dialogs keep the keyboard unless a prefix sequence was already armed.
 - Composition input and repeated key presses do not run commands.
 
