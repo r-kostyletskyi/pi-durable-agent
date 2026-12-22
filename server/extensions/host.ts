@@ -88,6 +88,7 @@ export function createHost(options: {
     services: HostServices;
     shared: SharedState;
     registrations: Registrations;
+    reinstall: Host["reinstall"];
 }): Host {
     const { folder, services, shared, registrations } = options;
 
@@ -99,6 +100,7 @@ export function createHost(options: {
         onDispose: (dispose) => {
             registrations.disposers.push(dispose);
         },
+        reinstall: options.reinstall,
         resolveModelAuth: services.resolveModelAuth,
         contextWindow: services.contextWindow,
         toolOwner: shared.toolOwner,

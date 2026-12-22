@@ -38,6 +38,18 @@ import { versionHelpersIn } from "./resolve-hook.ts";
 import { newVersion, track, type Version, Versions } from "./versions.ts";
 import { type FolderWatch, watchFolders } from "./watcher.ts";
 
+/** `extension` with each tool call counted against `version`, so the version is not disposed under a running call. */
+function tracked(version: Version, extension: Extension): Extension {
+    // Hooks are not counted: a pause parks one on purpose and its disposer is what lets it go.
+    const tools = extension.tools?.map((tool) => ({
+        ...tool,
+        execute: (...args: Parameters<typeof tool.execute>) =>
+            track(version, () => tool.execute(...args)),
+    }));
+
+    return tools === undefined ? extension : { ...extension, tools };
+}
+
 /** Installed by the core, so no folder may take the name. */
 const RESERVED = new Set(["coding-tools"]);
 
@@ -68,6 +80,8 @@ export class Extensions {
     readonly #fetchWrappers = new Set<FetchWrapper>();
     /** Per folder, the marks its live version put on session rows; dropped with that version. */
     readonly #marks = new Map<string, Map<number, string>>();
+    /** Versions not live yet, and what each asked `host.reinstall` for meanwhile: applied once it is live. */
+    readonly #building = new Map<Version, Extension | undefined>();
 
     get fetchWrappers(): readonly FetchWrapper[] {
         return [...this.#fetchWrappers];
@@ -325,6 +339,7 @@ export class Extensions {
             const groups: FolderGroup[] = [];
             const activations: (() => void)[] = [];
 
+            this.#building.set(attempt, undefined);
             try {
                 const built = await this.#build(
                     folder,
@@ -368,6 +383,7 @@ export class Extensions {
                 }
 
                 await this.#swap(folder, attempt);
+                this.#installLate(folder, attempt);
                 if (changed !== undefined && built !== "disabled") {
                     notices.push({
                         level: "success",
@@ -375,6 +391,7 @@ export class Extensions {
                     });
                 }
             } catch (error) {
+                this.#building.delete(attempt);
                 failed.push({ folder, reason: messageOf(error) });
                 if (changed !== undefined && !this.#disabled.has(folder)) {
                     notices.push({
@@ -503,6 +520,9 @@ export class Extensions {
                 toolOwner: (tool) => this.#toolOwner(tool),
             },
             registrations: { disposers: attempt.disposers, commits, gone, groups, activations },
+            reinstall: (extension) => {
+                this.#reinstall(folder, attempt, extension);
+            },
         });
         const result: unknown = await module.default(host);
 
@@ -530,15 +550,8 @@ export class Extensions {
         const actions = actionsOf(
             typeof module.actions === "function" ? module.actions(host) : module.actions,
         );
-        // Hooks are not counted: a pause parks one on purpose and its disposer is what lets it go.
-        const tools = result.tools?.map((tool) => ({
-            ...tool,
-            execute: (...args: Parameters<typeof tool.execute>) =>
-                track(attempt, () => tool.execute(...args)),
-        }));
-
         return {
-            extension: tools === undefined ? result : { ...result, tools },
+            extension: tracked(attempt, result),
             http: http === undefined ? undefined : (call) => track(attempt, () => http(call)),
             actions:
                 actions === undefined
@@ -551,6 +564,35 @@ export class Extensions {
                       ),
             status: typeof module.status === "function" ? module.status : undefined,
         };
+    }
+
+    /** `host.reinstall`: a live version's extension goes in now, a building one's once it is live. */
+    #reinstall(folder: string, attempt: Version, extension: Extension): void {
+        if (!isExtension(extension) || extension.name !== folder) {
+            throw new Error(`reinstall takes an extension named "${folder}"`);
+        }
+
+        if (this.#building.has(attempt)) {
+            this.#building.set(attempt, tracked(attempt, extension));
+        } else if (this.#versions.live(folder) === attempt) {
+            this.#install(folder, tracked(attempt, extension), []);
+        }
+    }
+
+    /** What a version asked to reinstall before it was live; its own build is installed already. */
+    #installLate(folder: string, attempt: Version): void {
+        const late = this.#building.get(attempt);
+
+        this.#building.delete(attempt);
+        if (late === undefined) {
+            return;
+        }
+
+        try {
+            this.#install(folder, late, []);
+        } catch (error) {
+            this.#log(`extensions: ${folder}: reinstall failed: ${messageOf(error)}`);
+        }
     }
 
     /** The installed folder whose tools include `tool`; undefined for core tools and unknown names. */
