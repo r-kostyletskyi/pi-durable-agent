@@ -12,8 +12,9 @@ call's `code` shows as highlighted JavaScript instead of JSON with escaped newli
 ## Behavior
 
 - A script survives a restart: it resumes where it was, without repeating finished calls.
-- The `codemode` prompt section lists tool declarations up to 3000 tokens, and only when the
-  `codemode` tool is offered.
+- The `codemode` prompt section shows only when the `codemode` tool is offered. It says what the
+  offered tools resolve to in scripts, and lists up to 3000 tokens of declarations of the tools a
+  script can call that the model is not offered.
 - The sandbox closes when a version is replaced or the folder goes, once its running script
   finishes on it, and at once when the server stops. A script a restart interrupts is not failed; it
   replays on the next process's sandbox.

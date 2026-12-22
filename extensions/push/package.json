@@ -9,7 +9,7 @@
         "@types/web-push": "3.6.4"
     },
     "peerDependencies": {
-        "@earendil-works/pi-durable": "1.8.0",
+        "@earendil-works/pi-durable": "1.11.0",
         "react": "^19.3.1"
     }
 }

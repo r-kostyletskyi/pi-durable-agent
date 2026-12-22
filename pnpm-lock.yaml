@@ -15,17 +15,17 @@ importers:
         specifier: 10.0.0
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
@@ -124,14 +124,14 @@ importers:
   extensions/agent-profiles:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -142,8 +142,8 @@ importers:
   extensions/anthropic-subscription:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -151,11 +151,11 @@ importers:
   extensions/auto-session-name:
     dependencies:
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -166,27 +166,27 @@ importers:
   extensions/bash-timeout:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       react:
         specifier: ^19.3.1
         version: 19.3.1
     devDependencies:
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
 
   extensions/bash-view:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -200,14 +200,14 @@ importers:
   extensions/browser:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -218,20 +218,20 @@ importers:
   extensions/cache-hit:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
 
   extensions/caveman:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -242,17 +242,17 @@ importers:
   extensions/codemode:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-codemode':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -260,11 +260,11 @@ importers:
   extensions/context-meter:
     dependencies:
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -275,8 +275,8 @@ importers:
   extensions/dictation:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -290,8 +290,8 @@ importers:
   extensions/files:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -302,8 +302,8 @@ importers:
   extensions/finished:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -311,8 +311,8 @@ importers:
   extensions/git-branch:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -323,8 +323,8 @@ importers:
   extensions/git-history:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@pierre/diffs':
         specifier: 1.7.2
         version: 1.7.2(@shikijs/themes@4.5.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -344,8 +344,8 @@ importers:
   extensions/git-worktree:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -356,8 +356,8 @@ importers:
   extensions/hotkeys:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -369,24 +369,24 @@ importers:
   extensions/image-limit:
     dependencies:
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
     devDependencies:
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
 
   extensions/keep-warm:
     dependencies:
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -401,22 +401,22 @@ importers:
     optionalDependencies:
       '@vantuh/pi-kiro-acp':
         specifier: file:../../../pi-kiro-acp
-        version: file:../pi-kiro-acp(@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7))(@earendil-works/pi-coding-agent@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7))
+        version: file:../pi-kiro-acp(@earendil-works/pi-ai@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7))(@earendil-works/pi-coding-agent@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7))
 
   extensions/mcp:
     dependencies:
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-mcp':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -433,8 +433,8 @@ importers:
         specifier: 10.0.0
         version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -445,8 +445,8 @@ importers:
   extensions/pause:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -457,14 +457,14 @@ importers:
   extensions/ponytail:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -475,17 +475,17 @@ importers:
   extensions/prompt:
     dependencies:
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
 
   extensions/push:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -500,8 +500,8 @@ importers:
   extensions/read-aloud:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -512,20 +512,20 @@ importers:
   extensions/subagents:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-coding-agent':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -536,8 +536,8 @@ importers:
   extensions/tags:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -548,8 +548,8 @@ importers:
   extensions/terminal:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@xterm/addon-clipboard':
         specifier: 0.2.0
         version: 0.2.0
@@ -581,14 +581,14 @@ importers:
   extensions/tokens-per-second:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
 
   extensions/usage-limits:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -599,14 +599,14 @@ importers:
   extensions/web-fetch:
     dependencies:
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(react@19.3.1)(ws@8.22.0)
+        specifier: 1.11.0
+        version: 1.11.0(react@19.3.1)(ws@8.22.0)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       '@mozilla/readability':
         specifier: 0.6.0
         version: 0.6.0
@@ -630,11 +630,11 @@ importers:
   extensions/web-search:
     dependencies:
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
       '@earendil-works/pi-schema':
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.11.0
+        version: 1.11.0
       lucide-react:
         specifier: ^1.88.0
         version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
@@ -856,8 +856,8 @@ packages:
     peerDependencies:
       react: '>=16.8.0'
 
-  '@earendil-works/chord@1.8.0':
-    resolution: {integrity: sha512-IcOdWzd51B1IM4muAKMx5uxO7ymTWf5QOqCRe6DDxG4A8laFSltYBepdrMX1fitks6x7bYLhTkbKGUMfxop9dA==}
+  '@earendil-works/chord@1.11.0':
+    resolution: {integrity: sha512-ImmOl10SKGSQG9m7ohtEGj5u3dG7h6hKjW7Ue0v30mxoxkwN5CxWb5AKKpKmkuppZyTLnZdx+Pc1iB3D7MIBcQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       esbuild: ^0.28.2
@@ -871,46 +871,46 @@ packages:
       ws:
         optional: true
 
-  '@earendil-works/pi-agent-core@1.8.0':
-    resolution: {integrity: sha512-IPhSF+FRO3aM8A2ClvPeCI69Ysdws9LjZGPSlE6ynn4wFpuovaxT2ANZtELUffpAUn6eOrBT9YOioLiW73I0OQ==}
+  '@earendil-works/pi-agent-core@1.11.0':
+    resolution: {integrity: sha512-boAyTmukKuMKiLKhwI23OOiJhADYvlEW7S+hgvZwuSUTwjeBQnuYvfGS6thK02ea5aT9jG3/qX2VEZWhfGKa0A==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-ai@1.8.0':
-    resolution: {integrity: sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==}
-    engines: {node: '>=22.19.0'}
-    hasBin: true
-
-  '@earendil-works/pi-codemode@1.8.0':
-    resolution: {integrity: sha512-J7r96VwJZQfVwhLBGh/1aKbBVLsXluwM7ae/3Bx0FYOATq/dzydPcUGa8Fcev5Ew3foquddudSCGAWAQZkw6JA==}
-    engines: {node: '>=22.19.0'}
-
-  '@earendil-works/pi-coding-agent@1.8.0':
-    resolution: {integrity: sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ+27uKT6SdWRsNjORQgcOz+dBILLep5g==}
+  '@earendil-works/pi-ai@1.11.0':
+    resolution: {integrity: sha512-6quCF6jSNXafeD/zgE7rZR8dahTE31w+UQ4WRCzCxqi3Yuzv3dZrtDbmuwV/QfgCWxUJktvwAGWCRYfvbClyjQ==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@earendil-works/pi-durable@1.8.0':
-    resolution: {integrity: sha512-uG6feiCHefF8TV0iNQ2hNeNtCFzc1j2cZV6YLirH/WVW1YN85+txZoIa1sxUTkntNE4Vye0p+3m7U2OF2euo9A==}
+  '@earendil-works/pi-codemode@1.11.0':
+    resolution: {integrity: sha512-Kt34Hc8aobrXYfbzjKFXrZB4BznAsubtfE3/aSFb0jkhALpQ40cNqWtEIpYRhDf4x7ImmRYiyJNpevbmMBglCA==}
+    engines: {node: '>=22.19.0'}
+
+  '@earendil-works/pi-coding-agent@1.11.0':
+    resolution: {integrity: sha512-fbrXgetaUwe5gn6rU4KUe5kzqZOzuupjmerbTNCa+0KPtkdJpVUkQEMC1WF93T1zT6qC+oOk961uUFKv24WbPA==}
+    engines: {node: '>=22.19.0'}
+    hasBin: true
+
+  '@earendil-works/pi-durable@1.11.0':
+    resolution: {integrity: sha512-QlHKmPuH4u2ck9/aXcYO8uzJK8MSNGPWPzahTT6arBjNqS/HoZAkxiE9OlhRdLz22/AwvuNKwzDI0rQbx8LVKw==}
     engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-images@0.1.1':
     resolution: {integrity: sha512-VJ9BmagUew162uPN8fpHbqeCwNmAzrolbrTtssw8L+Lt+U6MKPjadfGywrLrj1XMxLD56kEXID+2fS6sQYjmvw==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-mcp@1.8.0':
-    resolution: {integrity: sha512-s3vK0TvxuKoK5oWuQhui7XDjn9KA6CYJ1UVZXHMFrj6wISRZAJFnLfHMt7nVZIHbMeflspSOii/sbI2pa1M1yA==}
+  '@earendil-works/pi-mcp@1.11.0':
+    resolution: {integrity: sha512-MgvbfURIOT/ZfwrlivD7a4MtB6St85vhKOkb3FsMVmmJnr7bQP0UfaLkSyzBqjHP7QUjsJxGh89Jw8K5mb0YYQ==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-schema@1.8.0':
-    resolution: {integrity: sha512-RMqRvlbCUIhTDBd9Jlqpyr2Yn07cDncq0CGGeworZP3Ic/MvEspEnK6zbu+KtCzIO5jfVJ3JJqDFICUXOi7QYg==}
+  '@earendil-works/pi-schema@1.11.0':
+    resolution: {integrity: sha512-x2wQrUxVFrieosCDYMOIgZ7OABBbVVTjnpA4nl68yqAiiYE8vY6MwHEzP4kDwBBirbui1EijceexZCqbrit6XA==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-telemetry@1.8.0':
-    resolution: {integrity: sha512-jqDSA1DXSS7zBdXQGZENjqbs9aG0ph4uqjuCzcYqPmYBUJiAontFUvjTH44MCb4TdHrf4JsjAg+v5Jh6MSDTjA==}
+  '@earendil-works/pi-telemetry@1.11.0':
+    resolution: {integrity: sha512-vMX/Y+T+M55ei6l8P5VSteFDLsUHCiAV9CuBob3+H9vTXfDNbABao8qZxTtc+hPMqT+i90A/BuwH5B/DEfqDfg==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-tui@1.8.0':
-    resolution: {integrity: sha512-e3h1m8G9t3D7YlbqjqrukVurH6aAuzzSepNbyP6b8xsyvxEUNe4IKLbxXKMd5g6nHhwbvgZmp8LeKdFZVan6gw==}
+  '@earendil-works/pi-tui@1.11.0':
+    resolution: {integrity: sha512-9o02tJbfWlCpbwZUo/6F/r51kTbqIeM5VirJo2qA7mwbJiM1E6rwsBh465t81JD8vCPdRMSQo98Y3N3Wj/rAfg==}
     engines: {node: '>=22.19.0'}
 
   '@floating-ui/core@1.8.0':
@@ -3512,8 +3512,8 @@ packages:
   minimalistic-assert@1.0.1:
     resolution: {integrity: sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==}
 
-  minimatch@11.0.9:
-    resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
+  minimatch@11.0.13:
+    resolution: {integrity: sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==}
     engines: {node: 20 || >=22}
 
   ms@2.1.3:
@@ -4428,18 +4428,18 @@ snapshots:
       react: 19.3.1
       tslib: 2.8.1
 
-  '@earendil-works/chord@1.8.0(react@19.3.1)(ws@8.22.0)':
+  '@earendil-works/chord@1.11.0(react@19.3.1)(ws@8.22.0)':
     dependencies:
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-telemetry': 1.8.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
     optionalDependencies:
       react: 19.3.1
       ws: 8.22.0
 
-  '@earendil-works/pi-agent-core@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)':
+  '@earendil-works/pi-agent-core@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
-      '@earendil-works/pi-schema': 1.8.0
+      '@earendil-works/pi-ai': 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-schema': 1.11.0
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
       - '@smithy/hash-node'
@@ -4453,13 +4453,13 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)':
+  '@earendil-works/pi-ai@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.7)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-telemetry': 1.8.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
       '@google/genai': 3.6.1
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0
@@ -4479,18 +4479,18 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-codemode@1.8.0':
+  '@earendil-works/pi-codemode@1.11.0':
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-coding-agent@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)':
+  '@earendil-works/pi-coding-agent@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/pi-agent-core': 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
-      '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
-      '@earendil-works/pi-codemode': 1.8.0
-      '@earendil-works/pi-mcp': 1.8.0
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-tui': 1.8.0
+      '@earendil-works/pi-agent-core': 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-ai': 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-codemode': 1.11.0
+      '@earendil-works/pi-mcp': 1.11.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-tui': 1.11.0
       '@silvia-odwyer/photon-node': 0.3.4
       brace-expansion: 5.0.12
       chalk: 6.0.0
@@ -4501,7 +4501,7 @@ snapshots:
       ignore: 7.0.8
       jiti: 2.7.0
       lovely-mermaid: 0.3.3
-      minimatch: 11.0.9
+      minimatch: 11.0.13
       proper-lockfile: 4.1.2
       quickjs-wasi: 3.6.2
       semver: 7.8.5
@@ -4520,14 +4520,14 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-durable@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)':
+  '@earendil-works/pi-durable@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(react@19.3.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/chord': 1.8.0(react@19.3.1)(ws@8.22.0)
-      '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
-      '@earendil-works/pi-codemode': 1.8.0
+      '@earendil-works/chord': 1.11.0(react@19.3.1)(ws@8.22.0)
+      '@earendil-works/pi-ai': 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-codemode': 1.11.0
       '@earendil-works/pi-images': 0.1.1
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-telemetry': 1.8.0
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
       '@silvia-odwyer/photon': 0.3.3
       diff: 8.0.4
     transitivePeerDependencies:
@@ -4547,16 +4547,16 @@ snapshots:
 
   '@earendil-works/pi-images@0.1.1': {}
 
-  '@earendil-works/pi-mcp@1.8.0':
+  '@earendil-works/pi-mcp@1.11.0':
     dependencies:
-      '@earendil-works/pi-schema': 1.8.0
+      '@earendil-works/pi-schema': 1.11.0
       cross-spawn: 7.1.2
 
-  '@earendil-works/pi-schema@1.8.0': {}
+  '@earendil-works/pi-schema@1.11.0': {}
 
-  '@earendil-works/pi-telemetry@1.8.0': {}
+  '@earendil-works/pi-telemetry@1.11.0': {}
 
-  '@earendil-works/pi-tui@1.8.0':
+  '@earendil-works/pi-tui@1.11.0':
     dependencies:
       get-east-asian-width: 1.6.0
       marked: 18.0.11
@@ -6109,11 +6109,11 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@vantuh/pi-kiro-acp@file:../pi-kiro-acp(@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7))(@earendil-works/pi-coding-agent@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7))':
+  '@vantuh/pi-kiro-acp@file:../pi-kiro-acp(@earendil-works/pi-ai@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7))(@earendil-works/pi-coding-agent@1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7))':
     dependencies:
-      '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-ai': 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.22.0)(zod@4.6.7)
     optionalDependencies:
-      '@earendil-works/pi-coding-agent': 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
+      '@earendil-works/pi-coding-agent': 1.11.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(ws@8.22.0)(zod@4.6.7)
     optional: true
 
   '@vitejs/plugin-react@6.3.1(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.0))':
@@ -7033,7 +7033,7 @@ snapshots:
 
   minimalistic-assert@1.0.1: {}
 
-  minimatch@11.0.9:
+  minimatch@11.0.13:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.0.12

@@ -15,7 +15,7 @@ export const meta = {
     description: "Lets the model write a script that calls its tools, in a sandbox.",
 };
 
-/** Tokens of tool declarations the `codemode` section may list: the pi-durable default. */
+/** Tokens of tool declarations the `codemode` section may list, for tools a script can call that the model is not offered. */
 const INLINE_BUDGET = 3000;
 
 export default function codemode(host: Host) {

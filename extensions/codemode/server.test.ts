@@ -186,7 +186,7 @@ void describe("the codemode section", () => {
         const catalog = /<codemode>(.*?)<\/codemode>/s.exec(offered.prompt)?.[1] ?? "";
 
         // `codemode` itself is callable by the model only, so its own declaration is not one a script may call.
-        assert.match(catalog, /### `read`/);
+        assert.match(catalog, /`tools\.read\(\)`/);
         assert.doesNotMatch(catalog, /### `codemode`/);
         assert.doesNotMatch(narrowed.prompt, /<codemode>/);
     });
