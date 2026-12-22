@@ -8,7 +8,8 @@
 use serde_json::Value;
 
 use crate::protocol::{
-    ClientAnswerStats, ClientAttachment, ClientBlock, ClientEntry, ClientLive, ToolStatus,
+    ClientAnswerStats, ClientAttachment, ClientBlock, ClientEntry, ClientLive, ClientNestedCall,
+    NestedStatus, ToolStatus,
 };
 
 /// `Stopped`: the call has no result and never will, its answer was stopped or failed.
@@ -35,6 +36,8 @@ pub struct ToolResult<'a> {
     pub images: usize,
     pub at: Option<f64>,
     pub duration_ms: Option<f64>,
+    /// The calls the tool made itself.
+    pub calls: &'a [ClientNestedCall],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +48,54 @@ pub struct ToolStep<'a> {
     pub args: Option<&'a Value>,
     pub status: StepStatus,
     pub result: Option<ToolResult<'a>>,
+    /// The calls this one made itself (a script's), each a step: from its result, or live while it runs.
+    pub calls: Vec<ToolStep<'a>>,
+    /// Made by another call: its output and diff stayed with that call, so only its arguments, status and
+    /// error are here, and `id` is the caller's.
+    pub nested: bool,
+}
+
+/// The steps of the calls `caller` made itself: a result's text is the call's error, as the output is not kept.
+fn nested<'a>(
+    caller: &str,
+    id: &'a str,
+    entry: u64,
+    calls: &'a [ClientNestedCall],
+) -> Vec<ToolStep<'a>> {
+    calls
+        .iter()
+        .enumerate()
+        .map(|(at, call)| {
+            let status = match call.status {
+                NestedStatus::Running => StepStatus::Running,
+                NestedStatus::Ok => StepStatus::Done,
+                NestedStatus::Error => StepStatus::Error,
+                NestedStatus::Cancelled => StepStatus::Stopped,
+            };
+            ToolStep {
+                key: format!("{caller}/c{at}"),
+                id,
+                name: &call.name,
+                args: Some(&call.args),
+                status,
+                result: matches!(status, StepStatus::Done | StepStatus::Error).then(|| {
+                    ToolResult {
+                        entry,
+                        text: call.error.as_deref().unwrap_or(""),
+                        diff: None,
+                        is_error: status == StepStatus::Error,
+                        truncated: false,
+                        images: 0,
+                        at: None,
+                        duration_ms: call.duration_ms,
+                        calls: &[],
+                    }
+                }),
+                calls: Vec::new(),
+                nested: true,
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -324,6 +375,7 @@ impl<'a> Build<'a> {
                     images,
                     at,
                     duration_ms,
+                    calls,
                     ..
                 } if call_id == call => Some(ToolResult {
                     entry: *id,
@@ -334,6 +386,7 @@ impl<'a> Build<'a> {
                     images: images.len(),
                     at: *at,
                     duration_ms: *duration_ms,
+                    calls,
                 }),
                 _ => None,
             })
@@ -397,13 +450,27 @@ impl<'a> Build<'a> {
             let (step, result_at) = match block {
                 ClientBlock::ToolCall { id, name, args } => {
                     let result = self.result_of(id);
+                    // The result's calls once it is here; while it runs, the ones the live state holds.
+                    let calls = result.map_or_else(
+                        || {
+                            self.live
+                                .tools
+                                .iter()
+                                .find(|tool| tool.call_id == *id)
+                                .map_or(&[][..], |tool| tool.calls.as_slice())
+                        },
+                        |result| result.calls,
+                    );
+                    let entry = result.map_or(0, |result| result.entry);
                     let step = Step::Tool(ToolStep {
+                        calls: nested(&key, id, entry, calls),
                         key,
                         id,
                         name,
                         args: args.as_ref(),
                         status: self.status_of(id, result, can_run),
                         result,
+                        nested: false,
                     });
                     (step, result.and_then(|result| result.at))
                 }
@@ -561,6 +628,70 @@ mod tests {
         assert_eq!(statuses(&turns_of(&log, &idle())[0]), ["Stopped"]);
         assert_eq!(statuses(&turns_of(&log, &busy())[0]), ["Pending"]);
         assert_eq!(statuses(&turns_of(&log, &running)[0]), ["Running"]);
+    }
+
+    #[test]
+    fn a_scripts_calls_are_its_steps_live_while_it_runs_then_as_its_result_kept_them() {
+        let log = entries(
+            r#"[{"id":1,"kind":"user","text":"hi"},
+                {"id":2,"kind":"assistant","blocks":[{"type":"toolCall","id":"a","name":"codemode","args":{"code":"…"}}]}]"#,
+        );
+        let running = ClientLive {
+            tools: serde_json::from_str(
+                r#"[{"callId":"a","name":"codemode","status":"running","calls":[
+                    {"name":"read","args":{"path":"a.ts"},"status":"ok","durationMs":3},
+                    {"name":"bash","args":{"command":"pnpm test"},"status":"running"}]}]"#,
+            )
+            .unwrap(),
+            ..busy()
+        };
+        let calls = |turns: &[Turn]| -> Vec<(String, StepStatus, bool)> {
+            let Item::Activity(group) = &turns[0].items[0] else {
+                panic!("a group")
+            };
+            let Step::Tool(tool) = &group.steps[0] else {
+                panic!("a call")
+            };
+            tool.calls
+                .iter()
+                .map(|call| (call.key.clone(), call.status, call.nested))
+                .collect()
+        };
+        assert_eq!(
+            calls(&turns_of(&log, &running)),
+            [
+                ("t1:a0:0/c0".to_owned(), StepStatus::Done, true),
+                ("t1:a0:0/c1".to_owned(), StepStatus::Running, true),
+            ]
+        );
+
+        let mut done = log.clone();
+        done.extend(entries(
+            r#"[{"id":3,"kind":"toolResult","callId":"a","name":"codemode","text":"ok","isError":false,"calls":[
+                {"name":"read","args":{"path":"a.ts"},"status":"ok"},
+                {"name":"bash","args":{"command":"pnpm test"},"status":"error","error":"exit 1"},
+                {"name":"edit","args":{},"status":"cancelled"}]}]"#,
+        ));
+        let still = idle();
+        let turns = turns_of(&done, &still);
+        assert_eq!(
+            calls(&turns)
+                .into_iter()
+                .map(|(_, status, _)| status)
+                .collect::<Vec<_>>(),
+            [StepStatus::Done, StepStatus::Error, StepStatus::Stopped]
+        );
+        let Item::Activity(group) = &turns[0].items[0] else {
+            panic!("a group")
+        };
+        let Step::Tool(tool) = &group.steps[0] else {
+            panic!("a call")
+        };
+        assert_eq!(
+            tool.calls[1].result.map(|result| result.text),
+            Some("exit 1"),
+            "a failed call's words are its error"
+        );
     }
 
     #[test]

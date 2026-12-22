@@ -139,7 +139,17 @@ pub fn summarize(steps: &[Step], thinking: bool) -> String {
         nouns: Vec<(&'static str, Vec<String>)>,
     }
     let mut did: Vec<Did> = Vec::new();
-    for step in steps {
+    // A script's calls count as what they did, as if Pi had made each one itself.
+    let flat: Vec<Step> = steps
+        .iter()
+        .flat_map(|step| match step {
+            Step::Tool(tool) if !tool.calls.is_empty() => {
+                tool.calls.iter().cloned().map(Step::Tool).collect()
+            }
+            _ => vec![step.clone()],
+        })
+        .collect();
+    for step in &flat {
         let (verb, noun, by): (String, Option<&'static str>, Option<&str>) = match step {
             Step::Thinking { .. } => ("thought".into(), None, None),
             Step::Tool(tool)
@@ -173,9 +183,14 @@ pub fn summarize(steps: &[Step], thinking: bool) -> String {
                 did.len() - 1
             });
         if let (Step::Tool(tool), Some(noun)) = (step, noun) {
-            let thing = by
-                .and_then(|by| arg_of(tool.args, by))
-                .unwrap_or_else(|| tool.id.to_owned());
+            // A nested call shares its caller's id; its key is its own.
+            let thing = by.and_then(|by| arg_of(tool.args, by)).unwrap_or_else(|| {
+                if tool.nested {
+                    tool.key.clone()
+                } else {
+                    tool.id.to_owned()
+                }
+            });
             let nouns = &mut did[at].nouns;
             let slot = nouns
                 .iter()
@@ -401,6 +416,27 @@ fn edit_counts(args: Option<&Value>) -> Option<(usize, usize)> {
     }))
 }
 
+/// What a script's calls did, for its line: "read 2 files and ran 1 command".
+pub fn calls_summary(step: &ToolStep) -> Option<String> {
+    if step.calls.is_empty() {
+        return None;
+    }
+    let steps: Vec<Step> = step.calls.iter().cloned().map(Step::Tool).collect();
+    let line = summarize(&steps, false);
+    let mut chars = line.chars();
+    chars
+        .next()
+        .map(|first| first.to_lowercase().chain(chars).collect())
+}
+
+/// Calls that failed: the step's own, or else the ones it made itself.
+pub fn failed_calls(step: &ToolStep) -> usize {
+    step.calls
+        .iter()
+        .filter(|call| call.status == StepStatus::Error)
+        .count()
+}
+
 /// What a finished call came to: "89 lines", "+3 −1", "no output".
 pub fn outcome_of(step: &ToolStep) -> Option<Outcome> {
     let Some(result) = step.result else {
@@ -408,6 +444,19 @@ pub fn outcome_of(step: &ToolStep) -> Option<Outcome> {
             .then(|| Outcome::said("did not run"))
             .flatten();
     };
+    // A nested call's output stayed with its caller: only a failure has words to show.
+    if step.nested && !result.is_error {
+        return None;
+    }
+    // A script that ran fine but whose calls failed says how many, which its output may not.
+    let failed = failed_calls(step);
+    if failed > 0 && !result.is_error {
+        return Some(Outcome {
+            text: format!("{failed} failed"),
+            tone: Some(Tone::Danger),
+            counts: None,
+        });
+    }
     let text = result.text.trim();
     let command = arg_of(step.args, "command").unwrap_or_default();
     let tests = (step.name == "bash")
@@ -545,7 +594,10 @@ mod tests {
                 images: 0,
                 at: None,
                 duration_ms: None,
+                calls: &[],
             }),
+            calls: Vec::new(),
+            nested: false,
         }
     }
 
@@ -582,6 +634,54 @@ mod tests {
             }),
         ];
         assert_eq!(summarize(&steps, false), "Ran 2 commands");
+    }
+
+    #[test]
+    fn a_scripts_calls_count_as_what_they_did_and_its_line_says_so() {
+        let (a, b, test) = (
+            json(r#"{"path":"a.ts"}"#),
+            json(r#"{"path":"b.ts"}"#),
+            json(r#"{"command":"pnpm test"}"#),
+        );
+        fn call<'a>(name: &'a str, args: &'a Value, at: usize, failed: bool) -> ToolStep<'a> {
+            ToolStep {
+                key: format!("k/c{at}"),
+                nested: true,
+                ..tool(
+                    name,
+                    Some(args),
+                    Some((if failed { "exit 1" } else { "" }, failed)),
+                )
+            }
+        }
+        let script = ToolStep {
+            calls: vec![
+                call("read", &a, 0, false),
+                call("edit", &b, 1, false),
+                call("bash", &test, 2, true),
+                call("bash", &test, 3, false),
+            ],
+            ..tool("codemode", None, Some(("done", false)))
+        };
+
+        assert_eq!(
+            summarize(&[Step::Tool(script.clone())], false),
+            "Read 1 file, edited 1 file and ran 2 commands"
+        );
+        assert_eq!(
+            calls_summary(&script).as_deref(),
+            Some("read 1 file, edited 1 file and ran 2 commands")
+        );
+        assert_eq!(said(&script), ("1 failed".to_owned(), Some(Tone::Danger)));
+        assert_eq!(
+            outcome_of(&script.calls[0]),
+            None,
+            "a nested call kept no output to count"
+        );
+        assert_eq!(
+            said(&script.calls[2]),
+            ("exit 1".to_owned(), Some(Tone::Danger))
+        );
     }
 
     #[test]

@@ -40,6 +40,7 @@ cargo run -- --scene quote --script target/quote.json --out target/quote --frame
 cargo run -- --snap target/modes.png --scene modes     # a run going, the menu of send modes open
 cargo run -- --snap target/queue.png --scene queue     # messages waiting, and the composer's status line
 cargo run -- --snap target/retry.png --scene retry     # the model failed: the countdown to its next attempt
+cargo run -- --snap target/script.png --scene script   # code mode scripts: their calls as steps, a script folded
 cargo run -- --snap target/attach.png --scene attach   # files uploading, up, and failed
 cargo run -- --snap target/attach-menu.png --scene attach-menu   # the attach menu iOS has: photos or files
 cargo run -- --snap target/drop.png --scene drop       # files dragged over the window

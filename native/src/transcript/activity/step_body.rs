@@ -2,10 +2,12 @@
 //! (web's `step-body.tsx`).
 
 use pi_durable_agent_native_sdk::ToolCx;
-use rune::{El, ScrollSpec, col, text};
+use rune::{El, ScrollSpec, col, row, text};
 
+use super::step_row;
 use crate::step_summary::arg_of;
 use crate::theme::{Theme, text as type_};
+use crate::transcript::fold::{chevron, fold};
 use crate::turns::{StepStatus, ToolStep};
 use crate::ui::{code_block, diff};
 use crate::{State, extensions};
@@ -48,11 +50,33 @@ fn args_text(tool: &ToolStep) -> String {
     }
 }
 
+/// A script's code under a line of its own that opens it.
+fn script(s: &State, key: &str, code: El) -> El {
+    let t = &s.theme;
+    let key = format!("{key}/script");
+    let open = s.opened.contains(&key);
+    let header = row()
+        .gap(6.0)
+        .center_y()
+        .hover_fill(t.raised.alpha(0.5))
+        .child(chevron(open, 12.0, t.faint))
+        .child(text("script").font(type_::CODE).color(t.muted));
+    let (trigger, body) = fold(s, &key, "script", header, || code);
+    col()
+        .key(key.clone())
+        .w_full()
+        .gap(6.0)
+        .child(trigger)
+        .children(body)
+}
+
 pub fn view(s: &State, tool: &ToolStep) -> El {
     let t = &s.theme;
     let output = tool.result.map_or("", |result| result.text.trim());
     let path = arg_of(tool.args, "path");
+    // A nested call's content is cut and its output gone: it shows as its arguments.
     let content = match tool.name {
+        _ if tool.nested => None,
         "write" => arg_of(tool.args, "content"),
         "read" if !output.is_empty() => Some(output.to_owned()),
         _ => None,
@@ -93,10 +117,25 @@ pub fn view(s: &State, tool: &ToolStep) -> El {
             )
         });
     let arguments = args_text(tool);
+    let drawn = drawn.or_else(|| (!arguments.is_empty()).then(|| pre(t, &arguments, false)));
+    // A script's calls say what it did; the script itself folds away under them.
+    let (calls, drawn) = if tool.calls.is_empty() {
+        (None, drawn)
+    } else {
+        let last = tool.calls.len() - 1;
+        let calls = col().w_full().children(
+            tool.calls
+                .iter()
+                .enumerate()
+                .map(|(at, call)| step_row::call_line(s, call, at == 0, at == last)),
+        );
+        (Some(calls), drawn.map(|drawn| script(s, &tool.key, drawn)))
+    };
     col()
         .w_full()
         .gap(8.0)
-        .children(drawn.or_else(|| (!arguments.is_empty()).then(|| pre(t, &arguments, false))))
+        .children(calls)
+        .children(drawn)
         .children((!output.is_empty()).then(|| pre(t, output, failed)))
         .children(tool.result.is_some_and(|result| result.truncated).then(|| {
             text("Output cut for the screen.")

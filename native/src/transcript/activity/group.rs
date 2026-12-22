@@ -7,7 +7,7 @@ use rune::{El, col, row, text};
 use super::{group_images, step_row, thought_body};
 use crate::State;
 use crate::format::duration;
-use crate::step_summary::{skill_of, summarize};
+use crate::step_summary::{failed_calls, skill_of, summarize};
 use crate::theme::text::{self as type_, tabular};
 use crate::transcript::badge::{Tone, badge};
 use crate::transcript::fold::{chevron, fold};
@@ -26,11 +26,17 @@ pub fn view(s: &State, group: &Group) -> El {
                 ..
             })
         );
-    let failed = group
+    // A script's failed calls count too; a script that failed with them counts once for them.
+    let failed: usize = group
         .steps
         .iter()
-        .filter(|step| matches!(step, Step::Tool(tool) if tool.status == StepStatus::Error))
-        .count();
+        .map(|step| match step {
+            Step::Tool(tool) => {
+                usize::from(tool.status == StepStatus::Error).max(failed_calls(tool))
+            }
+            Step::Thinking { .. } => 0,
+        })
+        .sum();
     let mut skills: Vec<String> = Vec::new();
     for name in group.steps.iter().filter_map(skill_of) {
         if !skills.contains(&name) {

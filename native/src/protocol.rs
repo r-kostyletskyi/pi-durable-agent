@@ -195,6 +195,9 @@ pub enum ClientEntry {
         at: Option<f64>,
         #[serde(default)]
         duration_ms: Option<f64>,
+        /// The calls the tool made itself, in order: a code mode script's.
+        #[serde(default)]
+        calls: Vec<ClientNestedCall>,
     },
     Compaction {
         id: u64,
@@ -343,6 +346,33 @@ pub enum CommandStatus {
 pub struct ClientTool {
     pub call_id: String,
     pub status: ToolStatus,
+    /// The calls it has made so far, while it runs.
+    #[serde(default)]
+    pub calls: Vec<ClientNestedCall>,
+}
+
+/// A call one tool made of another (a code mode script's `tools.read()`), as a step of its own
+/// (`ClientNestedCall`). `args` holds plain values only, strings cut to 200 characters.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientNestedCall {
+    pub name: String,
+    #[serde(default)]
+    pub args: serde_json::Value,
+    pub status: NestedStatus,
+    #[serde(default)]
+    pub duration_ms: Option<f64>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NestedStatus {
+    Running,
+    Ok,
+    Error,
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]

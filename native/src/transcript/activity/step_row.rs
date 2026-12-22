@@ -5,7 +5,7 @@ use rune::{Color, El, col, el, row, text};
 
 use super::{mark, step_body, thought_body};
 use crate::format::duration;
-use crate::step_summary::{Tone, arg_of, outcome_of, skill_of, subject_of};
+use crate::step_summary::{Tone, arg_of, calls_summary, outcome_of, skill_of, subject_of};
 use crate::theme::{Theme, text as type_, text::semibold, text::tabular};
 use crate::transcript::fold::{fold, fold_with};
 use crate::turns::{Step, StepStatus, ToolStep};
@@ -75,10 +75,18 @@ fn thinking(s: &State, key: &str, words: &str, first: bool, last: bool, streamin
     col().key(key).w_full().child(trigger).children(body)
 }
 
+/// A call a script made, as a line of the script's own timeline.
+pub fn call_line(s: &State, call: &ToolStep, first: bool, last: bool) -> El {
+    tool_line(s, &Step::Tool(call.clone()), call, first, last)
+}
+
 fn tool_line(s: &State, step: &Step, tool: &ToolStep, first: bool, last: bool) -> El {
     let t = &s.theme;
     let skill = skill_of(step);
-    let subject = subject_of(tool.name, tool.args).unwrap_or_default();
+    // A script has no path or command of its own: its line says what its calls did.
+    let subject = subject_of(tool.name, tool.args)
+        .or_else(|| calls_summary(tool))
+        .unwrap_or_default();
     let outcome = outcome_of(tool);
     let took = tool.result.and_then(|result| result.duration_ms);
     let mark = mark::view(
@@ -138,7 +146,8 @@ fn tool_line(s: &State, step: &Step, tool: &ToolStep, first: bool, last: bool) -
         .children(outcome);
     // An edit's card is made when its step is open and its result is here, whichever comes later:
     // parsing a patch is not done for every step that might open.
-    let edit = tool.status != StepStatus::Error
+    let edit = !tool.nested
+        && tool.status != StepStatus::Error
         && (tool.result.is_some_and(|result| result.diff.is_some())
             || (tool.result.is_none() && tool.name == "edit"));
     let (call, path) = (tool.id.to_owned(), arg_of(tool.args, "path"));

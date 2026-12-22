@@ -551,6 +551,44 @@ pub fn tools(s: &mut State) {
     }
 }
 
+/// A code mode script that ended and one still running: their calls as steps, each script folded under them.
+pub fn script(s: &mut State) {
+    sample_list(s);
+    s.epoch = EPOCH;
+    s.now = EPOCH;
+    let at = |ago: f64| EPOCH - ago * 1000.0;
+    let hello = format!(
+        r###"{{"type":"hello","session":1,"more":false,"model":"m","live":{{"busy":true,"tools":[{{"callId":"b","name":"codemode","status":"running","calls":[
+            {{"name":"edit","args":{{"path":"README.md"}},"status":"ok","durationMs":2}},
+            {{"name":"bash","args":{{"command":"pnpm check && pnpm test"}},"status":"running"}}]}}]}},"entries":[
+        {{"id":1,"kind":"user","at":{t0},"text":"Bump the packages and check them."}},
+        {{"id":2,"kind":"assistant","blocks":[
+          {{"type":"toolCall","id":"a","name":"codemode","args":{{"code":"const pkg = await tools.read({{ path: 'package.json' }});\nawait tools.edit({{ path: 'package.json', edits: [] }});\nreturn await tools.bash({{ command: 'pnpm install' }});"}}}}],
+          "stats":{{"model":"claude-sonnet-4-5","stopReason":"toolUse","input":21000,"cached":0,"output":900,"cost":0.061,"startedAt":{t1},"durationMs":6100}}}},
+        {{"id":3,"kind":"toolResult","callId":"a","name":"codemode","text":"Done in 2.5s","isError":false,"at":{t1},"durationMs":4100,"calls":[
+            {{"name":"read","args":{{"path":"package.json"}},"status":"ok","durationMs":3}},
+            {{"name":"edit","args":{{"path":"package.json"}},"status":"ok","durationMs":2}},
+            {{"name":"bash","args":{{"command":"pnpm install --frozen-lockfile"}},"status":"error","durationMs":4000,"error":"Command exited with code 1"}}]}},
+        {{"id":4,"kind":"assistant","blocks":[
+          {{"type":"toolCall","id":"b","name":"codemode","args":{{"code":"await tools.edit({{ path: 'README.md', edits: [] }});\nreturn await tools.bash({{ command: 'pnpm check && pnpm test' }});"}}}}]}}
+    ]}}"###,
+        t0 = at(120.0),
+        t1 = at(100.0),
+    );
+    if let Ok(event) = serde_json::from_str(&hello) {
+        s.conversation.apply(event);
+    }
+    for key in [
+        "t1:a0",
+        "t1:a0:0",
+        "t1:a0:0/c2",
+        "t1:a0:0/script",
+        "t1:a0:1",
+    ] {
+        s.opened.insert(key.into());
+    }
+}
+
 /// `tools`, with edits laid out side by side where the column has room for it.
 pub fn split(s: &mut State) {
     s.diff_layout = crate::diff::DiffLayout::Split;
