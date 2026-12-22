@@ -211,6 +211,8 @@ async function boot(): Promise<void> {
     }
 
     lifecycle.onStop(() => harness.close(context));
+    // Last, once nothing asks for auth: it waits for a running OAuth refresh to save its rotated token.
+    lifecycle.onStop(() => models.dispose());
 
     const root = await harness.root(context, {
         agent: {
