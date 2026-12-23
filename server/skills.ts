@@ -5,7 +5,7 @@
  * project folder holds the same `SKILL.md`, so a project that keeps its skills there needs no copy.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -17,11 +17,12 @@ export function loadSkillsFor(cwd: string): { skills: Skill[]; diagnostics: Reso
     return loadSkills({
         cwd,
         agentDir: getAgentDir(),
+        // Optional places: one that is missing is no news, so Pi is not told about it and does not warn.
         skillPaths: [
             join(cwd, ".agents", "skills"),
             join(cwd, ".kiro", "skills"),
             join(homedir(), ".agents", "skills"),
-        ],
+        ].filter((path) => existsSync(path)),
         includeDefaults: true,
     });
 }

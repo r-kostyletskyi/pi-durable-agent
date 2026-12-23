@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { expandSkillCommand, skillsFor } from "../server/skills.ts";
+import { expandSkillCommand, loadSkillsFor, skillsFor } from "../server/skills.ts";
 
 void test("a project skill is found and /skill:name expands to its body plus the request", () => {
     const cwd = mkdtempSync(join(tmpdir(), "skills-"));
@@ -35,6 +35,18 @@ void test("a project skill is found and /skill:name expands to its body plus the
         assert.match(expanded, /Do the demo\.\n<\/skill>\n\nnow please$/);
         assert.equal(expandSkillCommand("/skill:nope x", skills), "/skill:nope x");
         assert.equal(expandSkillCommand("plain text", skills), "plain text");
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
+});
+
+void test("a project without .agents or .kiro skill folders gets no warning about them", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "skills-"));
+
+    try {
+        const { diagnostics } = loadSkillsFor(cwd);
+
+        assert.ok(!diagnostics.some((diagnostic) => diagnostic.path?.startsWith(cwd)));
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }
