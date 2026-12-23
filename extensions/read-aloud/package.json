@@ -1,0 +1,10 @@
+{
+    "name": "@pi-durable-agent/read-aloud",
+    "private": true,
+    "type": "module",
+    "peerDependencies": {
+        "@earendil-works/pi-durable": "1.11.0",
+        "lucide-react": "^1.88.0",
+        "react": "^19.3.1"
+    }
+}

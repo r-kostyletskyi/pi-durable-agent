@@ -1,7 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { FolderToolIcon, FolderToolView } from "@/extensions.ts";
 import { formatDuration } from "@/lib/format.ts";
-import { outcomeOf, skillOf, subjectOf } from "@/lib/step-summary.ts";
+import { callsSummary, outcomeOf, skillOf, subjectOf } from "@/lib/step-summary.ts";
 import type { Step } from "@/lib/turns.ts";
 import { cn } from "@/lib/utils";
 import { Counts } from "@/ui/diff/counts.tsx";
@@ -9,6 +9,7 @@ import { Counts } from "@/ui/diff/counts.tsx";
 import { Mark } from "./mark.tsx";
 import { StepBody } from "./step-body.tsx";
 import { ThoughtBody } from "./thought-body.tsx";
+import { Timeline } from "./timeline.tsx";
 
 // Not steps: a step's line is 34px, and 13px of indent is what lands the 19px mark's centre on the rule below.
 const STEP_HEAD =
@@ -48,7 +49,8 @@ export function StepRow({
     }
 
     const skill = skillOf(step);
-    const subject = subjectOf(step.name, step.args);
+    // A script has no path or command of its own: its line says what its calls did.
+    const subject = subjectOf(step.name, step.args) ?? callsSummary(step);
     const outcome = outcomeOf(step);
     const took = step.result?.durationMs;
 
@@ -92,7 +94,24 @@ export function StepRow({
                 )}
             </CollapsibleTrigger>
             <CollapsibleContent className={STEP_BODY}>
-                <StepBody step={step} views={views} />
+                <StepBody
+                    step={step}
+                    views={views}
+                    calls={
+                        step.calls === undefined || step.calls.length === 0 ? null : (
+                            <Timeline>
+                                {step.calls.map((call) => (
+                                    <StepRow
+                                        key={call.key}
+                                        step={call}
+                                        icons={icons}
+                                        views={views}
+                                    />
+                                ))}
+                            </Timeline>
+                        )
+                    }
+                />
             </CollapsibleContent>
         </Collapsible>
     );

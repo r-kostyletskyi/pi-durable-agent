@@ -68,8 +68,6 @@ Each has a `README.md` in its folder.
 - [`web-fetch`](extensions/web-fetch/README.md): the `fetch_content` tool, a page as Markdown.
 - [`search-tools`](extensions/search-tools/README.md): read-only `grep`, `find` and `ls`, named as in Pi.
 - [`browser`](extensions/browser/README.md): a real Chromium the model drives, shown in a panel.
-- [`agent-browser`](extensions/agent-browser/README.md): the same `browser` tool on agent-browser,
-  to compare with `browser`; turn one of the two off.
 - [`codemode`](extensions/codemode/README.md): the model scripts its tools in a QuickJS sandbox.
 - [`subagents`](extensions/subagents/README.md): hand a task to another durable agent.
 - [`mcp`](extensions/mcp/README.md): servers from Pi's `mcp.json`.
@@ -78,6 +76,7 @@ Each has a `README.md` in its folder.
 
 - [`prompt`](extensions/prompt/README.md): the rules the agent is told, as system prompt sections.
 - [`caveman`](extensions/caveman/README.md), [`ponytail`](extensions/ponytail/README.md): optional answer styles, off by default.
+- [`agent-profiles`](extensions/agent-profiles/README.md): switch a conversation to a Kiro agent's instructions, beside Send.
 
 **Providers and requests**
 
@@ -99,6 +98,7 @@ Each has a `README.md` in its folder.
 - [`cache-hit`](extensions/cache-hit/README.md), [`context-meter`](extensions/context-meter/README.md), [`tokens-per-second`](extensions/tokens-per-second/README.md), [`usage-limits`](extensions/usage-limits/README.md): meters for cache, context window, output speed and provider limits.
 - [`dictation`](extensions/dictation/README.md): a mic in the composer.
 - [`hotkeys`](extensions/hotkeys/README.md): shortcuts bound to physical keys.
+- [`read-aloud`](extensions/read-aloud/README.md): a Listen button beside Quote, spoken on this machine.
 
 **Panels and pages**
 

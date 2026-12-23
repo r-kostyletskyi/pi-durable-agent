@@ -15,7 +15,15 @@ const FILES = new Set([
     "details.tsx",
     "refs.ts",
 ]);
-const FOLDERS = new Set(["server", "web", "assets", "fixtures", "node_modules"]);
+const FOLDERS = new Set([
+    "server",
+    "web",
+    "shared",
+    "native",
+    "assets",
+    "fixtures",
+    "node_modules",
+]);
 
 type Entry = { name: string; isDirectory: () => boolean };
 
@@ -30,14 +38,18 @@ function strays(entries: Entry[]): string[] {
         .map((entry) => entry.name);
 }
 
-/** The code the browser bundle loads: the entries, `refs.ts`, and everything in `web/` but its tests. */
+/** The code the browser bundle loads: the entries, `refs.ts`, and everything in `web/` and `shared/` but its tests. */
 function browserFiles(root: string): string[] {
     const found = ["web.tsx", "details.tsx", "refs.ts"]
         .map((name) => join(root, name))
         .filter((path) => existsSync(path));
 
-    if (existsSync(join(root, "web"))) {
-        for (const entry of readdirSync(join(root, "web"), {
+    for (const folder of ["web", "shared"]) {
+        if (!existsSync(join(root, folder))) {
+            continue;
+        }
+
+        for (const entry of readdirSync(join(root, folder), {
             recursive: true,
             withFileTypes: true,
         })) {

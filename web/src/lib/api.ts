@@ -5,6 +5,7 @@ import type { FolderLayout } from "../../../shared/folders.ts";
 import { recordOf } from "../../../shared/guards.ts";
 import type {
     ClientHistory,
+    ClientQueued,
     CommandResult,
     DefaultModel,
     ExtensionNotice,
@@ -286,17 +287,18 @@ export async function runCommand(
     return (await response.json()).status;
 }
 
+/** Sends a message: the queued messages an interrupt took back, or undefined when the server refused it. */
 export async function sendMessage(
     session: number,
     text: string,
     files: string[],
     mode?: SendMode,
-): Promise<boolean> {
+): Promise<ClientQueued[] | undefined> {
     const response = await client.api.messages.$post({
         json: { session, text, files, ...(mode === undefined ? {} : { mode }) },
     });
 
-    return response.ok;
+    return response.ok ? (await response.json()).withdrawn : undefined;
 }
 
 /** Takes a waiting message out of `pi.inbox`; answers where it got to, or `undefined` when the call failed. */
@@ -313,8 +315,9 @@ export async function withdrawQueued(
     }
 }
 
-export async function stopRun(session: number): Promise<void> {
-    await client.api.abort.$post({ json: { session } });
+/** Stops the run; answers the messages the person had queued, which the stop took back. */
+export async function stopRun(session: number): Promise<ClientQueued[]> {
+    return (await (await ok(client.api.abort.$post({ json: { session } }))).json()).withdrawn;
 }
 
 /** Asks the supervisor for a new server process; the event stream reconnects on its own. */

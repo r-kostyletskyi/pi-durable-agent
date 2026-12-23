@@ -6,8 +6,8 @@ import { sep } from "node:path";
 /** How long a burst of saves is collected before loading again. */
 const SETTLE_MS = 150;
 
-/** Subfolders of an extension that the server half never loads from: browser code, files read by path, test data. */
-const NOT_SERVER = new Set(["web", "assets", "fixtures"]);
+/** Subfolders of an extension that the server half never loads from: browser and native code, files read by path, test data. */
+const NOT_SERVER = new Set(["web", "native", "assets", "fixtures"]);
 
 export type FolderWatch = { close: () => void };
 
@@ -30,7 +30,8 @@ export function watchFolders(
         if (folder === undefined || folder.startsWith(".") || folder.startsWith("_")) {
             return;
         }
-        // Not the server half: `web/` goes live through Vite, `assets/` and `fixtures/` are read by path.
+        // Not the server half: `web/` goes live through Vite, `native/` is built into the app, `assets/` and
+        // `fixtures/` are read by path.
         if (parts[1] !== undefined && NOT_SERVER.has(parts[1])) {
             return;
         }

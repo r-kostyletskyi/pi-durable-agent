@@ -297,15 +297,31 @@ export type SessionMenuItem = {
     icon?: ReactNode | ((session: SessionSummary) => ReactNode);
     /**
      * Runs for one session; its label stands in a toast while it runs, and the failure's message after.
-     * Left out by an item that only opens `submenu`.
+     * `openPage` opens one of this extension's own pages (`id` is the page's `id`) in that session, at
+     * `sub` when given. Left out by an item that only opens `submenu`.
      */
-    run?: (session: number) => Promise<void>;
+    run?: (session: number, openPage: (id: string, sub?: string) => void) => Promise<void>;
     /**
      * A submenu this item opens instead of running: the core renders a Radix submenu around the
      * component, so it supplies rows (`DropdownMenuItem`) and nothing else. A row that calls
      * `preventDefault()` in its `onSelect` keeps the submenu open. Mounted only while it is open.
      */
     submenu?: ComponentType<SessionItemProps>;
+};
+
+/**
+ * One item an extension adds to a folder header's `⋯` menu, under New session. It is left out of a
+ * folder no session works in itself.
+ */
+export type FolderMenuItem = {
+    id: string;
+    label: string;
+    icon?: ReactNode;
+    /**
+     * Runs for the folder, as a session menu item's `run` does, with the session its pages open in: the
+     * open one when it works in the folder, else the folder's newest that is not archived.
+     */
+    run: (session: number, openPage: (id: string, sub?: string) => void) => Promise<void>;
 };
 
 /**
@@ -316,6 +332,44 @@ export type SessionRowItem = {
     id: string;
     /** A plain function component: a `memo` or `forwardRef` object is rejected. */
     component: ComponentType<SessionItemProps>;
+};
+
+export type SidebarFolderProps = {
+    /** The folder the header names. */
+    cwd: string;
+    /**
+     * Opens one of this extension's own pages (`id` is the page's `id`), at `sub` when given, in a session
+     * of this folder: the open one when it works here, else the newest. Nothing when none works in it.
+     */
+    openPage: (id: string, sub?: string) => void;
+};
+
+/**
+ * A control an extension draws on a folder header of the sidebar, between the session count and the
+ * `⋯`. Small: an icon button (`size="icon-sm"`) fits, and nothing is drawn when there is nothing to show.
+ */
+export type SidebarFolderItem = {
+    id: string;
+    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+    component: ComponentType<SidebarFolderProps>;
+};
+
+export type HomeProps = {
+    /**
+     * Opens one of this extension's own pages (`id` is the page's `id`), at `sub` when given, in the newest
+     * session of the folder `cwd` that is not archived. Nothing when none works in that folder.
+     */
+    openPage: (cwd: string, id: string, sub?: string) => void;
+};
+
+/**
+ * A group on the home page, in the column beside the sessions (under them on a phone): a `GroupHeading` and rows in the home rows' look. It renders
+ * nothing when it has nothing to show.
+ */
+export type HomeItem = {
+    id: string;
+    /** A plain function component: a `memo` or `forwardRef` object is rejected. */
+    component: ComponentType<HomeProps>;
 };
 
 /** The mark of a tool the extension registers, on that tool's steps in the transcript. */
@@ -331,6 +385,15 @@ export type ToolView = {
     id: string;
     /** The arguments as the model sent them, unchecked; `null` leaves the JSON in place. */
     args: (args: unknown) => ReactNode;
+};
+
+/** A button beside Quote on a selection inside an answer. */
+export type SelectionItem = {
+    id: string;
+    label: string;
+    icon: LucideIcon;
+    /** Takes the selected words, trimmed; the selection is cleared before it runs. */
+    run: (text: string) => void;
 };
 
 /** What a folder's `web.tsx` default-exports. */
@@ -350,6 +413,10 @@ export type WebExtension = {
     sessionMenu?: SessionMenuItem[];
     sessionRow?: SessionRowItem[];
     sessionFilter?: SessionFilterItem[];
+    sidebarFolder?: SidebarFolderItem[];
+    home?: HomeItem[];
+    folderMenu?: FolderMenuItem[];
+    selection?: SelectionItem[];
 };
 
 /** A details.tsx component in the Extensions dialog, also available while disabled. */

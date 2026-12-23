@@ -1,7 +1,7 @@
 # Terminal
 
 Real shells in the session's folder, in tabs on the Terminal page: `node-pty` for the PTY,
-`@xterm/xterm` with `addon-fit`, `addon-unicode11` and `addon-clipboard` for the screen. The agent
+`@xterm/headless` with `addon-serialize` for its screen on the server, `@xterm/xterm` with `addon-fit`, `addon-search`, `addon-unicode11` and `addon-clipboard` for the page's screen. The agent
 never sees them: no tools, prompt sections or hooks.
 
 ## Usage
@@ -10,6 +10,19 @@ never sees them: no tools, prompt sections or hooks.
   (`extension.terminal.open`, rebindable in `data/hotkeys.json`). The page takes the conversation's
   place, as Git history does; the button sits before Git history's badge and shows how many tabs the folder has in an accent badge on its top right corner. A folder with none gets
   its first tab when the page opens.
+- **New terminal** in a folder's `⋯` menu or a session's starts a shell in that folder and opens the
+  Terminal page on it, in that session (for a folder: the open one when it works there, else the
+  newest).
+- **From the sidebar.** A folder with tabs shows a terminal icon on its header with their count.
+  Hovering it with a mouse opens the list of its tabs (a tap or Enter opens it too); picking one opens
+  the Terminal page on that tab, in the open session when it works in the folder, else the folder's
+  newest. A mouse click on the icon opens the Terminal page straight away, on the folder's last tab
+  shown, or its oldest when none was shown since the page loaded. While the Terminal page is open, the tab on screen is filled in its folder's list, as the
+  open session's row is. The headers read one list of every folder's tabs (`folders`), polled every 3 seconds while
+  the page is shown, so a new tab shows there within that time.
+- **From the home page.** In the column right of the sessions (under them on a phone), a Terminals group lists every folder that has tabs, by the
+  folder's own name, with its tabs under it; a row opens the Terminal page on that tab, in the
+  folder's newest session. It reads the same list the sidebar does.
 - **Tabs.** `+` starts a new shell in a new tab; a tab's title is what runs in it now (`zsh`, `node`,
   `nvim`), re-read every 2 seconds. Close (the `×` in the toolbar) ends the tab's shell and the tab;
   closing the last tab returns to the conversation. Each tab also has its own `×` beside its title,
@@ -25,10 +38,17 @@ never sees them: no tools, prompt sections or hooks.
   succeeded.
 - **Keys.** The shell keeps its keys. The page stops propagation (`attachCustomKeyEventHandler`) so
   the shell's Escape does not reach the app, and its container carries
-  `data-own-keys`, which [Hotkeys](../hotkeys/README.md) reads so even the prefix stays with the
-  shell. `macOptionClickForcesSelection` keeps Option+drag selecting under nvim's mouse mode, and
+  `data-own-keys`, which [Hotkeys](../hotkeys/README.md) reads so the shell keeps every key but
+  the prefix and the key after it; the prefix twice sends it to the shell. `macOptionClickForcesSelection` keeps Option+drag selecting under nvim's mouse mode, and
   `addon-clipboard` handles OSC 52, so a yank in nvim or tmux reaches the clipboard.
   `macOptionIsMeta` is deliberately not set: it would eat Option-typed characters.
+- **Find** is a bar under the tabs, opened by `⌘F` on macOS or Ctrl+Shift+F elsewhere (Ctrl+F stays the
+  shell's): `addon-search` over the screen and its scrollback, case-insensitive, with "k of n" or "No
+  results". Typing picks the newest hit; Enter or the up arrow goes to older output, the down arrow to
+  newer; Escape or `×` closes it and gives the keyboard back to the screen. Hits are outlined in `--role-warn`
+  and the picked one is filled in `--role-raised` with an `--role-accent` outline (the addon takes only
+  `#RRGGBB`, which the theme's names are; a filled `warn` would hide the text in the dark flavours). The
+  picked hit is a selection, which the page does not copy.
 - **Look.** The page reads `--role-sunken`, `--role-ink`, `--role-accent`, `--role-raised` and
   Catppuccin's palette names out of `getComputedStyle(document.documentElement)`, and re-reads them
   when `data-flavour` moves. The font mirrors the Ghostty config (`~/.config/ghostty/config.ghostty`):
@@ -51,20 +71,22 @@ node-pty builds from source the bit is already set and the step does nothing.
   `TMUX`, `FORCE_COLOR`, `CLAUDECODE`, `PI_*` and `VSCODE_*`, so the shell does not think it runs
   inside the agent or an editor.
 - **Output is a buffer and a number.** `seq` counts every character the shell has sent since it
-  started; the buffer keeps the last 256 KB. `open` answers the scrollback and its `seq`; `read` takes
+  started; the buffer keeps the last 256 KB. `read` takes
   `after` and long-polls up to 25 seconds for the rest, one answer per burst (output arriving within
   8 ms of the first leaves together). A reader older than the buffer gets what is left and carries on
   from the new `seq`. Each reader keeps its own `after`, so two pages on one tab both see everything.
   Only the active tab is mounted, so a page holds one read, not one per tab (a browser allows six
   connections to one host); a failed read is retried every 2 seconds from the same `after`.
-- **Attaching again repaints.** The replayed scrollback holds queries a program once sent (OSC 11,
-  DECRQM); the page drops xterm's answers to them until the replay is written, so they never reach
-  the shell as typed text (keys pressed in that moment are dropped too). When the foreground is not
-  the shell, `open` sets the size one row off and back 100 ms later, so `nvim` or `lazygit` redraws
-  the whole screen instead of leaving what the 256 KB buffer cut in half.
+- **Attaching gets the screen, not the output.** Each shell also feeds `@xterm/headless`, and `open`
+  answers its screen through `@xterm/addon-serialize`: the last 1000 lines of scrollback, the full-screen
+  buffer, colours, the cursor, and the modes a program set long ago (mouse tracking, bracketed paste,
+  application cursor keys), with the `seq` it is current to. The addon has no mouse encoding, so the server
+  watches `?1006`, `?1015` and `?1016` itself and appends the one in force. The snapshot holds no queries,
+  so nothing the page answers lands in the shell as typed text. A page at another size resizes the shell
+  first, and a full-screen program redraws for the new size by itself.
 - **Actions:** `list` (the folder's tabs: `id`, `title`, `exited`), `create` (a new tab, answering
   its `id`), and, each with `tab`: `open` (attach, or start a new shell in a tab whose shell ended,
-  `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, `null` when nothing came), `resize`
+  `{ cols, rows }`), `write` (`{ data }`), `read` (`{ after }`, and `wait` in milliseconds, 25 000 at most and by default; `null` when nothing came in that time; an answer also says the shell's `cols` and `rows`), `resize`
   (`{ cols, rows }`), `state` (the shell's name and the foreground program's, from `pty.process`),
   `close` (kill, keep the tab) and `remove` (kill, drop the tab). Sizes are integers from 1 to 32767,
   tabs whole numbers from 1; every other argument is checked at the boundary and refused with a 400.
@@ -74,6 +96,59 @@ node-pty builds from source the bit is already set and the step does nothing.
 - **Ending a shell ends its process group.** `close`, `remove`, a reload, and the deletion of the last
   session that used the folder's terminal (`host.onSessionGone`) send `SIGHUP` to the shell's group
   and `SIGKILL` two seconds later if it is still there.
+
+## Native client
+
+`native/` draws the header's terminal button with the folder's tab count, and the Terminal page in the conversation's
+place: the tabs with their titles and own `×`, `+`, and the screen of the tab shown. It talks to the same actions, so
+web and the native client see the same shells. The page belongs to the session it was opened in: opening another
+session shows that session's conversation, as web's does. One page shows at a time: opening another, Git history
+for instance, closes this one, so closing that one goes back to the conversation.
+
+- **The screen is Ghostty's.** `libghostty-vt` (Ghostty's VT core, built from source by Zig 0.17: `brew install zig`)
+  parses what the shell sends, answers its queries (device attributes, size reports) and encodes keys for the modes
+  the shell asked for (application cursor keys, bracketed paste, modifyOtherKeys, the Kitty keyboard protocol).
+  Rune's `grid` draws it, rebuilding only the rows Ghostty marks changed. Colours are the theme's: `ink`, `sunken`,
+  `accent` for the cursor, and `Theme::ansi` for the ANSI sixteen, as web's `terminal-theme.ts` maps them. The type
+  is web's: `JetBrainsMonoNL Nerd Font` Light 14.5, else `JetBrainsMono Nerd Font`, else the app's JetBrains Mono.
+  The icons (Private Use Area) fall back to `assets/SymbolsNerdFont-Regular.ttf`, Nerd Fonts' Symbols Only v3.5.1
+  built into the app, so a phone or tablet without a Nerd Font installed (iOS sees only its system fonts) still
+  draws lazygit's and nvim's icons. Rune parses it only once a line holds such an icon.
+- **A tab is attached while the page shows it**, as web mounts only the tab on screen: once the page has measured
+  its room, so the screen comes back at the size it is shown at, and again each
+  time it is shown, so the shell takes this device's size back and a full-screen program redraws for it. The page
+  comes back to the tab the folder showed last on this device. A reader thread long-polls `read` with a 10-second
+  `wait` (the client's requests time out at 15) and a writer thread sends keys and sizes in order.
+- **The device in use has the size.** Every answer says the size the shell has (`cols`, `rows`); when another
+  device's page resized it, a key, a paste, a press or the window coming to the front gives it this page's size
+  back. So does `open`'s answer, when the page was measured again while it was on its way.
+- **Keys** go to the shell except `⌘` chords on macOS; `⌘V` or Ctrl+Shift+V pastes, `⌘C` or Ctrl+Shift+C copies the
+  selection, `⌘F` or Ctrl+Shift+F finds (`⌘` only on macOS). Ctrl alone is the shell's: Ctrl+V is its quoted
+  insert, not a paste. A Ctrl chord goes by the physical key, so on another layout Ctrl+С is still `^C`. The input method works at the cursor (dead keys, CJK, dictation,
+  a phone's keyboard); a multi-line commit goes in as a paste. A held key repeats: on macOS the half registers
+  `ApplePressAndHoldEnabled = NO`, so the accent popup is off app-wide (the composer too) unless the user set it. The screen's key starts with the SDK's `OWN_KEYS`, so
+  [Hotkeys](../hotkeys/README.md) leaves it every key but its prefix and the key after it: the prefix twice sends it
+  to the shell.
+- **The pointer.** A press and drag selects, two clicks a word, three a line, Option (Alt) a block; the selection
+  is filled in `raised`, web's selection colour, and copied when the button is let go. `⌘`-click (Ctrl-click elsewhere) opens the link under it: the
+  program's own (OSC 8), else an `http(s)://` address written there, across the rows it wrapped onto. A program that
+  reads the mouse (nvim's `mouse=a`, htop) gets presses, drags and the wheel; Shift selects anyway. Otherwise the
+  wheel scrolls the scrollback, or sends arrow keys to a full-screen program; a finger scrolls the same way.
+- **Find** is a bar under the tabs: Ghostty's search over the screen and its scrollback (ASCII letters in either
+  case), the hits on screen tinted in `warn`, the picked one selected and scrolled to, "k of n", Enter or the up
+  arrow for older, the down arrow for newer, Escape or `×` to close.
+- **A phone's key row** under the screen, while a finger drives the window: Esc, Ctrl (held for the next key), Tab,
+  the arrows, `|`, `~`, `/` and `-`. A press on it gives the keyboard back to the screen.
+- **Where folders are listed.** A folder with tabs shows the terminal icon and their count on its header in the
+  session list; a press opens the page on its last tab shown, or its oldest. The home page lists them under
+  Terminals, a row per tab. A folder's and a session's menu have "New terminal". Each opens the folder's session
+  (the open one when it works there, else the folder's newest) and the page. The folders are read every 3 seconds
+  (`folders`). The command `extension.terminal.open` is the header button's, for Hotkeys' `prefix+t`.
+- **Close** asks `state` first and shows web's question when a program other than the shell runs; the folder's only
+  tab goes with its shell and closes the page; a stopped shell offers "Start a new shell".
+- **Unlike web**: the folder icon opens the page at once, with a mouse or a finger, where web lists the tabs on
+  hover or tap first; the home page's group is under the sessions, not in a column beside them. Mouse motion with
+  no button held is not reported (any-event tracking, 1003).
 
 ## Limits
 

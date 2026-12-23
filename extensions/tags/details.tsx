@@ -1,5 +1,5 @@
 import { Pencil, Trash2 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Alert } from "@/components/ui/alert.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -69,6 +69,27 @@ export default function Details({ enabled, installed }: ExtensionDetailsProps) {
     const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const renameInput = useRef<HTMLInputElement | null>(null);
+
+    // Escape cancels a rename. The dialog closes on Escape from a document capture listener, so only a window
+    // capture listener reaches the key first.
+    useEffect(() => {
+        const cancel = (event: KeyboardEvent): void => {
+            if (
+                event.key === "Escape" &&
+                !event.isComposing &&
+                event.target === renameInput.current
+            ) {
+                event.stopPropagation();
+                setRenaming(null);
+            }
+        };
+
+        window.addEventListener("keydown", cancel, { capture: true });
+        return () => {
+            window.removeEventListener("keydown", cancel, { capture: true });
+        };
+    }, []);
 
     // `useTags` swallows a failed read, because a row has nothing to say about one; here it is said.
     useEffect(() => {
@@ -193,6 +214,7 @@ export default function Details({ enabled, installed }: ExtensionDetailsProps) {
                                             maxLength={MAX_NAME}
                                             disabled={busy}
                                             ref={(node) => {
+                                                renameInput.current = node;
                                                 node?.focus();
                                             }}
                                             onChange={(event) => {

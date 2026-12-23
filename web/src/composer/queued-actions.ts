@@ -35,10 +35,21 @@ export async function editQueued(
         focus: () => void;
     },
 ): Promise<void> {
-    if (!(await takeQueued(sessionId, item))) {
-        return;
+    if (await takeQueued(sessionId, item)) {
+        restoreQueued(sessionId, item, back);
     }
+}
 
+/** Puts a message that left the queue back in the composer, below a draft already there. */
+export function restoreQueued(
+    sessionId: string,
+    item: ClientQueued,
+    back: {
+        setMode: (mode: SendMode) => void;
+        setFiles: (update: (current: Pending[]) => Pending[]) => void;
+        focus: () => void;
+    },
+): void {
     const draft = composerDraft(sessionId).trim();
     // A quote comes back as a quote, not as the `>` lines it was sent as.
     const written = splitQuote(item.text);

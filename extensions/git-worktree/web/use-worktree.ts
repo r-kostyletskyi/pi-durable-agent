@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { toast } from "@/lib/toast.ts";
 import { callAction } from "@/sdk/actions.ts";
 import type { StatusProps } from "@/sdk/types.ts";
 
@@ -14,6 +15,7 @@ export function useWorktree(session: StatusProps["session"]): {
     setWorktree: (worktree: WorktreeState | null) => void;
 } {
     const [found, setFound] = useState<WorktreeState | null>(null);
+    const shown = useRef<string | null>(null);
     const id = session?.id ?? null;
     const cwd = session?.cwd ?? null;
     const busy = session?.busy ?? false;
@@ -31,6 +33,12 @@ export function useWorktree(session: StatusProps["session"]): {
             }
 
             if (alive) {
+                // A new name is a worktree change, made here or anywhere else; a session's first read is not.
+                if (read !== null && shown.current !== null && read.name !== shown.current) {
+                    toast.success(`Worktree: ${read.name}`);
+                }
+
+                shown.current = read?.name ?? shown.current;
                 setFound(read);
             }
         })();

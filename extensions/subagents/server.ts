@@ -1,7 +1,7 @@
 /**
  * Subagents, after Pi Durable's example 23: each agent is its own conversation, owned by a background
  * anchor task, so the parent's Stop never reaches it and the parent is not kept busy by it. Every
- * message to an agent is a background reporter task that submits it, waits for the answer, and posts
+ * message to an agent is a background reporter task that submits it, parks until the answer, and posts
  * the answer back to the parent as input. Request IDs keep a restart from sending either twice.
  */
 

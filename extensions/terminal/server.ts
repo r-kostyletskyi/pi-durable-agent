@@ -11,18 +11,20 @@
 import { basename } from "node:path";
 
 import { defineExtension } from "@earendil-works/pi-durable";
+import { SerializeAddon } from "@xterm/addon-serialize";
+import headless from "@xterm/headless";
 import { spawn, type IPty } from "node-pty";
 
 import { ActionError, type Action, type ActionCall, type Host } from "../../server/sdk.ts";
 import { recordOf } from "../../shared/guards.ts";
-import type { Output, Running, Size, Tab } from "./refs.ts";
+import type { FolderTabs, Output, Running, Size, Tab } from "./refs.ts";
 
 export const meta = {
     title: "Terminal",
     description: "Shells in the session's folder, in tabs: real PTYs you type into.",
 };
 
-/** The scrollback a panel gets when it attaches: the last screens and more. */
+/** The output a reader that fell behind can still catch up on. */
 const BUFFER = 256 * 1024;
 /** How long a read waits for output before it answers that nothing came. */
 const POLL_MS = 25_000;
@@ -30,8 +32,8 @@ const POLL_MS = 25_000;
 const BATCH_MS = 8;
 /** How long a shell that ignores the hangup gets before its process group is killed outright. */
 const KILL_MS = 2000;
-/** How long the one-row-off size lasts on attach, so the program handles it before the real size returns. */
-const NUDGE_MS = 100;
+/** Mouse encodings the serialize addon does not restore: without them a click past column 223 is lost. */
+const ENCODINGS = [1006, 1015, 1016];
 const MAX_SIDE = 32_767;
 /** The size a new tab starts at: its page resizes it as soon as it has measured the screen. */
 const START: Size = { cols: 80, rows: 24 };
@@ -103,6 +105,10 @@ class Shell {
     #killer: NodeJS.Timeout | undefined;
     #batched = false;
     #size: Size;
+    /** What the shell has drawn, kept here so a page that attaches gets the screen and its modes, not a cut tail. */
+    readonly #screen: headless.Terminal;
+    readonly #serialize = new SerializeAddon();
+    #encoding: number | undefined;
 
     /** `onExit` hears the shell ending by itself, not by `dispose`. */
     constructor(cwd: string, size: Size, onExit: () => void) {
@@ -114,6 +120,23 @@ class Shell {
             env: environment(),
         });
         this.#size = size;
+        // `parser`, which watches the mouse encoding below, is proposed API: without the flag it throws.
+        this.#screen = new headless.Terminal({ ...size, allowProposedApi: true });
+        this.#screen.loadAddon(this.#serialize);
+        this.#screen.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
+            this.#encoding =
+                params.find((p): p is number => typeof p === "number" && ENCODINGS.includes(p)) ??
+                this.#encoding;
+
+            return false;
+        });
+        this.#screen.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => {
+            if (params.some((p) => p === this.#encoding)) {
+                this.#encoding = undefined;
+            }
+
+            return false;
+        });
 
         this.#pty.onData((data) => {
             this.#push(data);
@@ -147,11 +170,16 @@ class Shell {
         // The buffer's first character, so a reader that fell behind it gets what is left from its start.
         const from = Math.max(0, after - (this.#seq - this.#data.length));
 
-        return { seq: this.#seq, data: this.#data.slice(from), exited: this.#exited };
+        return {
+            seq: this.#seq,
+            data: this.#data.slice(from),
+            exited: this.#exited,
+            ...this.#size,
+        };
     }
 
-    /** The output after `after`, or the wait for it: null when nothing came in 25 seconds. */
-    async read(after: number): Promise<Output | null> {
+    /** The output after `after`, or the wait for it: null when nothing came in `wait` milliseconds. */
+    async read(after: number, wait: number): Promise<Output | null> {
         if (this.#seq > after || this.#exited) {
             return this.output(after);
         }
@@ -163,7 +191,7 @@ class Shell {
                 timer: setTimeout(() => {
                     this.#waiters.splice(this.#waiters.indexOf(waiter), 1);
                     answer(null);
-                }, POLL_MS),
+                }, wait),
             };
 
             this.#waiters.push(waiter);
@@ -180,28 +208,27 @@ class Shell {
         if (!this.#exited) {
             this.#size = size;
             this.#pty.resize(size.cols, size.rows);
+            this.#screen.resize(size.cols, size.rows);
         }
     }
 
-    /**
-     * Makes a full-screen program (nvim, lazygit) repaint for a page that attaches: the replayed buffer
-     * may start mid-screen. A program redraws only on a size that changed, so the size goes one row off and back.
-     */
-    redraw(): void {
-        const { shell, foreground } = this.running();
+    /** The screen as the shell drew it, with its scrollback and modes, and the `seq` it is current to. */
+    async snapshot(): Promise<Output> {
+        const seq = this.#seq;
 
-        if (foreground === shell) {
-            return;
-        }
+        // The headless parser runs behind the PTY: an empty write calls back once everything before it is parsed.
+        await new Promise<void>((parsed) => {
+            this.#screen.write("", parsed);
+        });
 
-        const { cols, rows } = this.#size;
+        const mouse = this.#encoding === undefined ? "" : `\x1b[?${String(this.#encoding)}h`;
 
-        this.#pty.resize(cols, rows > 1 ? rows - 1 : rows + 1);
-        setTimeout(() => {
-            if (!this.#exited) {
-                this.#pty.resize(this.#size.cols, this.#size.rows);
-            }
-        }, NUDGE_MS).unref();
+        return {
+            seq,
+            data: this.#serialize.serialize() + mouse,
+            exited: this.#exited,
+            ...this.#size,
+        };
     }
 
     dispose(): void {
@@ -237,6 +264,7 @@ class Shell {
     #push(data: string): void {
         this.#data += data;
         this.#seq += data.length;
+        this.#screen.write(data);
 
         if (this.#data.length > BUFFER) {
             this.#data = tail(this.#data, BUFFER);
@@ -344,13 +372,22 @@ export const actions = (host: Host): Record<string, Action> => {
         }
     });
 
+    const tabsOf = (folder: Folder): Tab[] =>
+        [...folder.shells].map(([id, shell]) => ({
+            id,
+            title: shell.running().foreground,
+            exited: shell.exited,
+        }));
+
     return {
         list(call): Tab[] {
-            return [...folderOf(call).shells].map(([id, shell]) => ({
-                id,
-                title: shell.running().foreground,
-                exited: shell.exited,
-            }));
+            return tabsOf(folderOf(call));
+        },
+
+        folders(): FolderTabs[] {
+            return [...folders.values()]
+                .filter((folder) => folder.shells.size > 0)
+                .map((folder) => ({ cwd: folder.cwd, tabs: tabsOf(folder) }));
         },
 
         create(call) {
@@ -376,14 +413,13 @@ export const actions = (host: Host): Record<string, Action> => {
 
             if (!shell.exited) {
                 shell.resize(size);
-                shell.redraw();
 
-                return shell.output(0);
+                return shell.snapshot();
             }
 
             shell.dispose();
 
-            return start(folder, tab, size).output(0);
+            return start(folder, tab, size).snapshot();
         },
 
         write(call) {
@@ -409,7 +445,16 @@ export const actions = (host: Host): Record<string, Action> => {
                 throw new ActionError("after must be a whole number of characters");
             }
 
-            return shellOf(call).read(after);
+            // A client whose requests time out sooner (the native one's 15 seconds) asks for a shorter wait.
+            const wait = recordOf(call.args)?.["wait"] ?? POLL_MS;
+
+            if (typeof wait !== "number" || !Number.isInteger(wait) || wait < 1 || wait > POLL_MS) {
+                throw new ActionError(
+                    `wait must be a whole number of milliseconds from 1 to ${String(POLL_MS)}`,
+                );
+            }
+
+            return shellOf(call).read(after, wait);
         },
 
         resize(call) {

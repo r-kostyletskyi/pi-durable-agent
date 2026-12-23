@@ -1,7 +1,7 @@
 # Git history & review
 
 A **Git history** page in place of the conversation, with a header badge for uncommitted changes and
-Push, and an embedded Plannotator review of a commit or the working tree. It runs in the selected session's working folder, never a browser-supplied path.
+Push, a fast-forward Pull, and an embedded Plannotator review of a commit or the working tree. It runs in the selected session's working folder, never a browser-supplied path.
 
 ## Usage
 
@@ -65,7 +65,7 @@ opening disabled, and its UI fills the page body at `<sha>/review` (or `working/
   Leaving the history page (close button, browser Back, opening another session) asks the server to
   cancel an active review, including one still starting; a failed cancel is not shown.
 
-### Header badge and push
+### Header badge, push and pull
 
 A rounded `+added −deleted ↑ahead ↓behind` badge in the
 [header slot](../../docs/extensions.md#header-items). It opens the page at uncommitted changes
@@ -75,17 +75,23 @@ A rounded `+added −deleted ↑ahead ↓behind` badge in the
   non-ignored files. A replaced line is one deletion and one addition. Binary files add no counts.
 - An initial branch without commits works. Outside a working-tree repository the badge draws nothing.
 - In an ordinary checkout, commit counts compare with the configured upstream as of the **last
-  fetch**; nothing fetches or pulls automatically. Without an upstream the counters show `?` and Push
-  is disabled.
+  fetch**; nothing fetches or pulls automatically. Without an upstream the counters show `?` and no
+  Push or Pull button is shown.
 - In a **linked worktree**, the arrows compare HEAD with the branch the main checkout has checked out
   **now**: ↑ commits here that branch lacks, ↓ commits of that branch missing here. Both come from
   local refs. A main checkout on a detached or unborn HEAD, or a bare one, offers no base, so the badge
-  keeps the upstream arrows. The badge's title names the branch it compares with. Push is unaffected.
+  keeps the upstream arrows. The badge's title names the branch it compares with. Push and Pull are unaffected.
 - **Push** asks for confirmation, rechecks the branch on the server and sends only HEAD to that
   branch's configured upstream. No force, tag following or recursive submodule pushes, no automatic
   commit, upstream creation or pull/rebase. A behind or diverged branch must be reconciled in Git
   first. 60-second timeout, terminal credential prompts disabled (configure credentials beforehand).
   Failures show in the header popover and can be dismissed.
+- The button is **Push** while there are unpushed commits (disabled while also behind), **Pull** while
+  there are none to push but incoming ones, and hidden when the branch is level with its upstream.
+- **Pull** asks for confirmation, rechecks the branch on the server and runs
+  `git pull --ff-only --no-rebase --no-recurse-submodules`: it fetches the upstream and only
+  fast-forwards, never a merge commit or rebase. Git refuses when uncommitted changes would be
+  overwritten. Same timeout and credential rules as Push.
 
 ### Keys
 
@@ -123,7 +129,7 @@ its optional AI/provider actions are separate from merely opening a review.
   once-a-minute call renews it. While any lease is held, the server reads each leased folder every
   3 s and, when the numbers differ, calls `host.notifySessionChanged` for that folder's sessions, so
   the badge re-reads through `session.revision`. With no lease there is no Git work, and a reload
-  stops the poller. Counts also refresh after agent activity and after a push.
+  stops the poller. Counts also refresh after agent activity and after a push or pull.
 - **A commit opens without waiting.** A commit cannot change, so it is cached in layers; only the
   working tree is read every time.
 
@@ -169,7 +175,7 @@ its optional AI/provider actions are separate from merely opening a review.
   does block top-level navigation). Never embed an arbitrary website through this proxy.
 - The adapter is tested against Plannotator 0.28.27, not a stable embedding API. Recheck transports
   and resource URLs after a CLI upgrade.
-- Trees is pinned to `1.0.0-beta.6`. Its theming dependency declares an optional `@pierre/theme`
+- Trees is pinned to `1.1.1`. Its theming dependency declares an optional `@pierre/theme`
   v1 peer while the app has v2, so pnpm reports a peer warning. This integration uses explicit CSS
   variables, not that dependency's theme-loading helpers.
 - Mobile Chromium viewport testing is not a substitute for a physical iOS/Android keyboard,
@@ -177,3 +183,34 @@ its optional AI/provider actions are separate from merely opening a review.
 
 The commit rewrite in `server/git.ts` and the Reword form are ported from pi-pocket's
 `extensions/git-history` (MIT, `LICENSE.pi-pocket`).
+
+## Native client
+
+`native/` draws the header badge with Push or Pull, and the Git history page in the conversation's place, from the
+same actions as web.
+
+- **Badge.** It shows the same counts and colours, and its title is web's description. Push and Pull ask in a
+  popover, which also shows Git's refusal. Stats are read again on agent activity, on `revision`, after a sync,
+  and once a minute. The header stays above the page, so a second press on the badge, like the shortcut, goes
+  back to the conversation.
+- **List.** It has no toolbar: the header above the page has the branch (git-branch) and the counts, and closing
+  and opening the page reads the list again. It shows uncommitted changes first, then the commits
+  (a `virtual_rows`), and Load older commits. Ticks and the ring are kept per folder on this device
+  (`extension.git-history.seen.<folder>`, `extension.git-history.viewed.<folder>`). The list stays mounted, hidden,
+  under an open commit, so it comes back where it was.
+- **Commit.** A back arrow, the message and Reword sit above the diff. Reword shows only for a commit the upstream
+  cannot reach. The page then shows the summary, the size note, and the binary or cut files without a diff. The
+  diff is `rune-kit`'s `DiffView` in the edit cards' look (`sdk::diff::look`), with sticky file headers that fold.
+  It is split only when Appearance says so and there is room for 560 points. On a page 768 points wide with more
+  than one file, `rune-kit`'s `Tree` of changed files sits beside the diff in a `SplitView`. Its width is kept in
+  `extension.git-history.tree-width`, and picking a file unfolds it and scrolls to it.
+- **Keys.** They follow web's table. `extension.git-history.open` opens the list, or closes the page while it shows. One page shows at a time: opening another, the Terminal for instance, closes this one. A field keeps its keys, and so
+  does anything nearer the focus that takes arrows, such as the file tree. Escape is taken before the tree.
+
+Not in the native client:
+
+- Review: Plannotator's UI is a web page, and the client embeds no web view.
+- The prefetch and per-tab patch caches; the server's cache of 20 commits remains.
+- Reading a commit's message by a link to a hash outside the loaded list.
+- The slide between list and commit.
+- The badge's narrow-window form: a half has no window width, so the icon and the Push word always show.

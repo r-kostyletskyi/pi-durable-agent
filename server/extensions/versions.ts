@@ -51,6 +51,10 @@ export class Versions {
         return this.#live.has(folder);
     }
 
+    live(folder: string): Version | undefined {
+        return this.#live.get(folder);
+    }
+
     /** Makes `next` the live version of the folder and returns the one it replaced. */
     replace(folder: string, next: Version): Version | undefined {
         const old = this.#live.get(folder);

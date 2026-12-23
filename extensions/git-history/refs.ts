@@ -245,3 +245,4 @@ function parseStats(value: unknown): GitStats | null {
 
 export const stats = actionRef<undefined, GitStats | null>("git-history", "stats", parseStats);
 export const push = actionRef<undefined, GitStats | null>("git-history", "push", parseStats);
+export const pull = actionRef<undefined, GitStats | null>("git-history", "pull", parseStats);

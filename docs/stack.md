@@ -23,10 +23,10 @@ What the app is built with, why, and what each choice costs. Versions are what `
 | Components | `shadcn/ui`, copied in on demand                           | The code lands in the repo, so it can be edited freely                       | Radix comes as the single `radix-ui` package                                    |
 | Icons      | `lucide-react`                                             | What `shadcn` expects                                                        | One dependency for tree-shaken icons                                            |
 | Toasts     | `sonner`                                                   | Animation, stacking, announcements and timeouts we would otherwise write     | Its own skin is switched off and replaced by the theme                          |
-| Markdown   | `react-markdown`, `remark-gfm`, `@pierre/highlights` 0.4.0 | Answers render as Markdown; code uses fast Wasm tokenization and theme roles | All built-in lexers arrive in one lazy chunk; less language coverage than Shiki |
-| Diffs      | `@pierre/diffs` 1.6.4                                      | One parser, word diff and theme for tool edits and extension diff lists      | Loaded lazily; uses the Highlights backend for syntax highlighting              |
-| Zoom       | `react-zoom-pan-pinch` 4.2.0                               | Wheel, pinch and drag in the viewer, as people expect them                   | A dependency for gestures; it injects its own stylesheet                        |
-| Agent      | `@earendil-works/pi-durable` 1.5.0                         | Tools, durable state, model turns, subagents, tasks, extensions              | Marked experimental upstream: the API may change between releases               |
+| Markdown   | `react-markdown`, `remark-gfm`, `@pierre/highlights` 0.6.0 | Answers render as Markdown; code uses fast Wasm tokenization and theme roles | All built-in lexers arrive in one lazy chunk; less language coverage than Shiki |
+| Diffs      | `@pierre/diffs` 1.7.2                                      | One parser, word diff and theme for tool edits and extension diff lists      | Loaded lazily; uses the Highlights backend for syntax highlighting              |
+| Zoom       | `react-zoom-pan-pinch` 4.4.0                               | Wheel, pinch and drag in the viewer, as people expect them                   | A dependency for gestures; it injects its own stylesheet                        |
+| Agent      | `@earendil-works/pi-durable` 1.11.0                        | Tools, durable state, model turns, subagents, tasks, extensions              | Marked experimental upstream: the API may change between releases               |
 | Routing    | Hono 4, `@hono/node-server` 2                              | Typed routes and validators, and the browser's typed client (`hc`)           | A framework in the server; the raw paths depend on its adapter                  |
 | Validation | Zod 4, `@hono/zod-validator`                               | One schema is a route's checked input and `hc`'s typed input                 | Two dependencies; `jsonBody` reads the body itself                              |
 | Lint       | `oxlint`                                                   | Fast, no plugin zoo                                                          | Rule coverage is smaller than ESLint's                                          |
@@ -44,13 +44,15 @@ syntax scopes to existing theme roles; no bundled colours or inline styles reach
 The engine loads on first use. Unlabelled code does not load it; unsupported languages stay plain.
 ANSI is deliberately not interpreted, because that would change the source text.
 
-`@pierre/diffs` 1.6.4 uses its native Highlights backend for edit cards and Git diff lists. The shared
+`@pierre/diffs` 1.7.2 uses its native Highlights backend for edit cards and Git diff lists. The shared
 options and prefetch both select `preferredHighlighter: "highlights"`, so whichever opens first uses
 the same backend. Diff syntax colours still come from the shared role theme. `vite.config.ts` aliases
 every `shiki` path to `shiki-stub.ts`, so no Shiki code or grammar reaches `dist`; a Diffs upgrade that
 imports a Shiki name the stub lacks fails the build, which is how the one backend stays out.
+Word highlights use `@pierre/patches`, the Wasm differ Diffs ships with, and fall back to jsdiff when
+Wasm cannot load. CodeView's own find panel (Cmd/Ctrl+F) is off: it paints colours outside the roles.
 Highlights uses lexers rather than TextMate grammars: token boundaries and classifications differ,
-and some Shiki languages/aliases (for example `nushell`, `pkl`, `hjson`) now stay plain. Streaming
+and some Shiki languages (for example `brainfuck`, `befunge`) stay plain. Streaming
 still uses the existing 150 ms debounce and full-block tokenization, not a second incremental pipeline.
 
 ## What we did not take
@@ -102,6 +104,9 @@ still uses the existing 150 ms debounce and full-block tokenization, not a secon
 - **A conversation view is a window** of its newest entries, and a watch merges the commits made while its
   listener runs ([server.md](server.md#the-view-is-a-window)). So `host.onCommit` listeners can receive
   fewer calls than there were commits.
+- **The core's tools get an image processor.** `createCodingTools({ images })` with pi-images
+  (`createNodePiImages`, a worker thread that exits when idle): without one, `read` refuses an image
+  over 2000 px instead of fitting it.
 - **Harness-written error results** (`tool_unavailable`, `invalid_arguments`, `blocked`, `interrupted`,
   `restart_limit`, `aborted`) go through `afterTool`.
 - **`pi.live.runFailure`** says why a run ended without an answer (`model_error`, `interrupted`,

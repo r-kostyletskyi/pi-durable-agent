@@ -1,9 +1,14 @@
 # Anthropic subscription
 
 Adds the Claude Code billing system block to native Anthropic OAuth payloads, following Pi Pocket's
-`anthropic-subscription` feature and the billing recipe in `@gotgenes/pi-anthropic-auth` (MIT, see
+`anthropic-subscription` feature and the billing recipe in
+[`@gotgenes/pi-anthropic-auth`](https://github.com/gotgenes/pi-anthropic-auth) (MIT, see
 `LICENSE.pi-anthropic-auth`). API-key payloads and other providers are left unchanged. Existing
 billing blocks are not duplicated; messages, tools and cache controls stay intact.
+
+This is our own smaller reading of how that package fakes the billing identity, not a port of it:
+its source and `CHANGELOG.md` are where a version bump or a new recipe comes from. What we take and
+what we leave out is listed under [Behavior](#behavior) and [Limits](#limits).
 
 ## Usage
 
@@ -27,7 +32,7 @@ or token.
 ## Configuration
 
 `PI_ANTHROPIC_AUTH_CLAUDE_CODE_VERSION=X.Y.Z`, set before starting the server, overrides the version
-(default `2.1.280`). An override is absolute, even when lower. A malformed value fails the extension
+(default `2.1.326`). An override is absolute, even when lower. A malformed value fails the extension
 load instead of silently sending a bad identity.
 
 ## Behavior
@@ -61,3 +66,9 @@ load instead of silently sending a bad identity.
 - An applied billing shape does not prove a successful response or subscription billing. The
   profile lookup does not report remaining quota or the pool a request was billed against.
 - The displayed version is not the transport's HTTP User-Agent.
+
+## Native client
+
+The request shaping runs on the server, so it applies to the native client too. `native/` draws the
+Extensions dialog's page as `details.tsx` does: the billing diagnostics, read every three seconds while
+the page is open, and the account check.

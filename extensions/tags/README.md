@@ -27,6 +27,14 @@ tags. An entry that names a tag that is not there is dropped when the file is re
 - Actions (in `refs.ts`): `state`, `create`, `rename`, `recolor`, `remove`, `toggle`. `toggle` needs
   the session the call came from.
 
+## Native client
+
+`native/` draws what `web.tsx` and `details.tsx` do: a row's first tag and `+N`, the Tags submenu of a session's
+menu (it stays open, a check per tag), the list's tag filter with its count, and the Extensions dialog's page that
+makes, recolours, renames and drops tags. It asks the server one request at a time, in order, so each answer is the
+whole state after every earlier request and the last one is shown. The tags are read at start, when the window comes
+back to the front and when the page opens. A failed toggle is a toast; a failed change on the page is said on the page.
+
 ## Limits
 
 A tag has no meaning to the agent; it is a label for you. There is no nesting, ordering or bulk

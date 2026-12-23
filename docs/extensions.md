@@ -52,6 +52,10 @@ extensions/<name>/
   server/          server-only code server.ts imports; Node APIs allowed; tests beside the file
   web/             browser-only code web.tsx and details.tsx import: one exported component per
                    file, hooks in use-*.ts, browser helpers; tests beside the file
+  shared/          code both halves import, once refs.ts outgrows ~300 lines or holds logic
+                   both run; browser-safe, no Node imports
+  native/          the native client's half: a Rust crate `pi-durable-agent-<name>` on
+                   `native/sdk/`, linked into the app at build time
   assets/          fonts, icons, scripts and other files read by path (`sw.js` is one)
   fixtures/        test data
   LICENSE.*        notices for copied code, kept beside the code they cover
@@ -70,10 +74,27 @@ Rules:
   `server/`; `web.tsx` and `details.tsx` register components from `web/`. Logic lives in the folders.
 - **Optional parts stay absent.** A server-only extension has no `web.tsx` and no `web/`; an empty
   folder is never created.
-- **Shared code is `refs.ts`.** If it outgrows ~300 lines it becomes a `shared/` folder, imported by
-  both halves; not before.
+- **Shared code is `refs.ts`.** If it outgrows ~300 lines, or the server half must run logic the browser
+  runs too (an action that answers a client which cannot run it), it becomes a `shared/` folder,
+  imported by both halves; not before. `shared/` reloads with the server half.
+- **A native half is a crate the app links.** `native/Cargo.toml` names the package
+  `pi-durable-agent-<name>`, sets `package.workspace = "../../../native"` and depends on
+  `pi-durable-agent-native-sdk` only. Its `pub fn half<S: Host>() -> Half<S>` returns what it adds
+  (status items in any place, composer controls, session menu items, Settings sections, new-session
+  options, tool views and icons, a details page, a window overlay, a page in the conversation's place,
+  what the input method composes for a caret it draws, every key before the focused element, commands by id,
+  items on a folder's header and in its menu, marks on a session row, filters of the session list, a session menu
+  item's submenu, home page sections, a poll), generic over the app's state so Rune's typed handlers work; it reaches
+  the theme, the sessions, the server's actions, toasts, the draft, settings kept on the device and its
+  own state through `Host`.
+  `native/build.rs` stops the app's build with the line `native/Cargo.toml` is missing, and the app
+  draws a half and runs its poll only while `GET /api/extensions` lists its folder as on. It goes live by
+  a rebuild, never by a reload.
+- **The README says what the native client does with it**, under `## Native client`: what `native/`
+  draws, that there is nothing to port, or what is missing. A README without the section has not been
+  checked against the native client yet.
 - **Reload follows the folder.** A change in `server.ts`, `refs.ts` or under `server/` reinstalls the
-  extension. A change under `web/`, `assets/` or `fixtures/`, in `web.tsx`, `details.tsx`, a test or a
+  extension. A change under `web/`, `native/`, `assets/` or `fixtures/`, in `web.tsx`, `details.tsx`, a test or a
   Markdown file does not. Helper imports inside the folder carry the entry's version, so the
   reinstalled extension runs the edited `server/*.ts`.
 - **The core's server code comes from `sdk.ts` only.** An entry imports `../../server/sdk.ts`; a file in
@@ -257,8 +278,8 @@ export default { status: [{ id: "cwd", slot: "start", component: Item }] } satis
   The core only draws the section. Store the value through the folder's own actions (a broken or
   missing file gives the defaults), validate `args` there, and apply the change in the browser at once
   (a small store in `web.tsx` can share it between an item and a section).
-- `extensions/push` is an example of a settings section with buttons, actions and a commit
-  listener ([Push notifications](../extensions/push/README.md)). `extensions/git-branch` is an example
+- `extensions/push` is an example of a settings section with buttons, actions and an `onRunEnd`
+  hook ([Push notifications](../extensions/push/README.md)). `extensions/git-branch` is an example
   of a `branch` action on the server and a `title` status item: the branch of the session's folder. `extensions/git-worktree`
   shows the worktree beside it, and the button that removes one.
 
@@ -337,10 +358,11 @@ below is unchanged. `extensions/codemode` shows its `code` argument as highlight
 ### Session menu items
 
 `web.tsx` may export `sessionMenu: [{ id, label, icon, run, submenu? }]`. Each item sits at the top
-of a session row's menu, above Rename, Archive and Delete, with a separator. `run(sessionId)` is the
-whole behaviour: the item's label is the toast while it runs, a rejection becomes a toast with its
-message, and the list is re-read afterwards, so an item that names the session shows the new name
-by itself. `extensions/auto-session-name` is the example.
+of a session row's menu, above Rename, Archive and Delete, with a separator. `run(sessionId, openPage)`
+is the whole behaviour: the item's label is the toast while it runs, a rejection becomes a toast with
+its message, and the list is re-read afterwards, so an item that names the session shows the new name
+by itself. `extensions/auto-session-name` is the example. `openPage(id, sub?)` opens one of the
+extension's own pages in that session.
 
 `submenu` takes the place of `run`: the core wraps the component in a Radix `DropdownMenuSub`, so
 the extension supplies rows (`DropdownMenuItem` from `@/components/ui/dropdown-menu`) and nothing
@@ -370,6 +392,33 @@ The fuzzy search and the archive switch still apply on top; a filter runs before
 by folder, so a folder with none left disappears, and the count in a folder header is what is left.
 `extensions/tags` draws a filter icon there that opens a checklist of tags, counts the chosen ones
 on the icon, and keeps every session that carries at least one chosen tag.
+
+### Items in a folder's menu
+
+`web.tsx` may export `folderMenu: [{ id, label, icon, run }]`. Each item sits in a folder header's
+`⋯` menu under New session. `run(sessionId, openPage)` behaves as a session menu item's does, for the
+session the folder's pages open in: the open one when it works in the folder, else the folder's newest
+that is not archived. A folder no session works in itself leaves the items out.
+`extensions/terminal` adds New terminal there and to the session menu.
+
+### Items on folder headers
+
+`web.tsx` may export `sidebarFolder: [{ id, component }]`. The component is drawn on every folder
+header of the sidebar, between the session count and the `⋯`, inside an error boundary, and not on
+the header of sessions without a folder. It gets `cwd`, the header's folder, and `openPage(id, sub?)`,
+which opens one of the extension's own pages in a session of that folder: the open session when it
+works there, else the folder's newest one that is not archived, and nothing when none works in the
+folder itself (a folder whose sessions all sit in its worktrees). An icon button (`size="icon-sm"`)
+fits; an extension with nothing to say about the folder draws nothing. `extensions/terminal` draws
+the folder's terminal count there, with a list of its tabs.
+
+### Groups on the home page
+
+`web.tsx` may export `home: [{ id, component }]`. Each group is drawn on the home page in a column of
+its own, 320px wide beside the sessions from `lg` up and under them below it, inside an error boundary, and draws itself: a `GroupHeading` and rows in the home rows' look. It gets
+`openPage(cwd, id, sub?)`, which opens one of the extension's own pages in the newest session of that
+folder that is not archived, and does nothing when none works in it. A group with nothing to show
+renders nothing. `extensions/terminal` lists every folder's terminal tabs there.
 
 ### Options in the new-session picker
 
@@ -443,9 +492,10 @@ setCommandKeys("session.new", null); // the command shows no key again
 | `dataDir`               | Where the app keeps its state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `log`                   | One line to the server's output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `onDispose`             | Registers cleanup for the timers and subscriptions this version holds. It runs once: after a newer version is installed or the folder is removed and the tool calls, actions and HTTP requests this version had running have ended, or at once when the server stops. A disposer that throws is logged; the others still run                                                                                                                                                                                                                                                                                                                                                 |
+| `reinstall`             | Replaces what this version installed with `extension`, named as the folder: for tools that come and go while it runs, such as an MCP server's once it connects. A call before the version is live applies once it is; a replaced or removed version's call changes nothing. Throws for another name, or a tool or section another extension has                                                                                                                                                                                                                                                                                                                              |
 | `onCommit`              | Registers a listener `(view: CommitView) => void \| Promise<void>` called after every commit of every conversation, with `{ session: { id, cwd, owner? }, entries, busy }`, where `entries` is the view's window, the newest 50 to 100 entries, not the whole conversation (read that with `sessionContext`); `owner` is the id of the session that started this one (a task-owned conversation), absent for a session a person created. It is removed when this version is replaced, turned off or deleted; a throw is logged without data                                                                                                                                  |
 | `onSessionGone`         | Registers a listener `(session: number) => void \| Promise<void>` called when a session is deleted, so a version can end what it opened for that session — a shell, a page — instead of holding it until the next reload. It is removed when this version is replaced, turned off or deleted; a throw is logged without data and stops neither the other listeners nor the delete. Deleting a session does not delete the sessions it started, so the hook fires for the one id only                                                                                                                                                                                         |
-| `sessionRequest`        | `(session) => Promise<{ model, messages, send } \| undefined>`: the conversation's model, the messages its next request would send, and one request on top through the same model runtime, on the hour-long cache. `send(messages, signal, options?)` takes `{ systemPrompt, maxTokens, cacheRetention, sessionId, reasoning }` for a request of its own — the messages you pass are what is sent, not the conversation's. For work that reuses the cache and adds nothing to the transcript; see [Keep warm](../extensions/keep-warm/README.md)                                                                                                                             |
+| `sessionRequest`        | `(session) => Promise<{ model, messages, send } \| undefined>`: the conversation's model, the messages its next request would send, and one request on top through the same model runtime, on the hour-long cache. `send(messages, signal, options?)` takes `{ systemPrompt, maxTokens, cacheRetention, sessionId, reasoning }` for a request of its own — the messages you pass are what is sent, not the conversation's. For work that reuses the cache and adds nothing to the transcript, though its usage is added to the session's spend; see [Keep warm](../extensions/keep-warm/README.md)                                                                           |
 | `sessionPrompt`         | `(session) => Promise<{ model, sections, tools } \| undefined>`: the sections and tool declarations an empty session's first request will carry, rendered as generation renders them — tagged unless the section opts out, an empty or throwing one left out — with no entry written and no model called. The harness's view, not a provider payload. Undefined for a session with entries, an unknown one, no model chosen, or a model outside the catalog; see [Context meter](../extensions/context-meter/README.md)                                                                                                                                                      |
 | `sessionContext`        | `(session) => Promise<EntryRecord[] \| undefined>`: the entries the conversation's next request is built from, its newest head marker and everything since, read from the harness when called. Undefined for a session the server does not know; see [Context meter](../extensions/context-meter/README.md)                                                                                                                                                                                                                                                                                                                                                                  |
 | `sessionTitle`          | `(session) => Promise<string \| null>`: the name the sidebar shows — the one set by hand from `app.title`, else the conversation's first question — or null while it has neither. Titles belong to the core, so an extension that names a conversation in its own UI asks instead of guessing                                                                                                                                                                                                                                                                                                                                                                                |
@@ -553,7 +603,7 @@ to the watcher. What happens in `pnpm dev`:
 Each extension's usage, configuration, behavior and limits live in its own `README.md`.
 This document holds the shared contract; feature guides link here instead of repeating it.
 
-- [Agent Browser](../extensions/agent-browser/README.md)
+- [Agent profiles](../extensions/agent-profiles/README.md)
 - [Anthropic subscription](../extensions/anthropic-subscription/README.md)
 - [Session names](../extensions/auto-session-name/README.md)
 - [Bash timeout](../extensions/bash-timeout/README.md)
@@ -581,6 +631,7 @@ This document holds the shared contract; feature guides link here instead of rep
 - [Ponytail](../extensions/ponytail/README.md)
 - [Rules prompt](../extensions/prompt/README.md)
 - [Push notifications](../extensions/push/README.md)
+- [Read aloud](../extensions/read-aloud/README.md)
 - [Search tools](../extensions/search-tools/README.md)
 - [Skills](../extensions/skills/README.md)
 - [Subagents](../extensions/subagents/README.md)
@@ -621,7 +672,18 @@ queued messages and the message box (top to bottom: transcript, queued messages,
 box), inside its own error boundary, and follows the extension's enabled
 switch. Its props are `StatusProps` plus `openSession(id)`, the app's own navigation, so a link
 can open another session without a page load. A component that has nothing to show returns
-`null` and takes no space. `extensions/subagents` uses it for the strip of working agents.
+`null` and takes no space. Each block gets the 8px gap below it as its own margin, and the blocks sit in
+a `relative` box just above the message box: a block that is `absolute bottom-0` floats over the
+end of the transcript and takes no room. `extensions/subagents` uses it for the strip of working
+agents; `extensions/read-aloud` floats its player this way.
+
+## Buttons on a selection
+
+`web.tsx` may export `selection: [{ id, label, icon, run }]`. Words selected inside an answer bring a
+bar past their right corner: `Quote` first, then one button per item, with `icon` (a lucide icon) and
+`label`. A tap clears the selection and calls `run(text)` with the selected words, trimmed. The bar
+measures itself, so it stays inside the window however many buttons it holds.
+`extensions/read-aloud` uses it.
 
 ## Under the session list
 

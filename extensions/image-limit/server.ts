@@ -7,12 +7,17 @@
  * The hook sees the whole context, so an attachment, an image a tool returned and an image already
  * committed all pass through it. The result is used for that request only; nothing is rewritten in
  * the transcript, and compaction still summarizes what the user sent as text.
+ *
+ * A tool's images (`read`, MCP, code mode's `image()`) are also fitted once before their result is
+ * committed, by Pi Durable's fit-images `afterTool` hook, so the transcript keeps them small.
  */
 import { createHash } from "node:crypto";
 
 import type { ImageContent, Message, TextContent } from "@earendil-works/pi-ai";
-import { resizeImage } from "@earendil-works/pi-coding-agent";
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
+import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
+import { DEFAULT_IMAGE_LIMITS, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
 import type { Host } from "../../server/sdk.ts";
 
@@ -36,6 +41,14 @@ type Part = TextContent | ImageContent;
  */
 const remembered = new Map<string, Promise<ImageContent | null>>();
 
+/** Started on the first image; its worker thread exits when idle, so a version nobody uses holds nothing. */
+let started: Promise<ImageProcessor> | undefined;
+
+const processor: ImageProcessor = {
+    prepare: async (bytes, mimeType, limits) =>
+        (await (started ??= createNodePiImages())).prepare(bytes, mimeType, limits),
+};
+
 /** Keyed by a hash rather than the payload: the payload of one screenshot is megabytes. */
 function keyOf(image: ImageContent): string {
     const hash = createHash("sha256").update(image.data).digest("hex");
@@ -44,16 +57,22 @@ function keyOf(image: ImageContent): string {
 }
 
 /**
- * Resize one image, or `null` when it goes as it is: within the library's 2000 px and 4.5 MB
- * defaults, unreadable, or the encoder found nothing that fits. The encoder returns the smaller of PNG
- * and JPEG, so transparency can be lost; its 4.5 MB cap keeps a result under the provider's 5 MB
- * per-image limit.
+ * Resize one image, or `null` when it goes as it is: within the 2000 px and 4.5 MB defaults,
+ * unreadable, or the encoder found nothing that fits. A JPEG result loses transparency; the 4.5 MB
+ * cap keeps a result under the provider's 5 MB per-image limit.
  */
 async function shrink(image: ImageContent): Promise<ImageContent | null> {
     try {
-        const result = await resizeImage(Buffer.from(image.data, "base64"), image.mimeType);
+        const result = await processor.prepare(
+            Buffer.from(image.data, "base64"),
+            image.mimeType,
+            DEFAULT_IMAGE_LIMITS,
+        );
 
-        if (result === null || !result.wasResized) {
+        if (
+            result === undefined ||
+            (result.data === image.data && result.mimeType === image.mimeType)
+        ) {
             return null;
         }
 
@@ -142,8 +161,11 @@ export default function imageLimit(host: Host) {
         remembered.clear();
     });
 
+    // A tool's images are fitted once, before they are stored; the request-time pass still covers attachments.
+    const fit = createFitImagesExtension(processor);
+
     return defineExtension({
         name: host.name,
-        hooks: [hook(GenerationTask, { beforeRequest })],
+        hooks: [hook(GenerationTask, { beforeRequest }), ...(fit.hooks ?? [])],
     });
 }

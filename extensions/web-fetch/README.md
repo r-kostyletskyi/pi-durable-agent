@@ -28,3 +28,7 @@ call starts.
   HTML or JSON is refused before the body is read. PDFs are not read.
 - No guard against private addresses: the agent has `bash` and `curl` on the same machine, so
   refusing them here would protect nothing.
+
+## Native client
+
+`native/` gives `fetch_content`'s mark on the timeline Lucide's globe, as `web.tsx` does.

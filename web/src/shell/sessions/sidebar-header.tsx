@@ -93,12 +93,12 @@ export function SidebarHeader({
             </Heading>
             <div className="ml-auto flex items-center gap-1 lg:group-data-[collapsed]/side:hidden">
                 {controls}
-                <Hint label="Search sessions" keys={<CommandKeys command="session.search" />}>
+                <Hint label="Search" keys={<CommandKeys command="session.search" />}>
                     <Button
                         ref={searchTrigger}
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Search sessions"
+                        aria-label="Search"
                         aria-expanded={searching}
                         onClick={() => {
                             startSearch();
@@ -144,8 +144,8 @@ export function SidebarHeader({
                     ref={searchBox}
                     type="search"
                     value={query}
-                    aria-label="Search sessions"
-                    placeholder="Search sessions"
+                    aria-label="Search sessions and folders"
+                    placeholder="Search sessions and folders"
                     tabIndex={searching ? undefined : -1}
                     onChange={(event) => {
                         setQuery(event.target.value);

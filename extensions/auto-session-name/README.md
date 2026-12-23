@@ -32,3 +32,9 @@ The on/off setting is `auto-session-name.json` in the data directory.
   sidebar, the header and every extension that asks `sessionTitle` see it.
 
 The naming policy is ported from the Pi extension of the same name (Pi Web's "generate name").
+
+## Native client
+
+`native/` puts Generate name in a session's menu and draws the Extensions dialog's page with the switch
+that names a session when its run ends, as `web.tsx` and `details.tsx` do. The menu command shows no toast
+while it runs; only its failure is said.

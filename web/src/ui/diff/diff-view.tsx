@@ -25,6 +25,8 @@ export default function DiffView({ patch, path }: { patch: string; path?: string
                 options={{
                     ...diffOptions,
                     disableFileHeader: true,
+                    // A thin rule between hunks: no line counts, no `@@` header.
+                    hunkSeparators: "simple",
                     disableErrorHandling: true,
                     diffStyle: layout === "split" && room ? "split" : "unified",
                 }}

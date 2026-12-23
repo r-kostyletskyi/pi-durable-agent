@@ -55,3 +55,8 @@ Stop still reaches it.
   buffered compile, a slow pull) is killed. The model sees the output so far and is told why.
 - A command printing steadily while stuck satisfies the idle guard; only the ceiling stops it.
 - There is no per-call opt-out.
+
+## Native client
+
+`native/` draws the Extensions dialog's page with the limit in minutes, saved on Return or on leaving the
+box, as `details.tsx` does. The timeout itself runs on the server.

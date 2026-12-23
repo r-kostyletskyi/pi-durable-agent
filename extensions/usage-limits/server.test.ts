@@ -5,11 +5,21 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { Action, Host, ResolveModelAuth } from "../../server/sdk.ts";
+import { isRecord } from "../../shared/guards.ts";
 import { testHost } from "../../test/fixtures/host.ts";
 import { providers as providersRef, readerFor, type ProviderUsage } from "./refs.ts";
 import { actions } from "./server.ts";
 import { createKeeper } from "./server/keeper.ts";
-import { collect, readCodex, readKiro, toMs, type Fetch } from "./server/readers.ts";
+import {
+    anthropicPlan,
+    collect,
+    readCodex,
+    resetGrants,
+    spendAnthropicReset,
+    readKiro,
+    toMs,
+    type Fetch,
+} from "./server/readers.ts";
 import { readSettings } from "./server/settings.ts";
 
 const signal = new AbortController().signal;
@@ -51,6 +61,17 @@ void test("collect reads Anthropic and OpenCode Go, marks the session window, sk
 
         seen.push(url);
         assert.equal(init?.redirect, "error");
+
+        if (url.includes("oauth/profile")) {
+            return Promise.resolve(
+                json({
+                    organization: {
+                        organization_type: "claude_max",
+                        rate_limit_tier: "default_claude_max_5x",
+                    },
+                }),
+            );
+        }
 
         return Promise.resolve(
             url.includes("anthropic")
@@ -94,6 +115,9 @@ void test("collect reads Anthropic and OpenCode Go, marks the session window, sk
             ],
         ],
     );
+    assert.equal(result[0]?.name, "Anthropic (Max 5x)");
+    assert.deepEqual(result[0]?.resets, []);
+    assert.ok(seen.some((url) => url.includes("oauth/usage?cedar_ember=1")));
 
     seen.length = 0;
     const apiKey = await collect(auth({ anthropic: "sk-ant-api-x" }), fetch, signal, {
@@ -118,14 +142,157 @@ void test("a failing provider becomes an error row without leaking the token", a
     ]);
 });
 
+void test("anthropicPlan names the plan and drops what it cannot read", () => {
+    const org = (organization: unknown) => anthropicPlan({ organization });
+
+    assert.equal(
+        org({ organization_type: "claude_max", rate_limit_tier: "default_claude_max_20x" }),
+        "Max 20x",
+    );
+    assert.equal(
+        org({ organization_type: "claude_pro", rate_limit_tier: "default_claude_ai" }),
+        "Pro",
+    );
+    assert.equal(org({ organization_type: null }), undefined);
+    assert.equal(org(undefined), undefined);
+});
+
+void test("resetGrants reads the grants and drops a malformed one", () => {
+    assert.deepEqual(
+        resetGrants({
+            grants: [
+                {
+                    id: "full-reset-2611",
+                    label: "One full limit reset",
+                    resets_total: 1,
+                    resets_left: 0,
+                    ends_at: "2026-12-10T22:00:00+00:00",
+                    usable_now: true,
+                    paused: false,
+                    unavailable_reason: null,
+                },
+                {
+                    id: "paused",
+                    label: "Paused",
+                    resets_total: 2,
+                    resets_left: 2,
+                    usable_now: true,
+                    paused: true,
+                    unavailable_reason: "cooldown",
+                },
+                { id: "broken" },
+            ],
+        }),
+        [
+            {
+                id: "full-reset-2611",
+                label: "One full limit reset",
+                left: 0,
+                total: 1,
+                endsAt: Date.UTC(2026, 11, 10, 22),
+                usable: true,
+                reason: null,
+            },
+            {
+                id: "paused",
+                label: "Paused",
+                left: 2,
+                total: 2,
+                endsAt: null,
+                usable: false,
+                reason: "cooldown",
+            },
+        ],
+    );
+    assert.deepEqual(resetGrants(null), []);
+});
+
+void test("spendAnthropicReset claims the grant for the profile's organization", async () => {
+    const org = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
+    const posts: { url: string; body: unknown }[] = [];
+    let answer: unknown = { result: "reset", resets_left: 0 };
+    const fetch: Fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : input.toString();
+
+        if (init?.method === "POST") {
+            posts.push({ url, body: typeof init.body === "string" ? JSON.parse(init.body) : null });
+
+            return Promise.resolve(json(answer));
+        }
+
+        return Promise.resolve(json({ organization: { uuid: org } }));
+    };
+    const spend = () =>
+        spendAnthropicReset(auth({ anthropic: "sk-ant-oat-x" }), fetch, signal, "full-reset-2611");
+
+    await spend();
+    assert.equal(
+        posts[0]?.url,
+        `https://api.anthropic.com/api/organizations/${org}/reset_rate_limits`,
+    );
+    const body = posts[0]?.body;
+
+    assert.ok(isRecord(body));
+    assert.equal(body["program"], "cedar_ember");
+    assert.equal(body["grant_id"], "full-reset-2611");
+    assert.match(String(body["request_id"]), /^[\w-]{1,64}$/);
+
+    answer = { result: "already_used" };
+    await assert.rejects(spend(), /Not reset: already_used/);
+    await assert.rejects(
+        spendAnthropicReset(auth({ anthropic: "sk-ant-api-x" }), fetch, signal, "x"),
+        /not signed in with a subscription/,
+    );
+});
+
+void test("spendReset refuses an id that is not a grant id", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "usage-"));
+    const { spendReset } = actions(
+        testHost({ name: "usage-limits", dataDir: dir, resolveModelAuth: auth({}) }),
+    );
+
+    assert.ok(spendReset);
+    await assert.rejects(
+        Promise.resolve(spendReset({ args: { id: "../x" }, session: null })),
+        /args must be/,
+    );
+});
+
 const noKiro = () => Promise.resolve(undefined);
 
-void test("Kiro credits come from the kiro-cli report and are absent without kiro-cli", async () => {
-    const report =
-        "\u001b[1mEstimated Usage\u001b[0m | resets on 2026-11-01 | KIRO PRO\nCredits (212.99 of 5000 covered in plan)\n ████ 4.26%\n";
-    const result = await readKiro(signal, () => Promise.resolve(report));
+void test("Kiro credits come from kiro-cli's usage answer and are absent without kiro-cli", async () => {
+    // What `_kiro/account/getUsage` returned on kiro-cli 3.13.
+    const answer = {
+        success: true,
+        message: "Plan: KIRO PRO MAX | 1 usage breakdowns",
+        data: {
+            planName: "KIRO PRO MAX",
+            billingCycleReset: "2027-01-01",
+            usageBreakdowns: [
+                {
+                    displayName: "Credits",
+                    used: 887.5,
+                    limit: 5000,
+                    percentage: 17,
+                    hasLimit: true,
+                },
+            ],
+        },
+    };
+    const result = await readKiro(signal, () => Promise.resolve(answer));
 
     assert.deepEqual(result, {
+        id: "kiro",
+        name: "Kiro (KIRO PRO MAX)",
+        buckets: [
+            { label: "Credits", session: true, pct: 17.75, resetsAt: Date.parse("2027-01-01") },
+        ],
+    });
+    // What `kiro-cli chat --no-interactive /usage` printed before 3.0.
+    const report =
+        "\u001b[1mEstimated Usage\u001b[0m | resets on 2026-11-01 | KIRO PRO\nCredits (212.99 of 5000 covered in plan)\n ████ 4.26%\n";
+
+    assert.deepEqual(await readKiro(signal, () => Promise.resolve(report)), {
         id: "kiro",
         name: "Kiro (KIRO PRO)",
         buckets: [
@@ -136,6 +303,14 @@ void test("Kiro credits come from the kiro-cli report and are absent without kir
     await assert.rejects(
         readKiro(signal, () => Promise.resolve("garbage")),
         /Unexpected/,
+    );
+    await assert.rejects(
+        readKiro(signal, () => Promise.resolve(42)),
+        /Unexpected/,
+    );
+    await assert.rejects(
+        readKiro(signal, () => Promise.resolve({ success: false, message: "Not signed in" })),
+        /Not signed in/,
     );
     assert.equal(readerFor("kiro-acp/claude-sonnet"), "kiro");
 });

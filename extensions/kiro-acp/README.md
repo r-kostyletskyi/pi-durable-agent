@@ -26,3 +26,7 @@ the provider is available; its import must succeed too.
   server, and its own built-ins are refused at the permission gate.
 - `provider.close()` stops the `kiro-cli` processes it started, on reload, off, removal and
   shutdown.
+
+## Native client
+
+Nothing to port: its models come through `GET /api/models`, which the native model picker reads.

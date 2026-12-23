@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Host, FetchWrapper, ModelFetch } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
-import { diagnostics } from "./refs.ts";
+import { DEFAULT_VERSION, diagnostics } from "./refs.ts";
 import subscription, { actions, shapeRequest } from "./server.ts";
 
 const identity = {
@@ -130,7 +130,7 @@ void test("version source, host isolation and reload reset", async () => {
     try {
         delete process.env[key];
         const first = setup();
-        assert.equal(first.read().version, "2.1.280");
+        assert.equal(first.read().version, DEFAULT_VERSION);
         assert.equal(first.read().source, "default");
         await first.shape({}, "openai");
         assert.equal(setup().read().last, null);

@@ -12,9 +12,14 @@ call's `code` shows as highlighted JavaScript instead of JSON with escaped newli
 ## Behavior
 
 - A script survives a restart: it resumes where it was, without repeating finished calls.
-- The `codemode` prompt section lists tool declarations up to 3000 tokens, and only when the
-  `codemode` tool is offered.
+- The `codemode` prompt section shows only when the `codemode` tool is offered. It says what the
+  offered tools resolve to in scripts and names the namespaces; the model reads declarations with
+  `api()`.
 - The sandbox closes when a version is replaced or the folder goes, once its running script
   finishes on it, and at once when the server stops. A script a restart interrupts is not failed; it
   replays on the next process's sandbox.
 - `@earendil-works/pi-codemode` is a direct dependency, pinned to the version `pi-durable` uses.
+
+## Native client
+
+`native/` draws a call's script as a JavaScript code block, as `web.tsx` does.

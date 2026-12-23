@@ -29,7 +29,10 @@ own folder. It shows on a phone too, and only for a session whose folder is in a
 
 - The badge is a searchable menu over folder name and branch. Picking one moves the session there at
   once, keeping its place inside the repository, and appends `Worktree changed to <folder>` to the
-  unsent draft. Nothing is sent for you.
+  unsent draft. Nothing is sent for you. A session with no messages yet gets no draft: its agent
+  never saw the old folder.
+- When the badge's name changes, from this menu, a branch checkout that moves the session, or another
+  device, a `Worktree: <name>` toast says so. Opening a session does not.
 - A name no listed worktree has offers `Create worktree "<slug>"`: it makes one at the current
   commit and moves the session into it, or into its root when the session's folder is not in the new
   worktree.
@@ -77,3 +80,12 @@ again.
   nothing removes it.
 - This is not a tool sandbox: after a worktree is deleted, calls using other existing paths still
   work.
+
+## Native client
+
+`native/` draws the worktree badge beside the session's title, its popover to move to another of the
+repository's worktrees or make one (the arrows move the mark and Enter picks, as web's), the × and the
+question before a removal, and the option in the new-session picker that starts the session in an
+existing worktree or a new one, which also leaves the worktrees out of the picker's lists, as `web.tsx`
+does. The picker's menu and checkbox keep the native client's own look: its menu rows are the kit's
+height, and a ticked box is outlined where web's is filled.

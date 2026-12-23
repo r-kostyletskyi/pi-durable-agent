@@ -2,10 +2,9 @@ import { ChevronRight, Lightbulb } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Separator } from "@/components/ui/separator";
 import { useToolIcons, useToolViews } from "@/extensions.ts";
 import { formatDuration } from "@/lib/format.ts";
-import { skillOf, summarize } from "@/lib/step-summary.ts";
+import { failedCalls, skillOf, summarize } from "@/lib/step-summary.ts";
 import type { Item } from "@/lib/turns.ts";
 import { cn } from "@/lib/utils";
 import { PANE } from "@/ui/pane.tsx";
@@ -14,6 +13,7 @@ import { useNow } from "../use-now.ts";
 import { GroupImages } from "./group-images.tsx";
 import { StepRow } from "./step-row.tsx";
 import { ThoughtBody } from "./thought-body.tsx";
+import { Timeline } from "./timeline.tsx";
 
 function Chevron() {
     return (
@@ -41,9 +41,14 @@ export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity"
     const views = useToolViews();
     const last = item.steps.at(-1);
     const thinking = item.live && last?.kind === "thinking" && last.streaming;
-    const failed = item.steps.filter(
-        (step) => step.kind === "tool" && step.status === "error",
-    ).length;
+    // A script's failed calls count too; a script that failed with them counts once for them.
+    const failed = item.steps.reduce(
+        (sum, step) =>
+            step.kind === "tool"
+                ? sum + Math.max(step.status === "error" ? 1 : 0, failedCalls(step))
+                : sum,
+        0,
+    );
     const until = item.live ? now : item.endedAt;
     const skills = [...new Set(item.steps.map(skillOf).filter((name) => name !== undefined))];
     const lone = item.steps.length === 1 && last?.kind === "thinking" ? last : undefined;
@@ -73,16 +78,11 @@ export function ActivityGroup({ item }: { item: Extract<Item, { type: "activity"
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                     {lone === undefined ? (
-                        <div className="relative py-1.5">
-                            {/* 22px is where the marks' centres are, so the 1px rule runs through each of them. */}
-                            <Separator
-                                orientation="vertical"
-                                className="bg-edge absolute top-5 bottom-5 left-[22px]"
-                            />
+                        <Timeline>
                             {item.steps.map((step) => (
                                 <StepRow key={step.key} step={step} icons={icons} views={views} />
                             ))}
-                        </div>
+                        </Timeline>
                     ) : (
                         <div className="px-3 py-2.5">
                             <ThoughtBody text={lone.text} />

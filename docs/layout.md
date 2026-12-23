@@ -27,13 +27,14 @@ A box inside a region (a card, a code block, a dialog) wears one frame — a squ
 border, and the fill its job picks — and a pane's header is one row: a title on the left, its actions on the right, a rule under it. Both
 are named once, in `web/src/ui/pane.tsx` (`PANE`, `PaneHeader`); positioning, width, drag and
 animation stay with the caller. The transcript's header and a page's are the other row: the two-line
-`min-h-header` with `py-0.5`.
+`min-h-header` with `py-0.5`. Below `lg` the transcript's header puts its line and its items on a
+second row under the title, because a phone has no width for all three side by side.
 
 ## Home
 
 `/` is the home page, in place of the conversation and composer: every session from every folder
 that is not archived, under `Working`, `Not viewed`, and `Recent` (the newest 20). A row shows its
-mark, title, folder and time. `?session=N` is a session; moving between them adds a history step,
+mark, title, folder and time. Extensions' groups (`home`) fill a column to the right of them, under them on a phone; with none to show the sessions stay centred. `?session=N` is a session; moving between them adds a history step,
 so Back returns home. There is no router: two places do not need one, and these are the links
 pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
 
@@ -71,7 +72,7 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
   first thing that was asked, cut at 80 characters; a session with no known time shows none. A folder
   that is a git worktree has its sessions in the group of the folder it belongs to. Sessions with no folder
   are last, under `no folder`.
-- **Folders**: a header with a fold chevron, the folder's icon, its name and the count of its sessions.
+- **Folders**: a header with a fold chevron, the folder's icon, its name and the count of its sessions, then what extensions put there (`sidebarFolder`) before the `⋯`.
   A group shows its five newest sessions, indented under the header; `N more` opens the next five with the same motion as the fold,
   and `Less` goes back to five; they share the width of the rows. The open session is always reachable: its page opens by itself, and
   while searching every hit is open. A folded folder with a working or unseen session shows that session's
@@ -80,11 +81,22 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
   shown instead of its own; the folder on disk is untouched, an empty name goes back), colours its icon
   with one of the eight `tag-*` hues, and moves it up or down for those who cannot drag. The order, the
   folds, the names and the colours are kept on the server: `GET`/`PUT /api/folder-layout` read and replace
-  `data/folders.json` (`{ order, collapsed, folders: { [path]: { name?, color? } } }`), and the sidebar reads
+  `data/folders.json` (`{ order, collapsed, folders: { [path]: { name?, color? } }, sections: { [id]: { name } } }`), and the sidebar reads
   it again when the tab comes back to the front, so a phone and a computer show the same list. A folder
   `order` does not name goes first, worked in last first. How many pages each folder has open is the
   browser's own (`localStorage`, `sidebarFolderShown`). `shift+left` / `shift+right` step through the rows
   as they are drawn, across folders, skipping what is folded or still behind `more`.
+- **Sections**: a section is a heading in `order` (`section:<id>`); the folders after it, up to the next one,
+  are its own. The folders above every section, with `no folder` last of them, are the ones being worked on:
+  a new folder lands there. Pressing a section's heading folds all its folders; the heading keeps the count of
+  its folders and, folded, the mark of a working or unseen session under it. A folded section still shows the
+  folder of the open session, and while searching nothing is folded. A folder joins a section by being dragged
+  under its heading, or by `⋯` → Section (None, a section, or New section, which opens the new heading's name
+  field). Dragging the heading moves the whole section, its folders with it, among the other sections; it lands
+  only between sections, never inside one. Its own `⋯`
+  renames it, moves it with its folders past the next section, and removes it: only the heading goes, its
+  folders join the section above. A filter or the archive hides a section it found nothing in; without one an
+  empty section stays, as a place to drop.
 - **Started from another session**: a session with `parent` (the one it was started from) is not a
   row while that parent is in the full session list, whatever the folder, archive or search
   filter. The folder counts, the group counts and the search follow the rows shown. When such a
@@ -110,7 +122,8 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
 - **Under the list**: extensions may add an area with its own height (`sidebarBottom`, see
   [extensions.md](extensions.md#under-the-session-list)), with a drag handle between it and the list.
 - **Search** (the magnifier in the header, or `session.search`) is a fuzzy search over the titles of every
-  folder's sessions, hits grouped by folder; Escape closes it and gives the focus back where it was.
+  folder's sessions and the names their folder headers show, so "api fix" finds "Fix login" in `api`;
+  hits picked out in both, grouped by folder, folded folders opened; Escape closes it and gives the focus back where it was.
 - Hidden below `lg`, where the conversation takes the screen. There, the panel icon in the
   conversation header opens the list as a full-screen sheet; choosing a session closes it.
 
@@ -167,6 +180,9 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
       read as "live" or "broken", and a compaction is neither. The messages above it stay on screen:
       they are the conversation, they are just no longer what the model is sent. The mark is
       `pi.compaction`'s entry, projected as `kind: "compaction"` and placed by `turnsOf`.
+    - **While the model's attempt waits to be retried**: a `warn` pill at the end of the transcript,
+      `model failed, retrying in 12s`, counting down, with the error in its hint. It comes from
+      `pi.live.generation.retry`, projected as `live.retry`, and goes when the next attempt starts.
     - A person's message: a full-width `panel` block with a `stripe` of `accent` down its left edge,
       not a right-aligned bubble. Its recorded time appears at the bottom right as `HH:mm` in the
       browser's local time zone, beside the content rather than on a separate row. The shared shadcn
@@ -183,7 +199,8 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
       wrapping, and a new picture starts whole. The zoom is `react-zoom-pan-pinch`;
       `web/src/ui/lightbox.tsx` is the viewer, opened from `web/src/ui/attachments.tsx`.
     - **Quoting an answer**: words selected inside an answer bring a `Quote` button past their
-      right corner, off the end of the line; a tap takes them to the composer, where they wait as a
+      right corner, off the end of the line, with the buttons extensions add beside it
+      ([Buttons on a selection](extensions.md#buttons-on-a-selection)); a tap on `Quote` takes them to the composer, where they wait as a
       `panel` card with a quote mark in its corner, above what is being written. A quote is the
       message's own leading blockquote (`web/src/lib/quote.ts`): it reaches the model as `> …`, the
       sent message shows one card per quote, in the same order, above the person's words, and the
@@ -200,6 +217,11 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
       counted among the commands.
       Opened, it is a timeline: a line per step with its status, name, subject and time; a step opens
       to its arguments and output. The grouping is `web/src/lib/turns.ts`, after Pi Pocket's `turns.js`.
+      A code mode script's own calls (`calls` of its result, or of `live.tools` while it runs) are steps
+      too: the activity line counts them as if Pi had made each one, the script's line says what they
+      did (`read 1 file and ran 2 commands`, `1 failed`), and opened it is their timeline with the
+      script folded under `script`. A nested call keeps no output or diff: its line shows its
+      arguments, status, time and error.
       An opened `edit` is a diff card (`details.diff` of its result, line numbers, the changed words
       marked); an opened `write` is its file as a highlighted code block. The card and extension diff
       lists share Pierre, theme roles and layout through `web/src/ui/diff/`. `web/src/lib/diff.ts`
@@ -230,7 +252,8 @@ pushes already send. See [sessions.md](sessions.md#home-status-bar-notices).
   `info` for Queued, the mode and what it waits for, the text clamped to two lines (a tap opens it),
   the names of its files, and two buttons. ✕ withdraws it: the agent never reads it. ✎ withdraws it
   and puts it back in the composer with its mode and its files, so it can be changed and sent again;
-  a draft already there stays, and the message goes below it as one more paragraph. The card shows
+  a draft already there stays, and the message goes below it as one more paragraph. Stop and
+  Interrupt do the same for every message a person had queued, since they take them out of `pi.inbox`. The card shows
   the entry the input will be placed as, so a `/skill:` message comes back as the command, not as the
   instructions it expands to. The model chip opens `ModelMenu`: a search over the scoped or all models, with a thinking
   level. Picking one calls `POST /api/agent` for the open session; "make default" calls

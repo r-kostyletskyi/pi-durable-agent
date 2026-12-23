@@ -6,7 +6,7 @@ import { after, before, describe, it } from "node:test";
 
 import type { Host, SessionGoneListener } from "../../server/sdk.ts";
 import { testHost } from "../../test/fixtures/host.ts";
-import { type Output, create, list, open, read } from "./refs.ts";
+import { type Output, create, folders, list, open, read } from "./refs.ts";
 import { actions, tail } from "./server.ts";
 
 /** The fields this extension reads; the rest of the host is nothing it touches. */
@@ -145,19 +145,32 @@ void describe("terminal", () => {
         assert.doesNotMatch(second.data, /ENO/, "an answer carries the new output only");
     });
 
-    void it("makes a running program redraw when a page attaches again", async () => {
+    void it("says the size the page that resized the shell last chose", async () => {
         const shell = await start();
 
-        // 28 is SIGWINCH on Linux and macOS: its name in the typed line would echo the marker back.
+        assert.deepEqual([shell.cols, shell.rows], [80, 24]);
+        await call("resize", { cols: 100, rows: 30 });
+        const output = await until(shell, (seen) => seen.cols === 100);
+
+        assert.deepEqual([output.cols, output.rows], [100, 30]);
+    });
+
+    void it("hands a page that attaches the screen and modes the cut buffer no longer holds", async () => {
+        const shell = await start();
+
+        // Full-screen mode, SGR mouse and bracketed paste, then more than the 256 KB buffer: the tail alone loses them.
         await call("write", {
-            data: "sh -c 'trap \"printf HCNIW | rev\" 28; printf YDAER | rev; while :; do sleep 0.1; done'\n",
+            data: "printf '\\033[?1049h\\033[?1000;1006h\\033[?2004hTOP'; head -c 300000 /dev/zero | tr '\\0' x; printf ' DONE' | rev\n",
         });
-        const ready = await until(shell, (seen) => seen.data.includes("READY"));
+        await until(shell, (seen) => seen.data.includes("ENOD"));
 
-        open.parse(await call("open", { cols: 80, rows: 24 }));
-        const output = await until(ready, (seen) => seen.data.includes("WINCH"));
+        const again = open.parse(await call("open", { cols: 80, rows: 24 }));
 
-        assert.match(output.data, /WINCH/, "the same size still reaches the program as a change");
+        for (const mode of ["?1049h", "?1000h", "?1006h", "?2004h"]) {
+            assert.ok(again.data.includes(`\x1b[${mode}`), `the screen comes back with ${mode}`);
+        }
+        assert.match(again.data, /ENOD/);
+        assert.ok(again.data.length < 300_000, "a screen, not the output that drew it");
     });
 
     void it("refuses a size that is not a whole number, and args that are not what they claim", async () => {
@@ -167,6 +180,34 @@ void describe("terminal", () => {
         await assert.rejects(call("read", { after: -1 }), /after must be a whole number/);
         await assert.rejects(call("read", { tab: 0, after: 0 }), /tab must be a whole number/);
         await assert.rejects(call("read", { tab: 9999, after: 0 }), /no shell is running/);
+        await assert.rejects(call("read", { after: 0, wait: 0 }), /wait must be a whole number/);
+        await assert.rejects(
+            call("read", { after: 0, wait: 25_001 }),
+            /wait must be a whole number/,
+        );
+    });
+
+    void it("answers null once a shorter wait passes with nothing new", async () => {
+        let seen = (await start()).seq;
+        let answer: Output | null = null;
+        let took = 0;
+
+        // The prompt may still be printing: read on until a 300 ms wait passes with nothing.
+        for (let tries = 0; tries < 50; tries += 1) {
+            const began = Date.now();
+
+            answer = read.parse(await call("read", { after: seen, wait: 300 }));
+            took = Date.now() - began;
+
+            if (answer === null) {
+                break;
+            }
+
+            seen = answer.seq;
+        }
+
+        assert.equal(answer, null);
+        assert.ok(took < 5000, "the read ended at its own wait, not at 25 seconds");
     });
 
     void it("shows the folder's tabs to every session in it, and not to another folder", async () => {
@@ -187,6 +228,18 @@ void describe("terminal", () => {
         } finally {
             await rm(other, { recursive: true, force: true });
         }
+    });
+
+    void it("lists every folder that has a tab, for no session", async () => {
+        await start();
+
+        const action = run["folders"];
+
+        assert.ok(action);
+
+        const found = folders.parse(await action({ args: undefined, session: null }));
+
+        assert.ok(found.find((entry) => entry.cwd === dir)?.tabs.some((t) => t.id === tab));
     });
 
     void it("keeps a stopped tab for a new shell, and drops a removed one", async () => {

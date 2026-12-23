@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { CodeBlock } from "@/ui/markdown/code-block.tsx";
 import { CodeText } from "@/ui/markdown/code-text.tsx";
 
-import { embedded } from "./embedded.ts";
+import { embedded } from "../shared/embedded.ts";
 import { commandTokens } from "./highlight.ts";
 
 export function CommandCode({ command, framed = false }: { command: string; framed?: boolean }) {

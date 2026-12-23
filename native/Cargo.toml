@@ -1,0 +1,77 @@
+[package]
+name = "pi-durable-agent-native"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Rune is pre-release: pin one `dev` revision exactly and bump it on purpose. `woff2` decodes the
+# JetBrains Mono files web ships (it adds only `rune-brotli`, from the same checkout). `native-file-dialog` is
+# the desktop's open and save dialogs, which the composer's attach button asks for (`Tx::open_files`): without
+# it a Mac gets "file dialogs need Rune's native-file-dialog feature". iOS has its own document picker and
+# does not need it.
+rune = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", features = [
+    "native-file-dialog",
+    "woff2",
+] }
+# Rune's components: streaming Markdown, `Spinner`, `Skeleton` and the headless `Disclosure` the transcript's folds
+# are made of, `Menu` for the composer's send modes, `SegmentedControl` (`extra-widgets`) for the model picker's tabs,
+# `SplitView` (`shell-layout`) for the sidebar's resize grip; the same rev as `rune`.
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "75744cec4665b9e11516d1a69f31c588cdef3e9a", default-features = false, features = [
+    "extra-widgets",
+    "markdown",
+    "menu",
+    "shell-layout",
+    "syntax",
+] }
+pi-durable-agent-native-sdk = { path = "sdk" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# The OS's own TLS and trust store: mkcert's CA, trusted on the phone, is how the LAN server is reached.
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
+# The extensions' native halves, one line each: `build.rs` names the line a folder is missing. Keep them last.
+pi-durable-agent-agent-profiles = { path = "../extensions/agent-profiles/native" }
+pi-durable-agent-anthropic-subscription = { path = "../extensions/anthropic-subscription/native" }
+pi-durable-agent-auto-session-name = { path = "../extensions/auto-session-name/native" }
+pi-durable-agent-bash-view = { path = "../extensions/bash-view/native" }
+pi-durable-agent-bash-timeout = { path = "../extensions/bash-timeout/native" }
+pi-durable-agent-caveman = { path = "../extensions/caveman/native" }
+pi-durable-agent-mcp = { path = "../extensions/mcp/native" }
+pi-durable-agent-pause = { path = "../extensions/pause/native" }
+pi-durable-agent-usage-limits = { path = "../extensions/usage-limits/native" }
+pi-durable-agent-ponytail = { path = "../extensions/ponytail/native" }
+pi-durable-agent-context-meter = { path = "../extensions/context-meter/native" }
+pi-durable-agent-finished = { path = "../extensions/finished/native" }
+pi-durable-agent-git-branch = { path = "../extensions/git-branch/native" }
+pi-durable-agent-git-history = { path = "../extensions/git-history/native" }
+pi-durable-agent-git-worktree = { path = "../extensions/git-worktree/native" }
+pi-durable-agent-keep-warm = { path = "../extensions/keep-warm/native" }
+pi-durable-agent-codemode = { path = "../extensions/codemode/native" }
+pi-durable-agent-web-fetch = { path = "../extensions/web-fetch/native" }
+pi-durable-agent-web-search = { path = "../extensions/web-search/native" }
+pi-durable-agent-terminal = { path = "../extensions/terminal/native" }
+pi-durable-agent-hotkeys = { path = "../extensions/hotkeys/native" }
+pi-durable-agent-dictation = { path = "../extensions/dictation/native" }
+pi-durable-agent-tags = { path = "../extensions/tags/native" }
+
+# One workspace, so `--workspace` checks and tests the SDK and the halves with the app. A half sets
+# `package.workspace = "../../../native"`.
+[workspace]
+members = ["sdk", "../extensions/*/native"]
+
+# A debug build shapes and lays out text 10-50x slower than release, and that is where a session switch
+# spends its time (120 ms median to 9 ms, worst 720 to 41). Dependencies are optimised, this crate is not,
+# so its incremental builds stay fast. 2, not 1: Rune's Cargo.toml says rustc 1.99.1 on aarch64 miscompiles at 1.
+[profile.dev.package."*"]
+opt-level = 2
+# Their debug info is most of a debug build's size (a clean macOS one: 5.2 GB with it, 1.9 GB without), and an
+# optimised dependency steps badly in a debugger anyway.
+debug = false
+
+# Only the workspace root's profiles apply, so Rune's own release profile does not reach this app. Not
+# `panic = "abort"`: Rune catches panics.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

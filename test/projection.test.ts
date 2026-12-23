@@ -5,6 +5,27 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 
 import { projectEntry, projectLive } from "../server/projection.ts";
 
+void describe("live generation retry", () => {
+    void it("says why the model's attempt failed and when the next one is due, until it starts", () => {
+        const waiting = projectLive(
+            {
+                generation: {
+                    attempt: 2,
+                    retry: { from: 1000, at: 6000, error: "429 overloaded" },
+                },
+            },
+            undefined,
+            undefined,
+        );
+
+        assert.deepEqual(waiting.retry, { at: 6000, error: "429 overloaded" });
+        assert.equal(
+            projectLive({ generation: { attempt: 2 } }, undefined, undefined).retry,
+            undefined,
+        );
+    });
+});
+
 void describe("live compaction", () => {
     void it("says a compaction is running while the harness lists one, and stops when it is done", () => {
         const running = projectLive(
@@ -276,6 +297,128 @@ void describe("live tools", () => {
         assert.deepEqual(live.tools, [
             { callId: "c1", name: "bash", status: "running" },
             { callId: "c2", name: "read", status: "done" },
+        ]);
+    });
+});
+
+void describe("a tool's own calls", () => {
+    // Test data: plain JSON in the shape the harness stores; ids are branded only in its types.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const entry = (value: object): EntryRecord => value as unknown as EntryRecord;
+    const result = (toolName: string, details: unknown): EntryRecord =>
+        entry({
+            id: 9,
+            conversationId: 1,
+            kind: "pi.tool-result",
+            model: [
+                {
+                    role: "toolResult",
+                    toolCallId: "c1",
+                    toolName,
+                    content: [{ type: "text", text: "done" }],
+                    isError: false,
+                    details,
+                },
+            ],
+        });
+    const long = "x".repeat(300);
+
+    void it("shows a script's calls as it ended, reading the cut preview and the subject", () => {
+        const projected = projectEntry(
+            result("codemode", {
+                calls: [
+                    {
+                        id: 1,
+                        name: "edit",
+                        // As code mode cuts it: not JSON any more.
+                        args: '{"path":"README.md","edits":[{"oldText":"  server\'s status. Turning the ext...',
+                        status: "ok",
+                        durationMs: 2,
+                        subject: { path: "docs/README.md" },
+                    },
+                    {
+                        id: 2,
+                        name: "bash",
+                        args: JSON.stringify({ command: "pnpm check", timeout: 900 }),
+                        status: "error",
+                        durationMs: 4000,
+                        error: "exit 1",
+                    },
+                    { id: 3, name: "read", args: "{}", status: "lost" },
+                ],
+            }),
+        );
+
+        assert.ok(projected.kind === "toolResult");
+        assert.deepEqual(projected.calls, [
+            // The cut `oldText` is not whole, so it is not read; the subject's path wins over the argument.
+            {
+                name: "edit",
+                args: { path: "docs/README.md" },
+                status: "ok",
+                durationMs: 2,
+            },
+            {
+                name: "bash",
+                args: { command: "pnpm check", timeout: 900 },
+                status: "error",
+                durationMs: 4000,
+                error: "exit 1",
+            },
+        ]);
+        assert.equal(
+            (() => {
+                const plain = projectEntry(result("read", { calls: "no" }));
+
+                return plain.kind === "toolResult" ? plain.calls : "not a result";
+            })(),
+            undefined,
+        );
+    });
+
+    void it("shows the calls a running tool has made so far, under that tool only", () => {
+        const live = projectLive(
+            {
+                run: {},
+                tools: [{ callId: "c1", name: "codemode", status: "running" }],
+                nestedTools: [
+                    {
+                        parentCallId: "c1",
+                        callId: "c1/c1",
+                        name: "write",
+                        status: "done",
+                        arguments: { path: "a.ts", content: long, flags: ["x"] },
+                        summary: { isError: true, durationMs: 5, error: "denied" },
+                    },
+                    {
+                        parentCallId: "c1",
+                        callId: "c1/c2",
+                        name: "bash",
+                        status: "running",
+                        arguments: { command: "pnpm test" },
+                    },
+                    {
+                        parentCallId: "c9",
+                        callId: "c9/c1",
+                        name: "read",
+                        status: "running",
+                        arguments: {},
+                    },
+                ],
+            },
+            undefined,
+            undefined,
+        );
+
+        assert.deepEqual(live.tools?.[0]?.calls, [
+            {
+                name: "write",
+                args: { path: "a.ts", content: `${"x".repeat(200)}…` },
+                status: "error",
+                durationMs: 5,
+                error: "denied",
+            },
+            { name: "bash", args: { command: "pnpm test" }, status: "running" },
         ]);
     });
 });

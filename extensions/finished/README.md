@@ -24,3 +24,8 @@ Turn it off with its switch in the Extensions dialog. The chime is not a separat
 ## Limits
 
 It reads the session list the page already has, so a closed tab makes no sound.
+
+## Native client
+
+`native/` plays the same two-note chime and shows the same toast, which opens the session, when a top-level
+session stays idle for three seconds after its run and its subagents end, as `web.tsx` does.

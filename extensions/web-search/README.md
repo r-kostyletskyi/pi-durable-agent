@@ -37,3 +37,7 @@ once.
 ## Limits
 
 The extension does not verify which billing pool a provider uses.
+
+## Native client
+
+`native/` gives `web_search`'s mark on the timeline Lucide's search, as `web.tsx` does.

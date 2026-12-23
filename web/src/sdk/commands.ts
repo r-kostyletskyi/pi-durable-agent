@@ -12,6 +12,7 @@ export type ShellCommand =
     | "session.prev"
     | "session.next"
     | "sidebar.toggle"
+    | "sidebar.focus"
     | `extension.${string}`;
 
 const handlers: Partial<Record<ShellCommand, () => void>> = {};

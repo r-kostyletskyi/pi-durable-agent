@@ -20,3 +20,8 @@ tool, hook or setting; turn it off with its switch in the Extensions dialog.
 - The number is the window's, not the conversation's. Older answers that scrolled out of the window
   do not count.
 - A provider that does not report cache usage always shows `0%`.
+
+## Native client
+
+Nothing to port: the figure is a server `status` field, which the native client draws under its composer as
+web does.

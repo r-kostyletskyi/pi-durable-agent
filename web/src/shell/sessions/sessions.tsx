@@ -1,5 +1,6 @@
 import {
     closestCenter,
+    type CollisionDetection,
     DndContext,
     type DragEndEvent,
     MouseSensor,
@@ -28,17 +29,25 @@ import { useSessionFilters, useSessionMenu } from "@/extensions.ts";
 import { fuzzyMatch } from "@/lib/fuzzy.ts";
 import { isSheet, watchSheet } from "@/lib/narrow.ts";
 import {
+    cwdsOf,
     FOLDER_PAGE,
+    folderSession,
     groupByFolder,
+    isSection,
+    layoutOrder,
     LOOSE,
+    moveSection,
+    moveToSection,
     openCount,
     orderedFolders,
+    SECTION,
+    sectionOf,
 } from "@/lib/session-folders.ts";
 import { holdingRow, sidebarSessions, workingChildren } from "@/lib/session-nesting.ts";
 import { newestFirst } from "@/lib/session-order.ts";
 import { ago, MINUTE } from "@/lib/time.ts";
 import { useShellCommand } from "@/sdk/commands.ts";
-import { restoreComposerFocus } from "@/sdk/composer.ts";
+import { focusComposer, restoreComposerFocus } from "@/sdk/composer.ts";
 import type { StatusProps } from "@/sdk/types.ts";
 import { ItemBoundary } from "@/ui/item-boundary.tsx";
 import { ResizeHandle } from "@/ui/resize-handle.tsx";
@@ -47,6 +56,7 @@ import type { SessionSummary } from "../../../../shared/protocol.ts";
 import { folderName } from "../session-parts.tsx";
 import { FolderGroup } from "./folder-group.tsx";
 import { RenameDialog } from "./rename-dialog.tsx";
+import { SECTION_BLOCK, SectionHeader } from "./section-header.tsx";
 import { SessionRow } from "./session-row.tsx";
 import { SidebarBottom } from "./sidebar-bottom.tsx";
 import { SidebarHeader } from "./sidebar-header.tsx";
@@ -75,6 +85,8 @@ type Props = {
     onNew: () => void;
     /** A new session in a folder, opened at once. */
     onNewIn: (cwd: string) => void;
+    /** Opens an extension's page (its key, `folder:id`) in a session, for a folder header's item. */
+    onOpenPage: (session: number, key: string, sub?: string) => void;
     /** Below `lg` the list is a full-screen sheet; this says whether it is showing. */
     open: boolean;
     onClose: () => void;
@@ -82,6 +94,16 @@ type Props = {
 
 /** One list for every row without a search, so a row whose title did not change gets an equal prop. */
 const NO_RANGES: [number, number][] = [];
+
+const isBlock = (id: string | number): boolean => String(id).startsWith(SECTION_BLOCK);
+/** A section lands among sections only; a folder lands on folders and headings, never on a whole section. */
+const collide: CollisionDetection = (args) =>
+    closestCenter({
+        ...args,
+        droppableContainers: args.droppableContainers.filter(
+            (container) => isBlock(container.id) === isBlock(args.active.id),
+        ),
+    });
 
 export const Sessions = memo(function Sessions({
     sessions,
@@ -94,6 +116,7 @@ export const Sessions = memo(function Sessions({
     onRename,
     onNew,
     onNewIn,
+    onOpenPage,
     open: sheet,
     onClose,
 }: Props) {
@@ -107,12 +130,24 @@ export const Sessions = memo(function Sessions({
     const search = useSessionSearch(expand);
     const { searching, query, searchBox, stopSearch } = search;
     const list = useRef<HTMLDivElement>(null);
+    // The keyboard walks the rows: each arrow opens the next session, Enter hands the caret to the composer.
+    const [cursor, setCursor] = useState(false);
     const openRow = useCallback(
         (id: number): void => {
             onSelect(id);
             stopSearch();
         },
         [onSelect, stopSearch],
+    );
+    const openInFolder = useCallback(
+        (cwd: string, key: string, sub?: string): void => {
+            const target = folderSession(sessions, current, cwd);
+
+            if (target !== undefined) {
+                onOpenPage(target.id, key, sub);
+            }
+        },
+        [sessions, current, onOpenPage],
     );
     const menu = useSessionMenu();
     const filters = useSessionFilters();
@@ -130,7 +165,7 @@ export const Sessions = memo(function Sessions({
 
         return made;
     }, [filters]);
-    const { running, runMenuItem } = useMenuRunner();
+    const { running, runMenuItem, runFolderItem } = useMenuRunner(onOpenPage);
     const {
         pending,
         deleting,
@@ -164,7 +199,9 @@ export const Sessions = memo(function Sessions({
     // Checked against the full list, before the folder, archive and search filters below.
     const topLevel = sidebarSessions(sessions);
     const holding = holdingRow(current, sessions);
-    const { layout, setOrder, toggleFold, setLook } = useFolderLayout();
+    const { layout, setOrder, toggleFold, setLook, setSection, removeSection } = useFolderLayout();
+    // The section whose name is being typed: a new one starts with its field open.
+    const [naming, setNaming] = useState<string | null>(null);
     const { countOf, setCount } = useFolderShown(FOLDER_PAGE);
     const sensors = useSensors(
         // A click stays a click; a finger must rest on the header before it drags, so a scroll stays a scroll.
@@ -178,14 +215,38 @@ export const Sessions = memo(function Sessions({
         return match === undefined ? [] : [match];
     });
 
+    // The name its folder's header shows, so a search finds the sessions of a folded folder by the folder.
+    const headerOf = new Map(
+        orderedFolders(topLevel, layout.order).flatMap((row) =>
+            cwdsOf(row).map((cwd) => [cwd, layout.folders[row.cwd]?.name ?? folderName(row.cwd)]),
+        ),
+    );
     const matches = topLevel
         .toSorted(newestFirst)
         .filter((session) => session.archived === archived)
         .filter((session) => keptBy.every((match) => match(session)))
         .flatMap((session) => {
-            const match = fuzzyMatch(session.title ?? "New session", query);
+            const title = session.title ?? "New session";
+            const folder = session.cwd === null ? "" : (headerOf.get(session.cwd) ?? "");
+            // Title first, so its offsets stay as they are; the folder's hits are shifted onto its header.
+            const match = fuzzyMatch(`${title} ${folder}`, query);
+            const offset = title.length + 1;
 
-            return match === null ? [] : [{ session, score: match.score, ranges: match.ranges }];
+            return match === null
+                ? []
+                : [
+                      {
+                          session,
+                          score: match.score,
+                          ranges: match.ranges.filter(([start]) => start < title.length),
+                          folder: match.ranges
+                              .filter(([start]) => start >= offset)
+                              .map(([start, end]): [number, number] => [
+                                  start - offset,
+                                  end - offset,
+                              ]),
+                      },
+                  ];
         })
         // Without a query every score is equal, so the newest stays first either way.
         .toSorted(
@@ -193,20 +254,79 @@ export const Sessions = memo(function Sessions({
         );
     const shown = matches.map((match) => match.session);
     const hits = new Map(matches.map((match) => [match.session.id, match.ranges]));
+    const folderHits = new Map(matches.map((match) => [match.session.id, match.folder]));
     const rangesOf = (id: number): [number, number][] => {
         const ranges = hits.get(id);
 
         return ranges === undefined || ranges.length === 0 ? NO_RANGES : ranges;
     };
+    // A header shows the hits of its best match, the first session it draws.
+    const folderRangesOf = (id: number | undefined): [number, number][] => {
+        const ranges = id === undefined ? undefined : folderHits.get(id);
+
+        return ranges === undefined || ranges.length === 0 ? NO_RANGES : ranges;
+    };
     const filtering = query.trim() !== "";
     const focus = holding ?? current;
-    const groups = groupByFolder(topLevel, shown, layout.order).map((group) => ({
+    // The whole order, not the groups shown: a filter that hides a folder must not drop it from the saved order.
+    const fullOrder = layoutOrder(topLevel, layout.order, layout.sections);
+    const under = sectionOf(fullOrder);
+    const sections = fullOrder
+        .filter(isSection)
+        .map((id) => ({ id, name: layout.sections[id]?.name ?? "Section" }));
+    const folds = (id: string): boolean => !filtering && layout.collapsed.includes(id);
+    const all = groupByFolder(topLevel, shown, layout.order).map((group) => ({
         ...group,
-        folded: !filtering && layout.collapsed.includes(group.cwd),
+        section: under.get(group.cwd),
+        folded: folds(group.cwd),
         open: openCount(group.sessions, countOf(group.cwd), focus, filtering),
     }));
-    // The whole order, not the groups shown: a filter that hides a folder must not drop it from the saved order.
-    const fullOrder = orderedFolders(topLevel, layout.order).map((row) => row.cwd);
+    // Drawn top down: the folders above every section, `no folder` last of them, then each section's own.
+    const drawn = [
+        ...all.filter((group) => group.section === undefined),
+        ...sections.flatMap(({ id }) => all.filter((group) => group.section === id)),
+    ];
+    // A folded section still shows the folder of the open session, so the open row never goes out of reach.
+    const groups = drawn.filter(
+        (group) =>
+            group.section === undefined ||
+            !folds(group.section) ||
+            group.sessions.some((session) => session.id === focus),
+    );
+    // A filter keeps only the sections it found something in; without one, an empty section is where to drop.
+    const narrowed = filtering || archived || keptBy.length > 0;
+    const blocks = [
+        { section: undefined, groups: groups.filter((group) => group.section === undefined) },
+        ...sections.flatMap((section, index) => {
+            const own = drawn.filter((group) => group.section === section.id);
+
+            return narrowed && own.length === 0
+                ? []
+                : [
+                      {
+                          section: {
+                              ...section,
+                              index,
+                              folders: own.length,
+                              marked:
+                                  own
+                                      .flatMap((group) => group.sessions)
+                                      .find((session) => session.busy) ??
+                                  own
+                                      .flatMap((group) => group.sessions)
+                                      .find((session) => session.unseen),
+                          },
+                          groups: groups.filter((group) => group.section === section.id),
+                      },
+                  ];
+        }),
+    ];
+    const newSection = (cwd: string): void => {
+        const id = `${SECTION}${Date.now().toString(36)}`;
+
+        setSection(id, "New section", moveToSection([...fullOrder, id], cwd, id));
+        setNaming(id);
+    };
     const moveTo = (cwd: string, other: string | undefined): void => {
         const from = fullOrder.indexOf(cwd);
         const to = other === undefined ? -1 : fullOrder.indexOf(other);
@@ -215,9 +335,25 @@ export const Sessions = memo(function Sessions({
             setOrder(arrayMove(fullOrder, from, to));
         }
     };
+    // Every folder and heading drawn: one sortable list across the sections, so a folder drags from one to another.
+    const folderIds = blocks.flatMap((block) => [
+        ...(block.section === undefined ? [] : [block.section.id]),
+        ...block.groups.map((group) => group.cwd),
+    ]);
+    const blockIds = sections.map((section) => `${SECTION_BLOCK}${section.id}`);
     const dropped = ({ active, over }: DragEndEvent): void => {
-        if (over !== null) {
-            moveTo(String(active.id), String(over.id));
+        const id = String(active.id);
+
+        if (over === null) {
+            return;
+        }
+
+        if (isBlock(id)) {
+            const by = blockIds.indexOf(String(over.id)) - blockIds.indexOf(id);
+
+            setOrder(moveSection(fullOrder, id.slice(SECTION_BLOCK.length), by));
+        } else {
+            moveTo(id, String(over.id));
         }
     };
     // The rows in the order they are drawn, so stepping follows the filters, the folds and the pages opened.
@@ -244,6 +380,50 @@ export const Sessions = memo(function Sessions({
     });
     useShellCommand("session.next", () => {
         stepTo(1);
+    });
+    useShellCommand("sidebar.focus", () => {
+        if (!visible.some((session) => session.id === focus)) {
+            stepTo(1);
+        }
+
+        setCursor(true);
+    });
+    useEffect(() => {
+        if (cursor) {
+            list.current?.querySelector<HTMLElement>(".session-row a[aria-current]")?.focus();
+        }
+    }, [cursor, focus]);
+    // Registered again each render, so the arrows step through the rows as they are drawn now.
+    useEffect(() => {
+        const rows = list.current;
+
+        if (!cursor || rows === null) {
+            return undefined;
+        }
+
+        const onKey = (event: KeyboardEvent): void => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                stepTo(event.key === "ArrowDown" ? 1 : -1);
+            } else if (event.key === "Enter" && event.target instanceof HTMLAnchorElement) {
+                // The row is already the open session: Enter only gives the caret back.
+                event.preventDefault();
+                focusComposer();
+            }
+        };
+        const onLeave = (event: FocusEvent): void => {
+            if (!(event.relatedTarget instanceof Node && rows.contains(event.relatedTarget))) {
+                setCursor(false);
+            }
+        };
+
+        rows.addEventListener("keydown", onKey);
+        rows.addEventListener("focusout", onLeave);
+
+        return () => {
+            rows.removeEventListener("keydown", onKey);
+            rows.removeEventListener("focusout", onLeave);
+        };
     });
 
     const controls = (
@@ -300,7 +480,7 @@ export const Sessions = memo(function Sessions({
                 />
 
                 <ScrollArea ref={list} className="min-h-0 flex-1">
-                    <nav className="p-1.5">
+                    <nav className="p-1.5" data-keeps-focus={cursor ? "" : undefined}>
                         {shown.length === 0 ? (
                             <Empty
                                 className="px-2 py-3"
@@ -316,69 +496,138 @@ export const Sessions = memo(function Sessions({
                         ) : null}
                         <DndContext
                             sensors={sensors}
-                            collisionDetection={closestCenter}
+                            collisionDetection={collide}
                             onDragEnd={dropped}
                         >
                             <SortableContext
-                                items={groups.map((group) => group.cwd)}
+                                items={blocks.flatMap((block) =>
+                                    block.section === undefined
+                                        ? []
+                                        : [`${SECTION_BLOCK}${block.section.id}`],
+                                )}
                                 strategy={verticalListSortingStrategy}
                             >
-                                {groups.map((group, index) => (
-                                    <FolderGroup
-                                        key={group.cwd}
-                                        cwd={group.cwd}
-                                        name={
-                                            layout.folders[group.cwd]?.name ?? folderName(group.cwd)
-                                        }
-                                        color={layout.folders[group.cwd]?.color}
-                                        sessions={group.sessions}
-                                        open={group.open}
-                                        folded={group.folded}
-                                        searching={filtering}
-                                        canMoveUp={index > 0}
-                                        canMoveDown={
-                                            index < groups.length - 1 &&
-                                            groups[index + 1]?.cwd !== LOOSE
-                                        }
-                                        onToggle={toggleFold}
-                                        onNew={onNewIn}
-                                        onOpenCount={setCount}
-                                        onLook={setLook}
-                                        onMove={(cwd, by) => {
-                                            moveTo(cwd, groups[index + by]?.cwd);
-                                        }}
-                                        renderRow={(session) => (
-                                            <SessionRow
-                                                key={session.id}
-                                                session={session}
-                                                working={workingChildren(session.id, sessions)}
-                                                time={
-                                                    session.activeAt === null
-                                                        ? null
-                                                        : ago(session.activeAt, now)
+                                {blocks.map((block) => {
+                                    const folders = block.groups.map((group) => {
+                                        const index = groups.indexOf(group);
+
+                                        return (
+                                            <FolderGroup
+                                                key={group.cwd}
+                                                cwd={group.cwd}
+                                                name={
+                                                    layout.folders[group.cwd]?.name ??
+                                                    folderName(group.cwd)
                                                 }
-                                                ranges={rangesOf(session.id)}
-                                                current={session.id === current}
-                                                holding={session.id === holding}
-                                                menu={menu}
-                                                running={running}
-                                                pending={pending}
-                                                renaming={renaming === session.id && !unanchored}
-                                                registerRow={registerRow}
-                                                onOpen={openRow}
-                                                onRunItem={runMenuItem}
-                                                onRename={startRename}
-                                                onRenameSave={saveName}
-                                                onRenameCancel={stopRenaming}
-                                                onArchive={changeArchive}
-                                                onDelete={setDeleting}
-                                                deleting={deleting?.id === session.id}
-                                                onConfirmDelete={confirmDelete}
-                                                onCancelDelete={cancelDelete}
+                                                ranges={folderRangesOf(group.sessions[0]?.id)}
+                                                color={layout.folders[group.cwd]?.color}
+                                                sessions={group.sessions}
+                                                open={group.open}
+                                                folded={group.folded}
+                                                searching={filtering}
+                                                canMoveUp={
+                                                    index > 0 && groups[index - 1]?.cwd !== LOOSE
+                                                }
+                                                canMoveDown={
+                                                    index < groups.length - 1 &&
+                                                    groups[index + 1]?.cwd !== LOOSE
+                                                }
+                                                sections={sections}
+                                                section={group.section}
+                                                onToggle={toggleFold}
+                                                onNew={onNewIn}
+                                                onOpenPage={openInFolder}
+                                                folderSession={
+                                                    folderSession(sessions, current, group.cwd)?.id
+                                                }
+                                                onRunItem={runFolderItem}
+                                                onOpenCount={setCount}
+                                                onLook={setLook}
+                                                onMove={(cwd, by) => {
+                                                    moveTo(cwd, groups[index + by]?.cwd);
+                                                }}
+                                                onSection={(cwd, section) => {
+                                                    setOrder(
+                                                        moveToSection(fullOrder, cwd, section),
+                                                    );
+                                                }}
+                                                onNewSection={newSection}
+                                                renderRow={(session) => (
+                                                    <SessionRow
+                                                        key={session.id}
+                                                        session={session}
+                                                        working={workingChildren(
+                                                            session.id,
+                                                            sessions,
+                                                        )}
+                                                        time={
+                                                            session.activeAt === null
+                                                                ? null
+                                                                : ago(session.activeAt, now)
+                                                        }
+                                                        ranges={rangesOf(session.id)}
+                                                        current={session.id === current}
+                                                        holding={session.id === holding}
+                                                        menu={menu}
+                                                        running={running}
+                                                        pending={pending}
+                                                        renaming={
+                                                            renaming === session.id && !unanchored
+                                                        }
+                                                        registerRow={registerRow}
+                                                        onOpen={openRow}
+                                                        onRunItem={runMenuItem}
+                                                        onRename={startRename}
+                                                        onRenameSave={saveName}
+                                                        onRenameCancel={stopRenaming}
+                                                        onArchive={changeArchive}
+                                                        onDelete={setDeleting}
+                                                        deleting={deleting?.id === session.id}
+                                                        onConfirmDelete={confirmDelete}
+                                                        onCancelDelete={cancelDelete}
+                                                    />
+                                                )}
                                             />
-                                        )}
-                                    />
-                                ))}
+                                        );
+                                    });
+
+                                    return block.section === undefined ? (
+                                        <SortableContext
+                                            key="unsectioned"
+                                            items={folderIds}
+                                            strategy={verticalListSortingStrategy}
+                                        >
+                                            {folders}
+                                        </SortableContext>
+                                    ) : (
+                                        <SectionHeader
+                                            key={block.section.id}
+                                            id={block.section.id}
+                                            name={block.section.name}
+                                            folderIds={folderIds}
+                                            folders={block.section.folders}
+                                            folded={folds(block.section.id)}
+                                            marked={block.section.marked}
+                                            renaming={naming === block.section.id}
+                                            canMoveUp={block.section.index > 0}
+                                            canMoveDown={block.section.index < sections.length - 1}
+                                            onToggle={toggleFold}
+                                            onRenameStart={setNaming}
+                                            onRename={(id, name) => {
+                                                setNaming(null);
+                                                if (name !== null && name.trim() !== "") {
+                                                    setSection(id, name.trim());
+                                                }
+                                            }}
+                                            onMove={(id, by) => {
+                                                setOrder(moveSection(fullOrder, id, by));
+                                            }}
+                                            onRemove={removeSection}
+                                        >
+                                            {folders}
+                                        </SectionHeader>
+                                    );
+                                })}
                             </SortableContext>
                         </DndContext>
                     </nav>

@@ -9,3 +9,6 @@ data/
 
 # Plans are local working notes, never committed.
 plans/
+
+# The native client builds here.
+native/target/

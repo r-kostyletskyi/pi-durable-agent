@@ -1,3 +1,4 @@
+import type { ISearchOptions } from "@xterm/addon-search";
 import type { ITheme } from "@xterm/xterm";
 
 /**
@@ -51,4 +52,19 @@ export function themeOf(): ITheme {
     return Object.fromEntries(
         Object.entries(THEME).map(([key, variable]) => [key, token(variable)]),
     );
+}
+
+/**
+ * How a search shows its hits. The addon takes `#RRGGBB` only, which the theme's names are. A hit is a
+ * `warn` outline and the picked one the selection's fill in the accent: ink on a filled `warn` is unreadable
+ * in the dark flavours.
+ */
+export function searchOf(): NonNullable<ISearchOptions["decorations"]> {
+    return {
+        matchBorder: token("--role-warn"),
+        matchOverviewRuler: token("--role-warn"),
+        activeMatchBackground: token("--role-raised"),
+        activeMatchBorder: token("--role-accent"),
+        activeMatchColorOverviewRuler: token("--role-accent"),
+    };
 }

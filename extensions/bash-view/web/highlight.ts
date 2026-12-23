@@ -1,6 +1,6 @@
 import { tokensOf } from "@/lib/highlight.ts";
 
-import { embedded } from "./embedded.ts";
+import { embedded } from "../shared/embedded.ts";
 
 /** Keep Bash tokens outside interpreter code, and replace only the colours inside its source ranges. */
 export async function commandTokens(source: string) {

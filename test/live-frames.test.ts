@@ -417,6 +417,52 @@ void describe("the live frames of a session with a message waiting", () => {
     });
 });
 
+void describe("a stop or an interrupt with a message waiting", () => {
+    const ends = [
+        { name: "a stop", path: "/api/abort", body: {} },
+        {
+            name: "an interrupt",
+            path: "/api/messages",
+            body: { text: "instead", mode: "interrupt" },
+        },
+    ];
+
+    for (const end of ends) {
+        void it(`answers the waiting message on ${end.name}, so the screen can put it back in the composer`, async () => {
+            const { base, cwd } = await sandboxServer();
+            const created = await post(base, "/api/sessions", { cwd });
+
+            assert.ok(typeof created === "object" && created !== null, "a session was created");
+
+            const session = Number(Reflect.get(created, "session"));
+            const stream = watch(base, session);
+
+            await until("the hello", () => stream.frames.length > 0, 5000);
+            await post(base, "/api/messages", { session, text: "go" });
+            await post(base, "/api/messages", { session, text: "and the tests", mode: "followUp" });
+            await until(
+                "the message to wait",
+                () => liveOf(stream.frames).some(({ queued }) => queued !== undefined),
+                20_000,
+            );
+
+            const answered = await post(base, end.path, { session, ...end.body });
+
+            stream.stop();
+            const withdrawn: unknown = Reflect.get(Object(answered), "withdrawn");
+
+            assert.ok(Array.isArray(withdrawn));
+            assert.deepEqual(
+                withdrawn.map((item: unknown) => [
+                    Reflect.get(Object(item), "mode"),
+                    Reflect.get(Object(item), "text"),
+                ]),
+                [["followUp", "and the tests"]],
+            );
+        });
+    }
+});
+
 void describe("the live frames of a session with an extension status", () => {
     let frames: Frame[];
 

@@ -54,8 +54,7 @@ void it("rebases fetch and SSE without rewriting external URLs or rebasing twice
     await window.fetch("/api/diff");
     await window.fetch("/review/id/api/draft");
     await window.fetch("https://external.example/api/x");
-    const stream = new window.EventSource("/api/stream");
-    void stream;
+    assert.equal(new window.EventSource("/api/stream").url, "/review/id/api/stream");
     assert.deepEqual(calls, [
         "/review/id/api/diff",
         "/review/id/api/draft",

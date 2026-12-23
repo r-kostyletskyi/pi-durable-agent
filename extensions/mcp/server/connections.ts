@@ -6,9 +6,12 @@ import { promisify } from "node:util";
 import {
     McpAuthRequiredError,
     McpClient,
+    type McpServerConfigResult,
+    mcpServerSummary,
     StdioTransport,
     StreamableHttpTransport,
     type Tool,
+    validateMcpServerConfig,
 } from "@earendil-works/pi-mcp";
 import {
     authorizeMcp,
@@ -40,7 +43,14 @@ const run = promisify(execFile);
 
 type Raw = Record<string, unknown>;
 type Flow = { callback?: OAuthCallbackServer };
-type Live = { client: McpClient; status: ServerInfo["status"]; error?: string; tools: Tool[] };
+type Live = {
+    client: McpClient;
+    status: ServerInfo["status"];
+    error?: string;
+    tools: Tool[];
+    /** One line about the server: its configured `description`, else the instructions it sent. */
+    summary: string;
+};
 
 /** Undefined for a missing file; a broken one throws. */
 function readJson(file: string): unknown {
@@ -129,28 +139,29 @@ function oauthUrl(raw: Raw): string | undefined {
 }
 
 async function transportOf(
-    raw: Raw,
+    checked: McpServerConfigResult,
     auth?: ConstructorParameters<typeof StreamableHttpTransport>[0]["authProvider"],
 ) {
-    if (typeof raw["command"] === "string") {
+    if (checked.kind === "invalid") {
+        throw new Error(checked.error);
+    }
+
+    if (checked.kind === "stdio") {
+        const { command, args = [], env, cwd } = checked.config;
+
         return new StdioTransport({
-            command: raw["command"],
-            args: Array.isArray(raw["args"])
-                ? raw["args"].filter((arg) => typeof arg === "string")
-                : [],
-            env: await strings("env", raw["env"]),
+            command,
+            args,
+            env: await strings("env", env),
+            ...(cwd === undefined ? {} : { cwd }),
         });
     }
 
-    if (typeof raw["url"] === "string") {
-        return new StreamableHttpTransport({
-            url: raw["url"],
-            headers: await strings("headers", raw["headers"]),
-            ...(auth === undefined ? {} : { authProvider: auth }),
-        });
-    }
-
-    throw new Error("needs a command or a url");
+    return new StreamableHttpTransport({
+        url: checked.config.url,
+        headers: await strings("headers", checked.config.headers),
+        ...(auth === undefined ? {} : { authProvider: auth }),
+    });
 }
 
 /**
@@ -162,21 +173,25 @@ export class Connections {
     readonly #state: string;
     readonly #log: (line: string) => void;
     readonly #oauth: OAuthFile;
+    readonly #changed: () => void;
     readonly #live = new Map<string, Live>();
     /** The sign-in under way per server, if any. */
     readonly #flows = new Map<string, Flow>();
     /** The last challenge a server sent, for the sign-in that follows. */
     readonly #challenges = new Map<string, OAuthChallenge>();
 
+    /** `changed` is called whenever a server starts connecting, connects, fails, closes or goes. */
     constructor(
         config: string,
         state: string,
         log: (line: string) => void,
+        changed: () => void = () => undefined,
         oauth: string = join(dirname(state), "oauth.json"),
     ) {
         this.#config = config;
         this.#state = state;
         this.#log = log;
+        this.#changed = changed;
         this.#oauth = new OAuthFile(oauth);
     }
 
@@ -265,6 +280,11 @@ export class Connections {
 
     connected(): [string, Live][] {
         return [...this.#live].filter(([, live]) => live.status === "connected");
+    }
+
+    /** Every server that is on: connecting, connected or failed. */
+    all(): [string, Live][] {
+        return [...this.#live];
     }
 
     async close(): Promise<void> {
@@ -458,25 +478,44 @@ export class Connections {
         }
 
         this.#log(`mcp ${name}: ${message}`);
+        this.#changed();
     }
 
     async #drop(name: string): Promise<void> {
         const live = this.#live.get(name);
 
         this.#live.delete(name);
+        if (live !== undefined) {
+            this.#changed();
+        }
         await live?.client.close().catch(() => undefined);
     }
 
     async #connect(name: string, raw: Raw): Promise<void> {
-        const client = new McpClient({ name: "pi-durable-agent", version: "1" });
-        const live: Live = { client, status: "connecting", tools: [] };
+        // pi-mcp's own check of the shared `mcpServers` shape; fields it does not know are kept and ignored here.
+        const checked = validateMcpServerConfig(name, raw);
+        const { timeout, protocol } = checked.kind === "invalid" ? {} : checked.config;
+        const client = new McpClient({
+            name: "pi-durable-agent",
+            version: "1",
+            ...(timeout === undefined ? {} : { requestTimeoutMs: timeout * 1000 }),
+            ...(protocol === undefined ? {} : { protocol }),
+        });
+        const described = typeof raw["description"] === "string" ? raw["description"] : undefined;
+        const live: Live = {
+            client,
+            status: "connecting",
+            tools: [],
+            summary: mcpServerSummary(described, undefined),
+        };
 
         this.#live.set(name, live);
+        this.#changed();
 
         try {
             const url = oauthUrl(raw);
             const transport = await transportOf(
-                raw,
+                checked,
                 url === undefined
                     ? undefined
                     : createAuthProvider({
@@ -493,11 +532,14 @@ export class Connections {
 
             await client.connect(transport);
             live.tools = await client.listTools();
+            live.summary = mcpServerSummary(described, client.instructions);
             live.status = "connected";
             client.onClose(() => {
                 live.status = "error";
                 live.error = "the connection closed";
+                this.#changed();
             });
+            this.#changed();
         } catch (error) {
             const needsSignIn =
                 error instanceof McpOAuthAuthorizationRequiredError ||
@@ -516,6 +558,7 @@ export class Connections {
             }
 
             await client.close().catch(() => undefined);
+            this.#changed();
         }
     }
 }

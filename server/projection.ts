@@ -15,6 +15,7 @@ import type {
     ClientEntry,
     ClientImage,
     ClientLive,
+    ClientNestedCall,
     ClientQueued,
     ClientTool,
     ClientUsage,
@@ -186,6 +187,137 @@ function diffOf(details: Record<string, unknown> | undefined): string | undefine
           ].join("\n");
 }
 
+/** A nested call's string values reach the screen this long, as code mode's own preview cuts them. */
+const ARG_CHARS = 200;
+
+type PlainArgs = ClientNestedCall["args"];
+
+/** The plain values of `args`, strings cut; then `subject`'s, whole, over them. */
+function plainArgs(
+    args: Record<string, unknown> | undefined,
+    subject?: Record<string, unknown>,
+): PlainArgs {
+    const plain: PlainArgs = {};
+
+    for (const [key, value] of Object.entries(args ?? {})) {
+        if (typeof value === "string") {
+            plain[key] = value.length > ARG_CHARS ? `${value.slice(0, ARG_CHARS)}…` : value;
+        } else if (
+            typeof value === "boolean" ||
+            (typeof value === "number" && Number.isFinite(value))
+        ) {
+            plain[key] = value;
+        }
+    }
+
+    for (const [key, value] of Object.entries(subject ?? {})) {
+        if (
+            typeof value === "string" ||
+            typeof value === "boolean" ||
+            (typeof value === "number" && Number.isFinite(value))
+        ) {
+            plain[key] = value;
+        }
+    }
+
+    return plain;
+}
+
+/** One `"key": value` of a plain value; read where JSON is cut short, so not a parse. */
+const PAIR = /"([^"\\]+)":\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false)/g;
+
+/**
+ * The arguments of code mode's display preview: compact JSON cut at 200 characters, so a long one does not parse.
+ * Its whole pairs are read then; the first of a name wins, as the call's own top-level fields come first.
+ */
+function previewArgs(preview: string): Record<string, unknown> {
+    try {
+        return recordOf(JSON.parse(preview)) ?? {};
+    } catch {
+        const found: Record<string, unknown> = {};
+
+        for (const [, key, value] of preview.matchAll(PAIR)) {
+            if (key !== undefined && value !== undefined && !(key in found)) {
+                found[key] = JSON.parse(value);
+            }
+        }
+
+        return found;
+    }
+}
+
+const ENDINGS: readonly ClientNestedCall["status"][] = ["running", "ok", "error", "cancelled"];
+
+/** A code mode result's `details.calls`: the script's calls, as it ended. */
+function callsOf(details: Record<string, unknown> | undefined): ClientNestedCall[] | undefined {
+    const calls = details?.["calls"];
+
+    if (!Array.isArray(calls) || calls.length === 0) {
+        return undefined;
+    }
+
+    return calls.flatMap((raw): ClientNestedCall[] => {
+        const call = recordOf(raw);
+        const name = stringOf(call, "name");
+        const status = ENDINGS.find((one) => one === stringOf(call, "status"));
+        const durationMs = optionalNumber(call, "durationMs");
+        const error = stringOf(call, "error");
+
+        if (name === undefined || status === undefined) {
+            return [];
+        }
+
+        return [
+            {
+                name,
+                args: plainArgs(
+                    previewArgs(stringOf(call, "args") ?? ""),
+                    recordOf(call?.["subject"]),
+                ),
+                status,
+                ...(durationMs === undefined ? {} : { durationMs }),
+                ...(error === undefined ? {} : { error }),
+            },
+        ];
+    });
+}
+
+/** The calls `pi.live.nestedTools` holds for one tool call, while it runs. */
+function liveCallsOf(slots: unknown, parent: string): ClientNestedCall[] {
+    if (!Array.isArray(slots)) {
+        return [];
+    }
+
+    return slots.flatMap((raw): ClientNestedCall[] => {
+        const slot = recordOf(raw);
+        const name = stringOf(slot, "name");
+
+        if (slot === undefined || name === undefined || stringOf(slot, "parentCallId") !== parent) {
+            return [];
+        }
+
+        const summary = recordOf(slot["summary"]);
+        const durationMs = optionalNumber(summary, "durationMs");
+        const error = stringOf(summary, "error");
+        const status =
+            stringOf(slot, "status") !== "done"
+                ? "running"
+                : summary?.["isError"] === true
+                  ? "error"
+                  : "ok";
+
+        return [
+            {
+                name,
+                args: plainArgs(recordOf(slot["arguments"])),
+                status,
+                ...(durationMs === undefined ? {} : { durationMs }),
+                ...(error === undefined || status !== "error" ? {} : { error }),
+            },
+        ];
+    });
+}
+
 /** Attachment metadata is persisted with the input, including inputs queued while busy. */
 function filesOf(value: unknown): ClientAttachment[] {
     if (!Array.isArray(value)) {
@@ -286,7 +418,9 @@ export function projectEntry(entry: EntryRecord): ClientEntry {
             const cut = output.length > OUTPUT_LIMIT;
             const at = optionalNumber(message, "timestamp");
             const durationMs = optionalNumber(message, "durationMs");
-            const diff = diffOf(recordOf(message?.["details"]));
+            const details = recordOf(message?.["details"]);
+            const diff = diffOf(details);
+            const calls = callsOf(details);
             const images: ClientImage[] = imagePartsOf(message?.["content"]).map(
                 ({ mimeType }) => ({ mimeType }),
             );
@@ -306,6 +440,7 @@ export function projectEntry(entry: EntryRecord): ClientEntry {
                 ...(at === undefined ? {} : { at }),
                 ...(durationMs === undefined ? {} : { durationMs }),
                 ...(diff === undefined ? {} : { diff }),
+                ...(calls === undefined ? {} : { calls }),
             };
         }
 
@@ -320,7 +455,7 @@ export function projectEntry(entry: EntryRecord): ClientEntry {
     }
 }
 
-function toolsOf(value: unknown): ClientTool[] {
+function toolsOf(value: unknown, nested: unknown): ClientTool[] {
     const tools: ClientTool[] = [];
 
     if (!Array.isArray(value)) {
@@ -342,10 +477,13 @@ function toolsOf(value: unknown): ClientTool[] {
             continue;
         }
 
+        const calls = liveCallsOf(nested, callId);
+
         tools.push({
             callId,
             name,
             status: status === "running" ? "running" : status === "done" ? "done" : "pending",
+            ...(calls.length === 0 ? {} : { calls }),
         });
     }
 
@@ -383,32 +521,32 @@ export function projectUsage(value: unknown): ClientUsage {
  */
 function queuedOf(value: unknown): ClientQueued[] {
     const items = recordOf(value)?.["items"];
-    const queued: ClientQueued[] = [];
 
-    if (!Array.isArray(items)) {
-        return queued;
+    return Array.isArray(items) ? items.flatMap(queuedItemOf) : [];
+}
+
+/** One `pi.inbox` item as a queued message, or nothing for a write. */
+export function queuedItemOf(raw: unknown): ClientQueued[] {
+    const item = recordOf(raw);
+    const mode = stringOf(item, "mode");
+    const id = numberAt(item, "id");
+    const data = recordOf(recordOf(item?.["entry"])?.["data"]);
+    const files = filesOf(data?.["files"]);
+    const author = authorOf(data);
+
+    if (id === 0 || (mode !== "steer" && mode !== "followUp")) {
+        return [];
     }
 
-    for (const raw of items) {
-        const item = recordOf(raw);
-        const mode = stringOf(item, "mode");
-        const id = numberAt(item, "id");
-        const data = recordOf(recordOf(item?.["entry"])?.["data"]);
-        const files = filesOf(data?.["files"]);
-        const author = authorOf(data);
-
-        if (id !== 0 && (mode === "steer" || mode === "followUp")) {
-            queued.push({
-                id,
-                mode,
-                text: stringOf(data, "text") ?? textOf(item?.["content"]),
-                ...(files.length === 0 ? {} : { files }),
-                ...(author === undefined ? {} : { author }),
-            });
-        }
-    }
-
-    return queued;
+    return [
+        {
+            id,
+            mode,
+            text: stringOf(data, "text") ?? textOf(item?.["content"]),
+            ...(files.length === 0 ? {} : { files }),
+            ...(author === undefined ? {} : { author }),
+        },
+    ];
 }
 
 export function projectLive(value: unknown, usage: unknown, inbox: unknown): ClientLive {
@@ -437,8 +575,15 @@ export function projectLive(value: unknown, usage: unknown, inbox: unknown): Cli
         }
     }
 
+    const retry = recordOf(generation?.["retry"]);
+    const due = optionalNumber(retry, "at");
+
+    if (due !== undefined) {
+        out.retry = { at: due, error: stringOf(retry, "error") ?? "" };
+    }
+
     if (live["tools"] !== undefined) {
-        out.tools = toolsOf(live["tools"]);
+        out.tools = toolsOf(live["tools"], live["nestedTools"]);
     }
 
     const compactions = live["compactions"];

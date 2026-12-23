@@ -9,6 +9,7 @@ export function testHost(overrides: Partial<Host> = {}): Host {
         dataDir: ".",
         log: () => undefined,
         onDispose: () => undefined,
+        reinstall: () => undefined,
         onCommit: () => undefined,
         onSessionGone: () => undefined,
         folderGroup: () => undefined,

@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
+import type { EntryRecord } from "@earendil-works/pi-durable";
+
 import { git, initRepo, run } from "../../test/fixtures/git.ts";
 import { testHost } from "../../test/fixtures/host.ts";
 import { actions } from "./server.ts";
@@ -18,6 +20,8 @@ void describe("git-worktree actions", () => {
     let moved: [number, string][];
     /** Every session the last action call said changed, in order. */
     let changed: number[];
+    /** The session's entries, as `sessionContext` answers; undefined for a session the server does not know. */
+    let entries: readonly EntryRecord[] | undefined;
 
     const head = async (cwd: string): Promise<string> =>
         (await git(cwd, ["rev-parse", "HEAD"])).stdout.trim();
@@ -37,6 +41,7 @@ void describe("git-worktree actions", () => {
             testHost({
                 dataDir: data,
                 sessionWorking: () => Promise.resolve(answers?.shift() ?? working === true),
+                sessionContext: () => Promise.resolve(entries),
                 setSessionCwd: (id, folder) => {
                     moved.push([id, folder]);
 
@@ -73,6 +78,7 @@ void describe("git-worktree actions", () => {
         data = join(dir, "data");
         moved = [];
         changed = [];
+        entries = undefined;
         await mkdir(repo);
     });
 
@@ -130,10 +136,24 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(await call("move", { worktree: theirs }, repo), {
                 moved: true,
+                empty: false,
                 path: theirs,
             });
             assert.deepEqual(moved, [[7, theirs]]);
             assert.deepEqual(changed, [7]);
+        });
+
+        void it("says a session without entries is empty: no agent saw the old folder", async () => {
+            await init();
+            const theirs = await linked();
+            entries = [];
+
+            assert.deepEqual(await call("move", { worktree: theirs }, repo), {
+                moved: true,
+                empty: true,
+                path: theirs,
+            });
+            assert.deepEqual(moved, [[7, theirs]]);
         });
 
         void it("keeps the session's place inside a worktree it moves to", async () => {
@@ -146,7 +166,7 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(
                 await call("move", { worktree: theirs }, join(repo, "packages", "app")),
-                { moved: true, path: join(theirs, "packages", "app") },
+                { moved: true, empty: false, path: join(theirs, "packages", "app") },
             );
         });
 
@@ -156,6 +176,7 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(await call("move", { worktree: await realpath(repo) }, ours.path), {
                 moved: true,
+                empty: false,
                 path: await realpath(repo),
             });
             assert.deepEqual(moved, [[7, await realpath(repo)]]);
@@ -173,6 +194,7 @@ void describe("git-worktree actions", () => {
             ]);
             assert.deepEqual(await call("move", { worktree: main }, ours.path), {
                 moved: true,
+                empty: false,
                 path: main,
             });
             assert.deepEqual(moved, [[7, main]]);
@@ -196,6 +218,7 @@ void describe("git-worktree actions", () => {
             ]);
             assert.deepEqual(await call("move", { worktree: main }, old), {
                 moved: true,
+                empty: false,
                 path: main,
             });
             assert.deepEqual(moved, [[7, main]]);
@@ -226,10 +249,12 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(await call("move", { worktree: main }, ours.path), {
                 moved: true,
+                empty: false,
                 path: join(main, "packages", "app"),
             });
             assert.deepEqual(await call("move", { worktree: main }, join(ours.worktree, "loose")), {
                 moved: true,
+                empty: false,
                 path: main,
             });
             await assert.rejects(
@@ -249,7 +274,7 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(
                 await call("move", { worktree: await realpath(ours.worktree) }, ours.path),
-                { moved: false, path: ours.path },
+                { moved: false, empty: false, path: ours.path },
             );
             assert.deepEqual(moved, []);
             assert.deepEqual(changed, [7]);
@@ -319,6 +344,7 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(await call("create", { name: "Fix Auth" }, repo), {
                 moved: true,
+                empty: false,
                 path: made,
             });
             assert.deepEqual(moved, [[7, made]]);
@@ -337,6 +363,7 @@ void describe("git-worktree actions", () => {
 
             assert.deepEqual(await call("create", { name: "loose" }, join(repo, "loose")), {
                 moved: true,
+                empty: false,
                 path: made,
             });
             assert.equal(existsSync(made), true);

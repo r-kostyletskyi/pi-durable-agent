@@ -11,7 +11,7 @@ GET /api/history        { entries, more } of the durable log, older than `before
 GET /api/health         { ok, model, cwd, home, session }
 GET /api/extensions     { installed, failed, extensions: [{ name, title, description, enabled, installed, error? }] }
 PUT /api/extensions/:name   { enabled: boolean } → the new list entry (400 bad body, 404 unknown folder)
-POST /api/abort         stops the current run
+POST /api/abort         stops the current run → { ok, withdrawn }: the messages a person had queued, taken back
 POST /api/restart       { ok } then exit 75, for `scripts/serve.ts` to start the server again; 409 without it
 POST /api/build         { ok, log } rebuilds `dist/` with the checkout's Vite; no restart needed
 ```
@@ -222,7 +222,10 @@ POST /api/sessions/archive   { session, archived }  sidebar visibility only
 POST /api/sessions/title     { session, title }  a name by hand; "" goes back to the first question
 POST /api/sessions/delete    { session }  gone from every list; see [sessions.md](sessions.md#delete)
 POST /api/sessions/seen      { session }  its latest run is seen; see [sessions.md](sessions.md#seen)
-POST /api/messages           { session, text, files, mode? }  mode: steer | followUp | interrupt
+POST /api/messages           { session, text, files, mode? } → { ok, withdrawn }  mode: steer | followUp | interrupt;
+                             withdrawn: what an interrupt took back from the queue, as `/api/abort` answers it;
+                             image files are fitted to the session model's limits before they are stored
+                             (`fit-input.ts`); the uploaded file keeps the original
 POST /api/queued/withdraw    { session, id } → { result }  result: aborted | already_placed | settled | not_found
                              deletes the `pi.inbox` item; 400 bad id (an unknown session is a 500, as everywhere)
 POST /api/agent              { session, model?, thinkingLevel? }

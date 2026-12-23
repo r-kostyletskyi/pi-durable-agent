@@ -4,8 +4,11 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { type FolderFolderMenuItem, useSidebarFolderItems } from "@/extensions.ts";
 import { FOLDER_PAGE, LOOSE } from "@/lib/session-folders.ts";
 import { cn } from "@/lib/utils";
+import { ItemBoundary } from "@/ui/item-boundary.tsx";
+import { MatchText } from "@/ui/match-text.tsx";
 
 import { MAX_FOLDER_NAME, type FolderColor, type FolderLook } from "../../../../shared/folders.ts";
 import type { SessionSummary } from "../../../../shared/protocol.ts";
@@ -36,6 +39,7 @@ function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
 export function FolderGroup({
     cwd,
     name,
+    ranges,
     color,
     sessions,
     open,
@@ -43,16 +47,25 @@ export function FolderGroup({
     searching,
     canMoveUp,
     canMoveDown,
+    sections,
+    section,
     onToggle,
     onNew,
+    onOpenPage,
+    folderSession,
+    onRunItem,
     onOpenCount,
     onLook,
     onMove,
+    onSection,
+    onNewSection,
     renderRow,
 }: {
     cwd: string;
     /** What the header says: the name set by hand, else the folder's own. */
     name: string;
+    /** The characters of `name` the search matched. */
+    ranges: [number, number][];
     color: FolderColor | undefined;
     sessions: SessionSummary[];
     /** How many sessions are open (`openCount`). */
@@ -61,14 +74,26 @@ export function FolderGroup({
     searching: boolean;
     canMoveUp: boolean;
     canMoveDown: boolean;
+    /** Every section, top down, and the one this folder is in. */
+    sections: { id: string; name: string }[];
+    section: string | undefined;
     onToggle: (cwd: string) => void;
     /** A new session in this folder, opened at once. */
     onNew: (cwd: string) => void;
+    /** An extension's page (its key, `folder:id`) in a session of this folder. */
+    onOpenPage: (cwd: string, key: string, sub?: string) => void;
+    /** The session extensions' folder menu items run in; undefined leaves them out. */
+    folderSession: number | undefined;
+    onRunItem: (item: FolderFolderMenuItem, session: number) => void;
     onOpenCount: (cwd: string, count: number) => void;
     onLook: (cwd: string, look: FolderLook) => void;
     onMove: (cwd: string, by: -1 | 1) => void;
+    /** Undefined takes the folder out of every section. */
+    onSection: (cwd: string, section: string | undefined) => void;
+    onNewSection: (cwd: string) => void;
     renderRow: (session: SessionSummary) => ReactNode;
 }) {
+    const items = useSidebarFolderItems();
     const [renaming, setRenaming] = useState(false);
     const field = useRef<HTMLInputElement>(null);
     // Escape and Enter both leave the field, which then blurs: only the first of them decides.
@@ -164,21 +189,42 @@ export function FolderGroup({
                             )}
                         />
                         <span className="text-meta text-ink min-w-0 truncate font-mono">
-                            {name}
+                            <MatchText text={name} ranges={ranges} />
                         </span>
                         <span className="text-meta text-faint shrink-0">{sessions.length}</span>
                         {folded && marked !== undefined ? <StateMark session={marked} /> : null}
                     </button>
                 )}
+                {cwd === LOOSE || renaming
+                    ? null
+                    : items.map(({ folder, id, component: Item }) => (
+                          <ItemBoundary key={`${folder}:${id}`} name={`${folder}:${id}`}>
+                              <Item
+                                  cwd={cwd}
+                                  openPage={(page, sub) => {
+                                      onOpenPage(cwd, `${folder}:${page}`, sub);
+                                  }}
+                              />
+                          </ItemBoundary>
+                      ))}
                 {cwd === LOOSE ? null : (
                     <FolderActions
                         name={name}
                         color={color}
                         canMoveUp={canMoveUp}
                         canMoveDown={canMoveDown}
+                        sections={sections}
+                        section={section}
                         onNew={() => {
                             onNew(cwd);
                         }}
+                        onRunItem={
+                            folderSession === undefined
+                                ? undefined
+                                : (item) => {
+                                      onRunItem(item, folderSession);
+                                  }
+                        }
                         onRename={() => {
                             setRenaming(true);
                         }}
@@ -187,6 +233,12 @@ export function FolderGroup({
                         }}
                         onMove={(by) => {
                             onMove(cwd, by);
+                        }}
+                        onSection={(next) => {
+                            onSection(cwd, next);
+                        }}
+                        onNewSection={() => {
+                            onNewSection(cwd);
                         }}
                     />
                 )}

@@ -23,3 +23,7 @@ It adds three sections, all without a tag, rebuilt on every prompt:
 
 The files are read when the prompt is built, so a change to `AGENTS.md` or a skill applies on the
 next run without a restart. A change to the rules text reinstalls the extension.
+
+## Native client
+
+Nothing to port: its prompt sections are added on the server, for every client.

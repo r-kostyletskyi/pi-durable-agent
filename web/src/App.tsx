@@ -87,6 +87,13 @@ export function App() {
         },
         [go],
     );
+    const openFromFolder = useCallback(
+        (session: number, key: string, sub?: string) => {
+            openFromHeader(key, sub, session);
+            setSheet(false);
+        },
+        [openFromHeader],
+    );
     // The list stream is the one every tab holds, so a notice about any session arrives here, the home page included.
     const { sessions, setSessions, connected } = useSessionList((notice) => {
         const target = noticeTarget(notice, current);
@@ -201,9 +208,6 @@ export function App() {
         () => <AboveComposerItems session={activeSession} openSession={go} />,
         [activeSession, go],
     );
-    const stopRun = useCallback((): void => {
-        void stop();
-    }, [stop]);
     const newSession = useCallback((): void => {
         openSession(active?.cwd ?? health?.cwd ?? health?.home ?? "/");
     }, [openSession, active?.cwd, health?.cwd, health?.home]);
@@ -235,6 +239,7 @@ export function App() {
                     onSelect={select}
                     onNew={askFolder}
                     onNewIn={openSession}
+                    onOpenPage={openFromFolder}
                     open={sheet}
                     onClose={closeSheet}
                 />
@@ -254,6 +259,7 @@ export function App() {
                             onSessions={() => {
                                 setSheet(true);
                             }}
+                            onOpenPage={openFromFolder}
                         />
                     ) : (
                         <>
@@ -327,7 +333,7 @@ export function App() {
                                         menuOpen={menu}
                                         onToggleMenu={toggleMenu}
                                         onSend={send}
-                                        onStop={stopRun}
+                                        onStop={stop}
                                         onNewSession={newSession}
                                     />
                                 </div>

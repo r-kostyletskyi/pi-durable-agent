@@ -12,7 +12,12 @@ import type {
     Provider,
     Tool,
 } from "@earendil-works/pi-ai";
-import type { ConversationDocToken, EntryRecord, JsonObject } from "@earendil-works/pi-durable";
+import type {
+    ConversationDocToken,
+    EntryRecord,
+    Extension,
+    JsonObject,
+} from "@earendil-works/pi-durable";
 
 import type { ClientStatus, ExtensionNotice } from "../../shared/protocol.ts";
 import type { FetchWrapper, RequestShaper, ResolveModelAuth } from "../model-requests.ts";
@@ -35,6 +40,13 @@ export type Host = {
      * requests this version had running have finished; or at once when the server stops.
      */
     readonly onDispose: (dispose: Disposer) => void;
+    /**
+     * Replaces what this version installed with `extension`, named as the folder: for tools that come
+     * and go while it runs, such as an MCP server's once it connects. A call before the version is live
+     * applies once it is; a version that was replaced or removed changes nothing. Throws for another
+     * name, or for a tool or section another extension has.
+     */
+    readonly reinstall: (extension: Extension) => void;
     /**
      * Calls `listener` after every commit of every conversation in this process. It is removed when
      * a newer version replaces this one, when the folder goes or is turned off, and when the server

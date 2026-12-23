@@ -3,14 +3,16 @@
  * extensions, and the core grows only when it must.
  */
 
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { getRequestListener } from "@hono/node-server";
 
 import { mountRoutes } from "./app.ts";
@@ -18,6 +20,7 @@ import { idOf } from "./conversation-id.ts";
 import { executionEnv } from "./execution-env.ts";
 import { extensionSessions } from "./extension-sessions.ts";
 import { Extensions } from "./extensions/extensions.ts";
+import { fitInput } from "./fit-input.ts";
 import { type Lifecycle, listen } from "./lifecycle.ts";
 import { CatalogRefresh, fallbackModel } from "./model-default.ts";
 import { shapeModelRequests } from "./model-requests.ts";
@@ -30,6 +33,16 @@ import { sessionsStream } from "./streams/sessions.ts";
 const context = BACKGROUND_CONTEXT;
 const DIST = resolve(import.meta.dirname, "../dist");
 const PORT = Number(process.env["PORT"] ?? 8788);
+// No auth: `0.0.0.0` hands this machine's shell to everyone on the network.
+const HOST = process.env["PI_DURABLE_HOST"] ?? "127.0.0.1";
+const CERT = resolve(import.meta.dirname, "../.certs/lan.pem");
+const KEY = resolve(import.meta.dirname, "../.certs/lan-key.pem");
+// A LAN address is a secure context only over HTTPS; the certificate is the person's own mkcert one,
+// the same `vite preview` serves. Loopback stays plain HTTP, which Vite's dev proxy targets.
+const TLS =
+    process.env["PI_DURABLE_HOST"] !== undefined && existsSync(CERT) && existsSync(KEY)
+        ? { cert: readFileSync(CERT), key: readFileSync(KEY) }
+        : undefined;
 const DATA_DIR = resolve(process.env["PI_DURABLE_DATA_DIR"] ?? join(process.cwd(), "data"));
 /** How long stopping may wait for running work; what is still running resumes in the next process. */
 const STOP_LIMIT_MS = 10_000;
@@ -115,7 +128,10 @@ async function boot(): Promise<string> {
     const registry = createRegistry();
     const cwd = process.cwd();
 
-    registry.install(CodingTools);
+    // Without a processor `read` refuses an image over 2000 px; with one it fits it, as Pi does.
+    const images = await createNodePiImages();
+
+    registry.install(createCodingTools({ images }));
 
     const extensions = new Extensions({
         notify: (notice) => {
@@ -198,6 +214,8 @@ async function boot(): Promise<string> {
     }
 
     lifecycle.onStop(() => harness.close(context));
+    // Last, once nothing asks for auth: it waits for a running OAuth refresh to save its rotated token.
+    lifecycle.onStop(() => models.dispose());
 
     const root = await harness.root(context, {
         agent: {
@@ -249,6 +267,12 @@ async function boot(): Promise<string> {
             rootId: () => rootId,
             harness,
             stream: conversations.stream,
+            fitImages: (content, ref) =>
+                fitInput(
+                    content,
+                    ref === undefined ? undefined : models.getModel(ref.provider, ref.modelId),
+                    images,
+                ),
         },
         sessions: {
             sessions,
@@ -304,7 +328,9 @@ function stop(code: number): void {
 async function main(): Promise<void> {
     lifecycle = await listen({
         dataDir: DATA_DIR,
+        host: HOST,
         port: PORT,
+        tls: TLS,
         // Nothing is admitted before `ready()`, and `boot` has mounted every route by then.
         handle: getRequestListener((request, env) =>
             mounted === undefined
@@ -332,7 +358,7 @@ async function main(): Promise<void> {
     process.on("SIGTERM", () => {
         stop(0);
     });
-    console.log(`pi-durable-agent: http://127.0.0.1:${PORT} · ${started}`);
+    console.log(`pi-durable-agent: ${TLS ? "https" : "http"}://${HOST}:${PORT} · ${started}`);
 }
 
 main().catch((error: unknown) => {

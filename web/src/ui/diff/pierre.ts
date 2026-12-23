@@ -34,6 +34,7 @@ export const diffOptions = {
     preferredHighlighter: "highlights",
     overflow: "scroll",
     hunkSeparators: "metadata",
+    parseDiffOptions: { preferredDiffLib: "@pierre/patches" },
     unsafeCSS: `:host {
         color-scheme: inherit;
         --diffs-font-family: var(--font-mono);

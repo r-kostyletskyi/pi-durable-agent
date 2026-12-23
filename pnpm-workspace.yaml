@@ -3,7 +3,18 @@ packages:
 
 allowBuilds:
     "@google/genai": false
-    agent-browser: false
     koffi: false
     node-pty: true
     protobufjs: false
+
+minimumReleaseAgeExclude:
+    - "@earendil-works/chord@1.11.0"
+    - "@earendil-works/pi-agent-core@1.11.0"
+    - "@earendil-works/pi-ai@1.11.0"
+    - "@earendil-works/pi-codemode@1.11.0"
+    - "@earendil-works/pi-coding-agent@1.11.0"
+    - "@earendil-works/pi-durable@1.11.0"
+    - "@earendil-works/pi-mcp@1.11.0"
+    - "@earendil-works/pi-schema@1.11.0"
+    - "@earendil-works/pi-telemetry@1.11.0"
+    - "@earendil-works/pi-tui@1.11.0"

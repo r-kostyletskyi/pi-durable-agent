@@ -38,7 +38,7 @@ The core stays honest by two rules:
 | Language | TypeScript 7, `strict`, `erasableSyntaxOnly`                        |
 | Server   | `node:http` for the socket, Hono 4 for the route table              |
 | Input    | Zod 4 schemas beside the routes, `@hono/zod-validator`              |
-| Agent    | `@earendil-works/pi-durable` 1.5.0, pinned exactly                  |
+| Agent    | `@earendil-works/pi-durable` 1.11.0, pinned exactly                 |
 | Browser  | React 19, Vite 8                                                    |
 | Styles   | Tailwind 4 through `@tailwindcss/vite`; Catppuccin as CSS variables |
 | Checks   | `oxfmt`, `oxlint --type-aware`, `tsc --noEmit` — one gate           |
@@ -49,10 +49,11 @@ Reasons, costs, and what we deliberately did not take: [docs/stack.md](docs/stac
 
 Two checkouts on this machine are references. **Read them; never import them, never fork them.**
 
-| Path                                               | What to take                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/Users/vantuh/projects/opensource-test/pi-pocket` | **Screen craft.** `web/transcript.js` (turns, folding, tool timelines), `web/composer.js` (steer, queue, interrupt), `web/sessions.js` + `web/store.js` (list and event store), `web/diff.js` + `web/diff-parse.js`, `web/gestures.js` + `web/back.js` (phone navigation). `docs/features.md` is a shopping list of behaviours; `docs/extensions/policies/core-or-extension.md` is the core/extension test |
-| `/Users/vantuh/projects/opensource-test/ultimate`  | **Core/extension split.** `shared/extension-api.ts`, `server/extensions.ts` (the loader), `web/src/sdk/` (the browser half), `extensions/subagents/` (one whole feature as a folder), `AGENTS.md` (the layers table), `docs/running.md` (reload rules)                                                                                                                                                     |
+| Path                                                   | What to take                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/Users/vantuh/projects/opensource-test/pi-pocket`     | **Screen craft.** `web/transcript.js` (turns, folding, tool timelines), `web/composer.js` (steer, queue, interrupt), `web/sessions.js` + `web/store.js` (list and event store), `web/diff.js` + `web/diff-parse.js`, `web/gestures.js` + `web/back.js` (phone navigation). `docs/features.md` is a shopping list of behaviours; `docs/extensions/policies/core-or-extension.md` is the core/extension test |
+| `/Users/vantuh/projects/opensource-test/ultimate`      | **Core/extension split.** `shared/extension-api.ts`, `server/extensions.ts` (the loader), `web/src/sdk/` (the browser half), `extensions/subagents/` (one whole feature as a folder), `AGENTS.md` (the layers table), `docs/running.md` (reload rules)                                                                                                                                                     |
+| `/Users/vantuh/projects/opensource-test/opencode-rune` | **Native terminal.** `crates/terminal/` (Ghostty-VT over a remote PTY), `features/terminal-surface/src/input.rs` (keys and the input method), `src/grid/` (rows for Rune's `grid`, the cursor, selection, links): one Rune app's terminal, the reference for `extensions/terminal/native/`                                                                                                                 |
 
 Rules for copying:
 
@@ -81,6 +82,7 @@ web/src/           core      React shell
   lib/                       what the folders call: api.ts, conversation.ts, turns.ts, event.ts
   components/ui/             shadcn primitives, imported through the `@/` alias
   styles/                    catppuccin.css, styles.css
+native/            core      Rust client on Rune, a prototype: build, signing, decisions in native/README.md
 test/                        core tests (extensions keep theirs beside server.ts)
 docs/                        what the code is, as it is
 ```
@@ -103,6 +105,8 @@ extensions/<name>/
   details.tsx    what the Extensions dialog shows about it
   server/        server-only code server.ts imports; Node allowed
   web/           browser-only code web.tsx imports: components, use-*.ts hooks
+  shared/        code both halves import; browser-safe, no Node imports
+  native/        the native client's half: a Rust crate on native/sdk/, linked at build time
   assets/  fixtures/  LICENSE.*
 ```
 
@@ -130,6 +134,7 @@ extensions/<name>/
 | `extensions/*/web.tsx`, `web/` | Status items, panels, settings sections                                      | Vite HMR on change; a deleted file reloads the page       |
 | `extensions/*/server.ts`       | Tools, prompt sections, hooks, `status`, `actions`, `refs.ts`, its `server/` | Reinstalled on save; running calls finish on the old code |
 | `extensions/*/server.test.ts`  | Its tests                                                                    | Not loaded; run by `pnpm test`                            |
+| `extensions/*/native/`         | The native client's status items and tool views                              | A rebuild of `native/`                                    |
 
 ## Before saying "done"
 

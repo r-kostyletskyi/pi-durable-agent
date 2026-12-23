@@ -1,8 +1,12 @@
+import type { Context } from "@earendil-works/chord/context";
 import {
     AssistantEntry,
     type ConversationId,
     defineTask,
     type NextTaskState,
+    type SettledSubmissionRecord,
+    SubmissionSettled,
+    type TaskRuntime,
 } from "@earendil-works/pi-durable";
 
 import { answerModel, answerText } from "./answer.ts";
@@ -34,7 +38,72 @@ type ReporterInput = {
 /** `report` is what the parent's model reads; `text`, what its screen shows under the agent's name. */
 type ReporterState =
     | { phase: "deliver" }
+    | { phase: "settled" }
     | { phase: "report"; report?: string; text?: string; model?: string };
+
+/** The key the reporter sleeps on until its message's submission settles. */
+const SETTLED = "settled";
+
+/** Moves to `report` with what the parent should read about `settled`, or with nothing to report. */
+async function settle(
+    input: ReporterInput,
+    runtime: TaskRuntime<ReporterInput, ReporterState, null, object>,
+    settled: SettledSubmissionRecord | undefined,
+    context: Context,
+): Promise<void> {
+    const { name, stops = 0 } = input;
+
+    await runtime.commit(async (tx) => {
+        const next = (
+            report?: string,
+            text?: string,
+            model?: string,
+        ): NextTaskState<ReporterState, null> => ({
+            status: "running",
+            checkpoint:
+                report === undefined || text === undefined
+                    ? { phase: "report" }
+                    : {
+                          phase: "report",
+                          report,
+                          text,
+                          ...(model === undefined ? {} : { model }),
+                      },
+        });
+        const failed = (why: string) => next(`[agent ${name} failed: ${why}]`, `Failed: ${why}`);
+        const record = (await tx.doc(AgentsDoc, runtime.conversationId)).agents[name];
+
+        if ((record?.stops ?? 0) !== stops) {
+            return next();
+        }
+
+        if (settled === undefined) {
+            return failed("its conversation is gone");
+        }
+
+        if (settled.status === "unanswered") {
+            return record?.stopped === true ? next() : failed(settled.reason);
+        }
+
+        if (
+            settled.type !== "input" ||
+            record === undefined ||
+            record.reported.includes(settled.answer)
+        ) {
+            return next();
+        }
+
+        record.reported.push(settled.answer);
+        const entry = await tx.entry(AssistantEntry, settled.answer);
+        const answer = answerText(entry) || "(no text)";
+
+        return next(
+            `[agent ${name} (${record.agent}) finished]\n\n${answer}`,
+            answer,
+            answerModel(entry),
+        );
+    }, context);
+}
 
 /** Delivers one message to an agent and its answer, or why there is none, to the parent. */
 export const Reporter = defineTask<ReporterInput, ReporterState, null>({
@@ -65,6 +134,7 @@ export const Reporter = defineTask<ReporterInput, ReporterState, null>({
                               },
                               whenBusy: "steer",
                               requestId: `subagents:${task.id}`,
+                              notify: { taskId: task.id, key: SETTLED },
                           },
                           context,
                       );
@@ -79,59 +149,31 @@ export const Reporter = defineTask<ReporterInput, ReporterState, null>({
                 await child.abort(context);
             }
 
-            const settled = await submission?.wait(context);
+            if (submission === undefined) {
+                await settle(task.input, runtime, undefined, context);
 
-            await runtime.commit(async (tx) => {
-                const next = (
-                    report?: string,
-                    text?: string,
-                    model?: string,
-                ): NextTaskState<ReporterState, null> => ({
-                    status: "running",
-                    checkpoint:
-                        report === undefined || text === undefined
-                            ? { phase: "report" }
-                            : {
-                                  phase: "report",
-                                  report,
-                                  text,
-                                  ...(model === undefined ? {} : { model }),
-                              },
-                });
-                const failed = (why: string) =>
-                    next(`[agent ${name} failed: ${why}]`, `Failed: ${why}`);
-                const record = (await tx.doc(AgentsDoc, runtime.conversationId)).agents[name];
+                return;
+            }
 
-                if ((record?.stops ?? 0) !== stops) {
-                    return next();
-                }
+            // Parked, not waiting: the call holds no invocation while the agent works, and wakes on new code after a reload.
+            await runtime.commit(
+                () => ({
+                    status: "sleeping",
+                    checkpoint: { phase: "settled" },
+                    signals: [SubmissionSettled.key(SETTLED)],
+                }),
+                context,
+            );
+        },
+        settled: async (task, runtime, context) => {
+            const settled = await runtime.readSignal(SubmissionSettled, SETTLED, context);
 
-                if (settled === undefined) {
-                    return failed("its conversation is gone");
-                }
-
-                if (settled.status === "unanswered") {
-                    return record?.stopped === true ? next() : failed(settled.reason);
-                }
-
-                if (
-                    settled.type !== "input" ||
-                    record === undefined ||
-                    record.reported.includes(settled.answer)
-                ) {
-                    return next();
-                }
-
-                record.reported.push(settled.answer);
-                const entry = await tx.entry(AssistantEntry, settled.answer);
-                const answer = answerText(entry) || "(no text)";
-
-                return next(
-                    `[agent ${name} (${record.agent}) finished]\n\n${answer}`,
-                    answer,
-                    answerModel(entry),
-                );
-            }, context);
+            await settle(
+                task.input,
+                runtime,
+                settled?.kind === "value" ? settled.value : undefined,
+                context,
+            );
         },
         report: async (task, runtime, context) => {
             const { report, text, model } = task.state.checkpoint;
@@ -154,6 +196,8 @@ export const Reporter = defineTask<ReporterInput, ReporterState, null>({
                             },
                         },
                         whenBusy: "steer",
+                        // The parent's Stop must not drop it: nothing would send the agent's answer again.
+                        onAbort: "keep",
                         requestId: `subagents-report:${task.id}`,
                     },
                     context,

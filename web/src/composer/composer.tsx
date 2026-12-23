@@ -39,7 +39,7 @@ import { useCompletion } from "./completion/use-completion.ts";
 import { remember } from "./history/history-store.ts";
 import { useHistory } from "./history/use-history.ts";
 import { ComposerItems } from "./items.tsx";
-import { editQueued, takeQueued } from "./queued-actions.ts";
+import { editQueued, restoreQueued, takeQueued } from "./queued-actions.ts";
 import { Queued } from "./queued.tsx";
 import { ModelChip } from "./toolbar/model-chip.tsx";
 import { SendButton } from "./toolbar/send-button.tsx";
@@ -56,8 +56,10 @@ type Props = {
     level: string | null;
     menuOpen: boolean;
     onToggleMenu: () => void;
-    onSend: (text: string, files: string[], mode?: SendMode) => Promise<boolean>;
-    onStop: () => void;
+    /** Resolves the queued messages an interrupt took back, or undefined when the message did not go. */
+    onSend: (text: string, files: string[], mode?: SendMode) => Promise<ClientQueued[] | undefined>;
+    /** Resolves the queued messages the stop took back, to put in the composer again. */
+    onStop: () => Promise<ClientQueued[]>;
     /** Opens a new session in the folder this one works in. */
     onNewSession: () => void;
 };
@@ -82,9 +84,26 @@ export const Composer = memo(function Composer({
     const history = useHistory(sessionId);
     const [mode, setMode] = useState<SendMode>("steer");
     const field = useRef<HTMLTextAreaElement>(null);
-    // App keys the composer by session, so this runs on every session switch.
+    // Where a message that leaves the queue comes back to: its mode, its files, and the caret.
+    const back = {
+        setMode,
+        setFiles,
+        focus: () => {
+            field.current?.focus();
+        },
+    };
+    // A stop takes back what was queued behind the run; it comes back here instead of being lost.
+    const stop = async (): Promise<void> => {
+        for (const item of await onStop()) {
+            restoreQueued(sessionId, item, back);
+        }
+    };
+    // App keys the composer by session, so this runs on every session switch. A list being walked with
+    // the keyboard keeps it: the session changes under the cursor, the caret comes only when asked.
     useEffect(() => {
-        field.current?.focus({ preventScroll: true });
+        if ((document.activeElement?.closest("[data-keeps-focus]") ?? null) === null) {
+            field.current?.focus({ preventScroll: true });
+        }
     }, []);
     useEffect(
         () =>
@@ -194,8 +213,15 @@ export const Composer = memo(function Composer({
         setMode((current) => (current === "interrupt" ? "steer" : current));
 
         void (async () => {
-            if (await onSend(body, paths, busy ? mode : undefined)) {
+            const withdrawn = await onSend(body, paths, busy ? mode : undefined);
+
+            if (withdrawn !== undefined) {
                 forget(sending);
+
+                // An interrupt takes back what was queued behind the run, as Stop does.
+                for (const item of withdrawn) {
+                    restoreQueued(sessionId, item, back);
+                }
 
                 return;
             }
@@ -217,17 +243,12 @@ export const Composer = memo(function Composer({
                     void takeQueued(sessionId, item);
                 }}
                 onEdit={(item) => {
-                    void editQueued(sessionId, item, {
-                        setMode,
-                        setFiles,
-                        focus: () => {
-                            field.current?.focus();
-                        },
-                    });
+                    void editQueued(sessionId, item, back);
                 }}
             />
 
-            <div className="mb-2 empty:hidden">{above}</div>
+            {/* The gap goes on each block, not here: a block that floats over the transcript then leaves no strip. */}
+            <div className="relative empty:hidden [&>*]:mb-2">{above}</div>
 
             <div
                 className="border-edge bg-sunken focus-within:border-accent relative border p-2"
@@ -339,7 +360,9 @@ export const Composer = memo(function Composer({
                                     variant="ghost"
                                     size="icon"
                                     aria-label="Stop"
-                                    onClick={onStop}
+                                    onClick={() => {
+                                        void stop();
+                                    }}
                                     className="bg-danger/20 text-danger hover:bg-danger/30 hover:text-danger"
                                 >
                                     <Square className="size-3 fill-current" />

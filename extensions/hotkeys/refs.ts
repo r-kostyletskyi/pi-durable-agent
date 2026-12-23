@@ -15,6 +15,7 @@ export const COMMANDS = [
     "session.prev",
     "session.next",
     "sidebar.toggle",
+    "sidebar.focus",
     // An extension's own command, named `extension.<folder>.<command>`. The core names none of them.
     "extension.git-history.open",
     "extension.terminal.open",
@@ -36,6 +37,7 @@ export const DEFAULT_KEYMAP: Keymap = {
         "session.prev": ["shift+left", "prefix+p"],
         "session.next": ["shift+right", "prefix+n"],
         "sidebar.toggle": ["prefix+b"],
+        "sidebar.focus": ["prefix+s"],
         // Git history's commit list, for the conversation on screen.
         "extension.git-history.open": ["prefix+g"],
         // The Terminal page, with the tabs of the folder on screen.
@@ -228,7 +230,7 @@ export type Field = Target & { closest(selector: string): object | null };
 const FIELD = /^(INPUT|TEXTAREA|SELECT)$/;
 // The composer carries it: the shell's keys reach it, so the arrows still switch sessions while typing.
 const SHELL_KEYS = "[data-shell-keys]";
-// A terminal carries it: everything typed there is the shell's, the prefix key included.
+// A terminal carries it: everything typed there is the shell's, but the prefix and the key after it.
 const OWN_KEYS = "[data-own-keys]";
 
 /** A field owns the keys typed into it: an unprefixed shortcut would eat the text the person writes. */
@@ -243,13 +245,14 @@ function arms(keymap: Keymap, event: KeyEvent): boolean {
 
 /**
  * Whether a field keeps the key: everything it types, but neither the prefix nor the keys it opted out of.
- * A surface that handles every key of its own — a terminal — keeps the prefix too, or Ctrl+A never
- * reaches the shell that needs it.
+ * A surface that handles every key of its own — a terminal — keeps all of them but the prefix; the prefix
+ * twice passes it on (see `step`), so Ctrl+A still reaches the shell that needs it.
  */
 export function fieldKeeps(target: Field, keymap: Keymap, event: KeyEvent): boolean {
     return (
-        target.closest(OWN_KEYS) !== null ||
-        (ownsKeys(target) && !arms(keymap, event) && target.closest(SHELL_KEYS) === null)
+        !arms(keymap, event) &&
+        (target.closest(OWN_KEYS) !== null ||
+            (ownsKeys(target) && target.closest(SHELL_KEYS) === null))
     );
 }
 

@@ -7,8 +7,15 @@ import { ActionError, type Action } from "../../../server/sdk.ts";
 import type { GitStats } from "../refs.ts";
 import { filesOf, git } from "./git.ts";
 
-// Only the push needs its own call: it is a write with a longer timeout than the reads in `git.ts` allow.
+// Push and pull need their own call: they are writes with a longer timeout than the reads in `git.ts` allow.
 const run = promisify(execFile);
+const write = (cwd: string, args: string[]) =>
+    run("git", args, {
+        cwd,
+        timeout: 60000,
+        maxBuffer: 1024 * 1024,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
 
 /** -z keeps tabs and newlines in paths out of the numeric fields; binary files have '-' counts. */
 function totals(output: string): { added: number; deleted: number } {
@@ -140,14 +147,14 @@ const LEASE_MS = 3 * 60_000;
 const POLL_MS = 3000;
 
 export type StatsWatch = {
-    readonly actions: { readonly stats: Action; readonly push: Action };
+    readonly actions: { readonly stats: Action; readonly push: Action; readonly pull: Action };
     /** One polling pass over the leased sessions; the timer calls it, tests call it directly. */
     readonly poll: () => Promise<void>;
     readonly dispose: () => void;
 };
 
 /**
- * The `stats` and `push` actions plus a poller. A `stats` call leases its session for three minutes
+ * The `stats`, `push` and `pull` actions plus a poller. A `stats` call leases its session for three minutes
  * (the browser's slow poll renews it); while leases exist, the repositories are read every few
  * seconds and a session whose numbers changed is announced through `notify`.
  */
@@ -260,27 +267,47 @@ export function watchStats(options: {
             const target = (
                 await git(session.cwd, ["config", "--get", `branch.${branch}.merge`])
             ).trim();
-            await run(
-                "git",
-                [
-                    "-c",
-                    "push.followTags=false",
-                    "-c",
-                    `remote.${remote}.mirror=false`,
-                    "push",
-                    "--no-force",
-                    "--recurse-submodules=no",
-                    "--",
-                    remote,
-                    `HEAD:${target}`,
-                ],
-                {
-                    cwd: session.cwd,
-                    timeout: 60000,
-                    maxBuffer: 1024 * 1024,
-                    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-                },
-            );
+            await write(session.cwd, [
+                "-c",
+                "push.followTags=false",
+                "-c",
+                `remote.${remote}.mirror=false`,
+                "push",
+                "--no-force",
+                "--recurse-submodules=no",
+                "--",
+                remote,
+                `HEAD:${target}`,
+            ]);
+            const value = await readStats(session.cwd);
+            record(session.cwd, value, session.id);
+            return value;
+        },
+        async pull({ session }: Parameters<Action>[0]) {
+            if (!session?.cwd) {
+                throw new ActionError("Open a session in a Git repository first.");
+            }
+            const current = await readStats(session.cwd);
+            if (current === null || current.upstream === null) {
+                throw new ActionError(
+                    "No upstream configured. Set the branch's upstream in Git first.",
+                );
+            }
+            if (current.ahead > 0) {
+                throw new ActionError(
+                    "The branch has unpushed commits. Push or rebase in Git instead.",
+                );
+            }
+            if (current.behind === 0) {
+                throw new ActionError("No commits to pull.");
+            }
+            // Fast-forward only, whatever pull.rebase or pull.ff say: never a merge commit or a rebase.
+            await write(session.cwd, [
+                "pull",
+                "--ff-only",
+                "--no-rebase",
+                "--no-recurse-submodules",
+            ]);
             const value = await readStats(session.cwd);
             record(session.cwd, value, session.id);
             return value;

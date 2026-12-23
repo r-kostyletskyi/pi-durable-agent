@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { SendMode } from "../../../shared/protocol.ts";
+import type { ClientQueued, SendMode } from "../../../shared/protocol.ts";
 import { refreshExtensions } from "../extensions.ts";
 import { conversationStreamPath, fetchHistory, sendMessage, stopRun } from "./api.ts";
 import { type ConversationState, START, withEvent, withOlder } from "./conversation-state.ts";
@@ -10,9 +10,13 @@ import { toast } from "./toast.ts";
 
 export function useConversation(session: number | null): {
     state: ConversationState;
-    /** Resolves true when the server took the message; false when it refused it or did not answer. */
-    send: (text: string, files: string[], mode?: SendMode) => Promise<boolean>;
-    stop: () => Promise<void>;
+    /**
+     * Resolves the queued messages an interrupt took back once the server took the message; undefined when it refused
+     * it or did not answer.
+     */
+    send: (text: string, files: string[], mode?: SendMode) => Promise<ClientQueued[] | undefined>;
+    /** Resolves the messages the person had queued, which the stop took back. */
+    stop: () => Promise<ClientQueued[]>;
     /** Fetches the page older than the oldest entry on screen; nothing happens while one is on its way. */
     loadOlder: (settled: () => Promise<void>) => Promise<void>;
 } {
@@ -44,28 +48,28 @@ export function useConversation(session: number | null): {
     const shown = state.session === session ? state : START;
 
     const send = useCallback(
-        async (text: string, files: string[], mode?: SendMode): Promise<boolean> => {
+        async (text: string, files: string[], mode?: SendMode) => {
             if (session === null) {
-                return false;
+                return undefined;
             }
 
             setState((current) => ({ ...current, issue: null }));
 
             try {
-                const accepted = await sendMessage(session, text, files, mode);
+                const withdrawn = await sendMessage(session, text, files, mode);
 
-                if (!accepted) {
+                if (withdrawn === undefined) {
                     setState((current) => ({
                         ...current,
                         issue: "the server refused the message",
                     }));
                 }
 
-                return accepted;
+                return withdrawn;
             } catch {
                 setState((current) => ({ ...current, issue: "the server did not answer" }));
 
-                return false;
+                return undefined;
             }
         },
         [session],
@@ -105,13 +109,15 @@ export function useConversation(session: number | null): {
 
     const stop = useCallback(async () => {
         if (session === null) {
-            return;
+            return [];
         }
 
         try {
-            await stopRun(session);
+            return await stopRun(session);
         } catch {
             setState((current) => ({ ...current, issue: "the server did not answer" }));
+
+            return [];
         }
     }, [session]);
 

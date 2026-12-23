@@ -1,7 +1,7 @@
 import { actionRef } from "../../shared/extension-api.ts";
 import { isRecord } from "../../shared/guards.ts";
 
-export const DEFAULT_VERSION = "2.1.280";
+export const DEFAULT_VERSION = "2.1.326";
 /** The system block this extension adds; what marks a request as already shaped. */
 export const MARKER = "x-anthropic-billing-header:";
 

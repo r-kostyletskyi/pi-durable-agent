@@ -1,8 +1,8 @@
 /**
  * The browser half of extensions: every `extensions/<folder>/web.tsx` contributes status-bar items,
  * composer controls, blocks above the composer and under the session list, status popover markers,
- * settings sections, side panels, pages, tool icons and argument views, session menu items and
- * new-session options.
+ * settings sections, side panels, pages, tool icons and argument views, session menu items, folder
+ * header items and menu items, home page groups, new-session options and buttons beside Quote.
  * The core names no folder; the folder is the one in the path. Modules load lazily, so one that
  * throws or fails to import is skipped and the app still renders. A folder the server turned off
  * is not imported, and its items go away when it is turned off.
@@ -14,15 +14,19 @@ import { type ExtensionInfo, listExtensions } from "./lib/api.ts";
 import type {
     AboveComposerItem,
     ComposerItem,
+    FolderMenuItem,
     HeaderItem,
+    HomeItem,
     NewSessionItem,
     PageItem,
+    SelectionItem,
     PanelItem,
     SessionFilterItem,
     SessionMenuItem,
     SessionRowItem,
     SettingsSection,
     SettingsSubsection,
+    SidebarFolderItem,
     SidebarBottomItem,
     StatusItem,
     StatusRowItem,
@@ -45,7 +49,11 @@ export type FolderToolView = ToolView & { folder: string };
 export type FolderSessionMenuItem = SessionMenuItem & { folder: string };
 export type FolderSessionRowItem = SessionRowItem & { folder: string };
 export type FolderSessionFilter = SessionFilterItem & { folder: string };
+export type FolderSidebarFolderItem = SidebarFolderItem & { folder: string };
+export type FolderHomeItem = HomeItem & { folder: string };
+export type FolderFolderMenuItem = FolderMenuItem & { folder: string };
 export type FolderNewSessionItem = NewSessionItem & { folder: string };
+export type FolderSelectionItem = SelectionItem & { folder: string };
 
 const SLOTS = new Set(["start", "center", "end", "composer", "title"]);
 
@@ -210,6 +218,32 @@ function isSessionFilterItem(value: unknown): value is SessionFilterItem {
     return isHeaderItem(value);
 }
 
+function isSidebarFolderItem(value: unknown): value is SidebarFolderItem {
+    return isHeaderItem(value);
+}
+
+function isHomeItem(value: unknown): value is HomeItem {
+    return isHeaderItem(value);
+}
+
+function isFolderMenuItem(value: unknown): value is FolderMenuItem {
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        typeof Reflect.get(value, "id") === "string" &&
+        typeof Reflect.get(value, "label") === "string" &&
+        typeof Reflect.get(value, "run") === "function"
+    );
+}
+
+function isSelectionItem(value: unknown): value is SelectionItem {
+    return (
+        isToolIcon(value) &&
+        typeof Reflect.get(value, "label") === "string" &&
+        typeof Reflect.get(value, "run") === "function"
+    );
+}
+
 /** One list of a module's default export; absent is empty, a bad list throws. */
 function listOf<T>(module: unknown, key: string, check: (value: unknown) => value is T): T[] {
     const extension: unknown =
@@ -277,7 +311,11 @@ type Loaded = {
     sessionMenu: FolderSessionMenuItem[];
     sessionRow: FolderSessionRowItem[];
     sessionFilter: FolderSessionFilter[];
+    sidebarFolder: FolderSidebarFolderItem[];
+    home: FolderHomeItem[];
+    folderMenu: FolderFolderMenuItem[];
     newSession: FolderNewSessionItem[];
+    selection: FolderSelectionItem[];
 };
 
 const folders = Object.entries(import.meta.glob("../../extensions/*/web.tsx"))
@@ -314,7 +352,11 @@ async function loadFolder(folder: string, importModule: () => Promise<unknown>):
         sessionMenu: [],
         sessionRow: [],
         sessionFilter: [],
+        sidebarFolder: [],
+        home: [],
+        folderMenu: [],
         newSession: [],
+        selection: [],
     };
 
     try {
@@ -334,7 +376,11 @@ async function loadFolder(folder: string, importModule: () => Promise<unknown>):
         collect(folder, "sessionMenu", module, isSessionMenuItem, loaded.sessionMenu);
         collect(folder, "sessionRow", module, isSessionRowItem, loaded.sessionRow);
         collect(folder, "sessionFilter", module, isSessionFilterItem, loaded.sessionFilter);
+        collect(folder, "sidebarFolder", module, isSidebarFolderItem, loaded.sidebarFolder);
+        collect(folder, "home", module, isHomeItem, loaded.home);
+        collect(folder, "folderMenu", module, isFolderMenuItem, loaded.folderMenu);
         collect(folder, "newSession", module, isNewSessionItem, loaded.newSession);
+        collect(folder, "selection", module, isSelectionItem, loaded.selection);
     } catch (error) {
         console.error(`extension ${folder}: web.tsx skipped:`, error);
     }
@@ -364,7 +410,11 @@ function gather(loaded: readonly Loaded[]): Snapshot {
         sessionMenu: loaded.flatMap((each) => each.sessionMenu),
         sessionRow: loaded.flatMap((each) => each.sessionRow),
         sessionFilter: loaded.flatMap((each) => each.sessionFilter),
+        sidebarFolder: loaded.flatMap((each) => each.sidebarFolder),
+        home: loaded.flatMap((each) => each.home),
+        folderMenu: loaded.flatMap((each) => each.folderMenu),
         newSession: loaded.flatMap((each) => each.newSession),
+        selection: loaded.flatMap((each) => each.selection),
     });
 }
 
@@ -523,6 +573,11 @@ export function useNewSessionItems(): readonly FolderNewSessionItem[] {
     return useSyncExternalStore(subscribe, () => snapshot.newSession);
 }
 
+/** The buttons extensions put beside Quote on a selection; empty until the modules are in. */
+export function useSelectionItems(): readonly FolderSelectionItem[] {
+    return useSyncExternalStore(subscribe, () => snapshot.selection);
+}
+
 /** The items extensions add to every session row's menu; empty until the modules are in. */
 export function useSessionMenu(): readonly FolderSessionMenuItem[] {
     return useSyncExternalStore(subscribe, () => snapshot.sessionMenu);
@@ -536,4 +591,19 @@ export function useSessionRows(): readonly FolderSessionRowItem[] {
 /** The filters extensions add to the sidebar's list; empty until the modules are in. */
 export function useSessionFilters(): readonly FolderSessionFilter[] {
     return useSyncExternalStore(subscribe, () => snapshot.sessionFilter);
+}
+
+/** The items extensions draw on every folder header of the sidebar; empty until the modules are in. */
+export function useSidebarFolderItems(): readonly FolderSidebarFolderItem[] {
+    return useSyncExternalStore(subscribe, () => snapshot.sidebarFolder);
+}
+
+/** The groups extensions add to the home page; empty until the modules are in. */
+export function useHomeItems(): readonly FolderHomeItem[] {
+    return useSyncExternalStore(subscribe, () => snapshot.home);
+}
+
+/** The items extensions add to every folder header's menu; empty until the modules are in. */
+export function useFolderMenu(): readonly FolderFolderMenuItem[] {
+    return useSyncExternalStore(subscribe, () => snapshot.folderMenu);
 }

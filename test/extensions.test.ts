@@ -139,6 +139,59 @@ void describe("Extensions disposers", () => {
         assert.deepEqual(told().sort(), ["loud:7", "loud:8", "next:8", "quiet:7"]);
     });
 
+    void it("reinstalls what a live version asks for, applies an early ask once live, and ignores a replaced one", async () => {
+        const REINSTALL = "__extensionTestReinstall";
+        const tool = (name: string): string =>
+            `{ name: ${JSON.stringify(name)}, description: "d", parameters: { type: "object", properties: {} }, execute: async () => ({ output: [] }) }`;
+        const named = (): string[] =>
+            registry
+                .snapshot()
+                .tools()
+                .map((entry) => entry.tool.name)
+                .filter((name) => name.startsWith("t_"));
+        /** Calls the `reinstall` the folder kept, as its own code would after a server connects. */
+        const later = (name: string, as = "grow"): void => {
+            const reinstall: unknown = Reflect.get(globalThis, REINSTALL);
+            const added = {
+                name,
+                description: "d",
+                parameters: { type: "object", properties: {} },
+                execute: () => Promise.resolve({ output: [] }),
+            };
+
+            assert.ok(reinstall instanceof Function);
+            Reflect.apply(reinstall, undefined, [{ name: as, tools: [added] }]);
+        };
+
+        await write(
+            "grow",
+            `export default function (host) {
+                globalThis.${REINSTALL} = host.reinstall;
+                host.reinstall({ name: host.name, tools: [${tool("t_early")}] });
+                return { name: host.name, tools: [${tool("t_built")}] };
+            }`,
+        );
+        await extensions.load();
+        assert.deepEqual(named(), ["t_early"], "the ask made while building wins over the build");
+
+        later("t_later");
+        assert.deepEqual(named(), ["t_later"]);
+        assert.throws(() => {
+            later("t_x", "other");
+        }, /named "grow"/);
+
+        const stale: unknown = Reflect.get(globalThis, REINSTALL);
+
+        await write(
+            "grow",
+            `export default function (host) { return { name: host.name, tools: [${tool("t_v2")}] }; }`,
+        );
+        await extensions.load();
+        Reflect.set(globalThis, REINSTALL, stale);
+        later("t_stale");
+        assert.deepEqual(named(), ["t_v2"], "a replaced version changes nothing");
+    });
+
     void it("keeps the live model provider when the replacement's build fails", async () => {
         // Mimics the real registry: replace by id, and unregister only what is still in place.
         const providers = new Map<string, unknown>();

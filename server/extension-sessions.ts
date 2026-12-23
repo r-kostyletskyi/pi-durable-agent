@@ -1,12 +1,12 @@
 /**
  * What an extension may ask of one session through the host: the request its next turn would send, the entries that
  * request is built from, and the prompt an empty session would start with. Each opens the session and reads; none
- * writes an entry.
+ * writes an entry. A request sent through `request` adds its usage to the session's `pi.usage`.
  */
 
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { EntryRecord, Harness } from "@earendil-works/pi-durable";
+import { type EntryRecord, type Harness, recordUsage } from "@earendil-works/pi-durable";
 
 import { messageOf } from "../shared/guards.ts";
 import { idOf } from "./conversation-id.ts";
@@ -59,8 +59,29 @@ export function extensionSessions(deps: {
         }
 
         const { messages } = await opened.conversation.context(context);
+        const created = createSessionRequest(runtime(), model, messages, agent.thinkingLevel);
 
-        return createSessionRequest(runtime(), model, messages, agent.thinkingLevel);
+        return {
+            ...created,
+            // Spent on the session's model for the session, so its spend line counts it as a turn's would.
+            send: async (next, signal, options) => {
+                const answer = await created.send(next, signal, options);
+
+                await harness().commit(
+                    (tx) =>
+                        recordUsage(
+                            tx,
+                            opened.id,
+                            "models",
+                            `${model.provider}/${model.id}`,
+                            answer.usage,
+                        ),
+                    context,
+                );
+
+                return answer;
+            },
+        };
     }
 
     /** The entries one conversation's next request is built from: the newest head marker, then everything since. */

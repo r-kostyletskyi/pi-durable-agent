@@ -124,6 +124,22 @@ export function testOutcome(
     return { text: parts.join(" · "), passed, failed };
 }
 
+/** What a script's calls did, for its line: "read 2 files and ran 1 command". */
+export function callsSummary(step: ToolStep): string | undefined {
+    if (step.calls === undefined || step.calls.length === 0) {
+        return undefined;
+    }
+
+    const line = summarize(step.calls, false);
+
+    return line.charAt(0).toLowerCase() + line.slice(1);
+}
+
+/** The calls a script made that failed. */
+export function failedCalls(step: ToolStep): number {
+    return step.calls?.filter((call) => call.status === "error").length ?? 0;
+}
+
 /** What a finished call came to, on the right of its line: "89 lines", "+3 −1", "no output". */
 export function outcomeOf(
     step: ToolStep,
@@ -134,6 +150,18 @@ export function outcomeOf(
 
     if (result === undefined) {
         return step.status === "stopped" ? { text: "did not run" } : undefined;
+    }
+
+    // A nested call's output stayed with its caller: only a failure has words to show.
+    if (step.nested === true && !result.isError) {
+        return undefined;
+    }
+
+    const failed = failedCalls(step);
+
+    // A script that ran fine but whose calls failed says how many, which its output may not.
+    if (failed > 0 && !result.isError) {
+        return { text: `${String(failed)} failed`, tone: "danger" };
     }
 
     const text = result.text.trim();
@@ -255,8 +283,14 @@ export function imagesOf(steps: Step[]): GroupImage[] {
 /** "Thought, read 2 files and ran 3 commands": each kind of step once, in the order Pi first did it. */
 export function summarize(steps: Step[], thinking: boolean): string {
     const did = new Map<string, Map<string, Set<string>>>();
+    // A script's calls count as what they did, as if Pi had made each one itself.
+    const flat = steps.flatMap((step) =>
+        step.kind === "tool" && step.calls !== undefined && step.calls.length > 0
+            ? step.calls
+            : [step],
+    );
 
-    for (const step of steps) {
+    for (const step of flat) {
         const kind =
             step.kind === "thinking"
                 ? { verb: "thought" }
@@ -274,7 +308,8 @@ export function summarize(steps: Step[], thinking: boolean): string {
             const things = nouns.get(kind.noun) ?? new Set<string>();
             const by = kind.by === undefined ? undefined : argOf(step.args, kind.by);
 
-            things.add(by ?? step.id);
+            // A nested call shares its caller's id; its key is its own.
+            things.add(by ?? (step.nested === true ? step.key : step.id));
             nouns.set(kind.noun, things);
         }
     }

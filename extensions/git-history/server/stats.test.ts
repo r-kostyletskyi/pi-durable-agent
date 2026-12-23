@@ -19,10 +19,8 @@ void describe("git-history stats", () => {
     let clock = 0;
     const git = async (cwd: string, ...args: string[]) =>
         (await run("git", args, { cwd })).stdout.trim();
-    const call = async (name: string, cwd: string | null = repo) => {
-        const action = name === "push" ? watch.actions.push : watch.actions.stats;
-        return await action({ args: undefined, session: { id: 1, cwd } });
-    };
+    const call = async (name: keyof StatsWatch["actions"], cwd: string | null = repo) =>
+        await watch.actions[name]({ args: undefined, session: { id: 1, cwd } });
     const stats = async (cwd = repo) => statsRef.parse(await call("stats", cwd));
     const failedStdout = (error: unknown): string => {
         if (
@@ -195,6 +193,31 @@ void describe("git-history stats", () => {
         assert.equal((await stats())?.ahead, 1);
         assert.equal((await stats())?.behind, 1);
         await assert.rejects(call("push"), /behind/);
+    });
+    void it("pulls only a fast-forward from the upstream", async () => {
+        const remote = join(dir, "remote.git");
+        const other = join(dir, "other");
+        await git(dir, "init", "--bare", remote);
+        await commit();
+        await git(repo, "remote", "add", "origin", remote);
+        await git(repo, "push", "-u", "origin", "main");
+        await assert.rejects(call("pull"), /No commits/);
+        await git(dir, "clone", "--branch", "main", remote, other);
+        await writeFile(join(other, "remote-file"), "remote\n");
+        await commit(other);
+        await git(other, "push");
+        await git(repo, "fetch");
+        assert.equal((await stats())?.behind, 1);
+        await call("pull");
+        assert.equal((await stats())?.behind, 0);
+        assert.equal(await readFile(join(repo, "remote-file"), "utf8"), "remote\n");
+        await writeFile(join(other, "remote-file"), "again\n");
+        await commit(other);
+        await git(other, "push");
+        await git(repo, "fetch");
+        await writeFile(join(repo, "local-file"), "local\n");
+        await commit();
+        await assert.rejects(call("pull"), /unpushed/);
     });
     void it("rejects pushing without an upstream or unpushed commits", async () => {
         await assert.rejects(call("push", null), /Open a session/);

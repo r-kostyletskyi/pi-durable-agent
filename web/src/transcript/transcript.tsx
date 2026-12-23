@@ -13,6 +13,7 @@ import { CompactingMark } from "./compaction/compacting-mark.tsx";
 import { CompactionFailedMark } from "./compaction/compaction-failed-mark.tsx";
 import { LoadingTurn } from "./loading/loading-turn.tsx";
 import { OlderRoom } from "./loading/older-room.tsx";
+import { RetryingMark } from "./retrying-mark.tsx";
 import { SelectionQuote } from "./selection-quote.tsx";
 import { SessionContext } from "./session.ts";
 import { TurnView } from "./turn/turn-view.tsx";
@@ -57,27 +58,29 @@ export function Transcript({
 
     return (
         <section className="bg-canvas flex min-h-0 flex-1 flex-col">
-            <header className="border-edge-soft min-h-header flex items-center justify-between gap-3 border-b px-3 py-0.5">
-                <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-                    <Hint label="Sessions">
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Sessions"
-                            onClick={onSessions}
-                            className={`shrink-0 lg:hidden ${REACH}`}
-                        >
-                            <PanelLeft className="size-4" />
-                        </Button>
-                    </Hint>
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                        <h1 className="text-interface text-ink truncate leading-5 font-medium">
-                            {title ?? "New session"}
-                        </h1>
-                        <div className="flex min-w-0 items-center gap-2 empty:hidden">{below}</div>
-                    </div>
+            {/* A phone has no width for the title, its line and the items side by side: the items go under. */}
+            <header className="border-edge-soft min-h-header grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b px-3 py-1 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3 lg:gap-y-0 lg:py-0.5">
+                <Hint label="Sessions">
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Sessions"
+                        onClick={onSessions}
+                        className={`row-start-1 shrink-0 lg:hidden ${REACH}`}
+                    >
+                        <PanelLeft className="size-4" />
+                    </Button>
+                </Hint>
+                <h1 className="text-interface text-ink col-span-2 row-start-1 truncate leading-5 font-medium lg:col-span-1 lg:col-start-1">
+                    {title ?? "New session"}
+                </h1>
+                <div className="col-span-2 col-start-1 row-start-2 flex min-w-0 items-center gap-2 overflow-hidden empty:hidden lg:col-span-1 lg:mt-0.5">
+                    {below}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">{tools}</div>
+                {/* An item's height held from the start: items that load later must not resize the box under it. */}
+                <div className="col-start-3 row-start-2 flex min-h-7 shrink-0 items-center gap-2 justify-self-end lg:col-start-2 lg:row-span-2 lg:row-start-1">
+                    {tools}
+                </div>
             </header>
 
             <ScrollArea
@@ -99,6 +102,10 @@ export function Transcript({
                             <TurnView key={turn.key} turn={turn} onOpenSession={onOpenSession} />
                         ))}
                     </SessionContext>
+
+                    {live.retry === undefined ? null : (
+                        <RetryingMark at={live.retry.at} error={live.retry.error} />
+                    )}
 
                     {live.compacting === true ? (
                         <CompactingMark retrying={live.compactionRetrying === true} />

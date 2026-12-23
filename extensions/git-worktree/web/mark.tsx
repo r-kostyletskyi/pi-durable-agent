@@ -92,7 +92,7 @@ export function Mark({ session }: StatusProps) {
             setOpen(false);
 
             // The agent still has the old folder in its head; the draft tells it, and the person sends it.
-            if (entered.moved) {
+            if (entered.moved && !entered.empty) {
                 appendComposerDraft(id, `Worktree changed to ${entered.path}.`);
             }
         } catch (error) {
@@ -113,7 +113,10 @@ export function Mark({ session }: StatusProps) {
             const entered = await callAction(create, { name }, id);
 
             setOpen(false);
-            appendComposerDraft(id, `Worktree changed to ${entered.path}.`);
+
+            if (!entered.empty) {
+                appendComposerDraft(id, `Worktree changed to ${entered.path}.`);
+            }
         } catch (error) {
             toast.error(messageOf(error));
         } finally {

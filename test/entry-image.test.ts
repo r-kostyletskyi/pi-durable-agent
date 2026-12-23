@@ -61,6 +61,7 @@ void describe("images a tool returned", () => {
                 rootId: () => 0,
                 harness,
                 stream: () => undefined,
+                fitImages: (content) => Promise.resolve(content),
             }).fetch,
         );
         const server = createServer((request, response) => {

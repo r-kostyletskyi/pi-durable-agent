@@ -339,7 +339,7 @@ void describe("conversation", () => {
     void it("sends a message as JSON with only the fields it has, and says whether it was taken", async () => {
         assert.deepEqual(
             await requestsOf(async () => {
-                assert.equal(await sendMessage(MISSING, "hi", ["/f"], "steer"), false);
+                assert.equal(await sendMessage(MISSING, "hi", ["/f"], "steer"), undefined);
             }),
             [
                 {

@@ -1,5 +1,6 @@
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal } from "@xterm/xterm";
 import { RotateCcw, Square, X } from "lucide-react";
@@ -27,8 +28,17 @@ import {
     write,
 } from "../refs.ts";
 import { controlByteOf } from "./control-byte.ts";
+import { FindBar, type Hits } from "./find-bar.tsx";
+import { isFindKey } from "./find-key.ts";
 import { StopDialog } from "./stop-dialog.tsx";
-import { FONT_SIZE, FONT_WEIGHT, FONT_WEIGHT_BOLD, familyOf, themeOf } from "./terminal-theme.ts";
+import {
+    FONT_SIZE,
+    FONT_WEIGHT,
+    FONT_WEIGHT_BOLD,
+    familyOf,
+    searchOf,
+    themeOf,
+} from "./terminal-theme.ts";
 
 const RETRY_MS = 2000;
 /** How long the panel says that a selection went to the clipboard. */
@@ -37,6 +47,9 @@ const sleep = (ms: number): Promise<void> =>
     new Promise((done) => {
         setTimeout(done, ms);
     });
+
+const MAC = /Mac/.test(navigator.userAgent);
+const NO_HITS: Hits = { index: -1, total: 0 };
 
 type Ending = "stop" | "restart" | "remove";
 
@@ -81,6 +94,64 @@ export function Shell({
         setWorking(value);
     };
     const ended = useEffectEvent(onEnded);
+    const search = useRef<SearchAddon | null>(null);
+    /** True while the search selects a hit: that selection is the search's, not a copy. */
+    const searching = useRef(false);
+    const findInput = useRef<HTMLInputElement>(null);
+    const [finding, setFinding] = useState(false);
+    const [query, setQuery] = useState("");
+    const [hits, setHits] = useState(NO_HITS);
+
+    const openFind = useEffectEvent((): void => {
+        setFinding(true);
+        findInput.current?.focus();
+        findInput.current?.select();
+    });
+
+    // A bar that has just mounted takes the keyboard; one already open took it in `openFind`.
+    useEffect(() => {
+        if (finding) {
+            findInput.current?.focus();
+        }
+    }, [finding]);
+
+    /** The next hit toward older output, or newer; a new query starts from the newest. */
+    const look = (text: string, older: boolean): void => {
+        const found = search.current;
+
+        if (found === null) {
+            return;
+        }
+
+        if (text === "") {
+            found.clearDecorations();
+            setHits(NO_HITS);
+
+            return;
+        }
+
+        searching.current = true;
+
+        try {
+            const options = { decorations: searchOf() };
+
+            if (older) {
+                found.findPrevious(text, options);
+            } else {
+                found.findNext(text, options);
+            }
+        } finally {
+            searching.current = false;
+        }
+    };
+
+    const closeFind = (): void => {
+        search.current?.clearDecorations();
+        setFinding(false);
+        setQuery("");
+        setHits(NO_HITS);
+        terminal.current?.focus();
+    };
 
     useEffect(() => {
         const node = field.current;
@@ -112,6 +183,14 @@ export function Shell({
 
             terminal.current = term;
             term.loadAddon(fit);
+            const found = new SearchAddon();
+
+            term.loadAddon(found);
+            search.current = found;
+            const counted = found.onDidChangeResults(({ resultIndex, resultCount }) => {
+                setHits({ index: resultIndex, total: resultCount });
+            });
+
             term.loadAddon(new Unicode11Addon());
             // OSC 52, so a yank in nvim or tmux reaches the browser's clipboard.
             term.loadAddon(new ClipboardAddon());
@@ -152,6 +231,13 @@ export function Shell({
             };
 
             term.attachCustomKeyEventHandler((event) => {
+                if (isFindKey(event, MAC)) {
+                    event.preventDefault();
+                    openFind();
+
+                    return false;
+                }
+
                 const byte = controlByteOf(event, () => term.getSelection());
 
                 if (byte !== null) {
@@ -160,29 +246,22 @@ export function Shell({
                     return false;
                 }
 
-                // The shell keeps every key it is given: the app closes a panel on Escape and arms its own
-                // prefix on Ctrl+A, and neither may take a key out of a terminal.
+                // The shell keeps every key it is given: the app closes a panel on Escape, and neither may
+                // take a key out of a terminal. Hotkeys' prefix and the key after it never get here: its
+                // window listener runs first and eats them.
                 event.stopPropagation();
 
                 return true;
             });
 
-            // The scrollback replays queries a program once sent (OSC 11, DECRQM); xterm answers them, and the
-            // answers would land in the shell as typed text. Keys pressed before the replay ends are dropped too.
-            let replaying = true;
-
-            term.onData((data) => {
-                if (!replaying) {
-                    send(data);
-                }
-            });
+            term.onData(send);
 
             // A selection is a copy, as in the person's own terminal: no key to press. Ctrl+C keeps its
             // meaning, so a server is still stopped by it and not swallowed as "copy".
             const copied = term.onSelectionChange(() => {
                 const selected = term.getSelection();
 
-                if (selected === "") {
+                if (selected === "" || searching.current) {
                     return;
                 }
 
@@ -217,6 +296,8 @@ export function Shell({
 
             teardown = () => {
                 terminal.current = null;
+                search.current = null;
+                counted.dispose();
                 clearTimeout(saidTimer.current);
                 copied.dispose();
                 fitted.disconnect();
@@ -232,9 +313,7 @@ export function Shell({
                     return;
                 }
 
-                term.write(started.data, () => {
-                    replaying = false;
-                });
+                term.write(started.data);
                 after = started.seq;
                 opened = true;
 
@@ -451,6 +530,24 @@ export function Shell({
                 </Hint>
             </Toolbar>
 
+            {finding ? (
+                <FindBar
+                    inputRef={findInput}
+                    query={query}
+                    hits={hits}
+                    mac={MAC}
+                    onQuery={(text) => {
+                        setQuery(text);
+                        terminal.current?.clearSelection();
+                        look(text, true);
+                    }}
+                    onStep={(older) => {
+                        look(query, older);
+                    }}
+                    onClose={closeFind}
+                />
+            ) : null}
+
             {problem === null ? null : <Alert className="text-interface">{problem}</Alert>}
 
             {over === null ? null : (
@@ -486,7 +583,7 @@ export function Shell({
                 />
             )}
 
-            {/* `data-own-keys`: the hotkeys extension leaves every key to a surface that says this. */}
+            {/* `data-own-keys`: the hotkeys extension leaves every key but its prefix to a surface that says this. */}
             <div
                 ref={field}
                 data-own-keys
